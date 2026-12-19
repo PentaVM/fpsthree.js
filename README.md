@@ -89,6 +89,27 @@ apuntando mientras disparas); **APUNTAR** alterna mira; **RECARGAR**; **II** pau
 `?grain=0..1` (grano del sensor, 0,45 por defecto), `?wet=0..1` (agua sobre la lente, 0,3 por defecto),
 `?blur=1` (vuelve a activar el desenfoque de movimiento de la cámara).
 
+## Windows
+
+Descarga `operacion-tifon-windows.exe` de la última release
+(https://github.com/PentaVM/fpsthree.js/releases/latest/download/operacion-tifon-windows.exe) y ábrelo: es
+portable, no se instala. Si Windows SmartScreen avisa (la app no está firmada), pulsa «Más información» →
+«Ejecutar de todas formas». Se abre a pantalla completa (F11 alterna ventana) y usa la tarjeta gráfica
+dedicada si la hay. En Pausa están «Pantalla completa» y «Salir del juego». Los ajustes se guardan entre
+partidas.
+
+Es el mismo juego (`www/`) dentro de una ventana de Electron (`desktop/`). Para compilarlo:
+
+```bash
+npm ci
+npm run desktop:prepare          # www/ → desktop/www
+cd desktop && npm ci
+npm start                        # probarlo en el ordenador
+npm run dist:win                 # dist/operacion-tifon-windows.exe (también compila desde Linux)
+```
+
+La GitHub Action compila el APK y el `.exe` en cada push y los publica juntos en una release.
+
 ## APK de Android
 
 No se puede compilar un APK sin el Android SDK, así que el repositorio incluye todo lo necesario:

@@ -12,7 +12,8 @@
     "dev": "node scripts/dev-server.mjs",
     "start": "node scripts/dev-server.mjs",
     "build:www": "node scripts/build-www.mjs",
-    "android:prepare": "node scripts/build-www.mjs && node scripts/android-setup.mjs"
+    "android:prepare": "node scripts/build-www.mjs && node scripts/android-setup.mjs",
+    "desktop:prepare": "node scripts/build-www.mjs && node -e \"const f=require('fs');f.rmSync('desktop/www',{recursive:true,force:true});f.cpSync('www','desktop/www',{recursive:true})\""
   },
   "dependencies": {
     "@fontsource-variable/archivo": "5.3.0",

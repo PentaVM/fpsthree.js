@@ -881,6 +881,13 @@ function setupUI() {
     togglePause();
     world.game.restart();
   });
+  // in the Windows app (desktop/preload.cjs): fullscreen and quit
+  if (window.tifonDesktop) {
+    const m = pauseEl.querySelector(".menu");
+    m.insertAdjacentHTML("beforeend", `<button type="button" class="ghost full">Pantalla completa (F11)</button><button type="button" class="ghost quit">Salir del juego</button>`);
+    m.querySelector(".full").addEventListener("click", () => window.tifonDesktop.toggleFullscreen());
+    m.querySelector(".quit").addEventListener("click", () => window.tifonDesktop.quit());
+  }
   ui.append(pauseEl);
   bench = world.bench = createBench({ ui, world, quality, govScale: () => gov.scale, onEnd: () => {} });
   menu = createSettingsMenu(ui, {

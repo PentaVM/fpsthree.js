@@ -1,4 +1,4 @@
-name: Android APK
+name: Android APK + Windows
 on:
   workflow_dispatch:
   push:
@@ -6,9 +6,6 @@ on:
 jobs:
   apk:
     runs-on: ubuntu-latest
-    # to publish each APK as a release (a direct download link)
-    permissions:
-      contents: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -20,22 +17,53 @@ jobs:
       - name: Build the debug APK
         working-directory: android
         run: ./gradlew assembleDebug --no-daemon
+      - run: cp android/app/build/outputs/apk/debug/app-debug.apk operacion-tifon.apk
       - uses: actions/upload-artifact@v4
         with:
           name: operacion-tifon-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
-      # every build is also a release: a plain .apk anyone with the link can
-      # download, the newest always at
-      # https://github.com/<owner>/<repo>/releases/latest/download/operacion-tifon.apk
-      - name: Publish the APK as a release
-        if: github.event_name != 'pull_request'
+          path: operacion-tifon.apk
+
+  # the same game for Windows: www/ in an Electron window (desktop/), one
+  # portable .exe that needs no install
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci
+      - run: npm run desktop:prepare
+      - name: Build the portable .exe
+        working-directory: desktop
+        run: |
+          npm ci
+          npm run dist:win
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operacion-tifon-windows
+          path: desktop/dist/operacion-tifon-windows.exe
+
+  # every build is also a release: plain files anyone with the link can
+  # download, the newest always at
+  # https://github.com/<owner>/<repo>/releases/latest/download/operacion-tifon.apk
+  # https://github.com/<owner>/<repo>/releases/latest/download/operacion-tifon-windows.exe
+  release:
+    needs: [apk, windows]
+    if: always() && needs.apk.result == 'success' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - name: Publish the builds as a release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk operacion-tifon.apk
-          gh release create "apk-${{ github.run_number }}" operacion-tifon.apk \
+          ls -l out
+          gh release create "apk-${{ github.run_number }}" out/* \
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Operación Tifón · compilación ${{ github.run_number }}" \
-            --notes "APK (debug) compilada de ${{ github.ref_name }} en ${GITHUB_SHA::7}. Para instalarla, abre el archivo en el móvil y permite instalar apps de origen desconocido." \
+            --notes "Compilado de ${{ github.ref_name }} en ${GITHUB_SHA::7}. Android: abre operacion-tifon.apk en el móvil y permite instalar apps de origen desconocido. Windows: ejecuta operacion-tifon-windows.exe (no necesita instalación; si Windows SmartScreen avisa, pulsa «Más información» → «Ejecutar de todas formas»)." \
             --latest
