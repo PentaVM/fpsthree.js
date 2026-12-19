@@ -32,6 +32,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const reticle = el("div", "hud-reticle", `<i></i><i></i><i></i><i></i>`);
   const marker = el("div", "hud-marker", `<i></i><i></i><i></i><i></i>`);
   const vignette = el("div", "hud-vignette");
+  // under fire: a dark closing-in of the edges when rounds crack by
+  const suppressEl = el("div", "hud-suppress");
   const arcs = el("div", "hud-arcs");
   const banner = el("div", "hud-banner");
   const toast = el("div", "hud-toast");
@@ -43,7 +45,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
   const fps = el("div", "hud-fps", "");
   fps.hidden = true;
-  root.append(vignette, arcs, reticle, marker, top, ammo, stance, banner, toast, death, lock, fps);
+  root.append(suppressEl, vignette, arcs, reticle, marker, top, ammo, stance, banner, toast, death, lock, fps);
 
   // ---- touch controls
   let stickEl = null, stickKnob = null;
@@ -106,7 +108,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     const m = k < dead ? 0 : (k - dead) / (1 - dead);
     input.mx = Math.cos(a) * m;
     input.mz = -Math.sin(a) * m;
-    input.run = k > 0.96;
+    // pushed to the rim, forward: a run (the CORRER button latches one)
+    input.run = k > 0.97 && input.mz > 0.75;
   };
   const endMove = (e) => {
     if (!touch.move) return;
@@ -121,6 +124,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
 
   // look: a drag anywhere on the right, also while a thumb holds FIRE
   const LOOK = 0.52;
+  let touchCurve = 0.5;
   const startLook = (e) => {
     e.preventDefault();
     if (touch.look) return;
@@ -143,8 +147,15 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
         continue;
       }
       e.preventDefault();
-      input.lookX += (t.clientX - s.x) * LOOK * 2.2;
-      input.lookY += (t.clientY - s.y) * LOOK * 2.2;
+      // a response curve: slow drags stay fine for aiming, fast swipes turn far
+      const dx = t.clientX - s.x, dy = t.clientY - s.y;
+      const now = e.timeStamp || performance.now();
+      const dts = Math.max(4, Math.min(50, now - (s.t || now - 16))) / 1000;
+      s.t = now;
+      const v = Math.hypot(dx, dy) / dts; // px/s
+      const gain = 1 + touchCurve * Math.min(1.6, Math.max(0, (v - 350) / 900));
+      input.lookX += dx * LOOK * 2.2 * gain;
+      input.lookY += dy * LOOK * 2.2 * gain;
       s.x = t.clientX;
       s.y = t.clientY;
     }
@@ -235,11 +246,12 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const waveEl = q(".hud-wave .w"), hostileEl = q(".hud-wave .k");
   let bannerT = 0, toastT = 0, markT = 0, vigT = 0;
   const arcPool = [];
-  let fpsN = 0, fpsT = 0;
+  let fpsN = 0, fpsT = 0, supT = 0;
   return {
     state,
     /** The interface settings: { crosshair, scale, opacity, fps }. */
-    configure({ crosshair = true, scale = 1, opacity = 0.9, fps: showFps = false } = {}) {
+    configure({ crosshair = true, scale = 1, opacity = 0.9, fps: showFps = false, curve = 0.5 } = {}) {
+      touchCurve = curve;
       reticle.hidden = !crosshair;
       root.style.setProperty("--hud-scale", String(scale));
       root.style.setProperty("--btn-alpha", String(opacity));
@@ -252,6 +264,10 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       btnSight.classList.toggle("on", sight === 1);
       stance.querySelector(".st-c").textContent = crouch ? "AGACHADO" : run ? "CORRIENDO" : "DE PIE";
       stance.querySelector(".st-s").textContent = (sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
+    },
+    /** Rounds cracking by: the edges darken for a moment (0..1). */
+    suppress(a = 0.5) {
+      supT = Math.min(1, supT + a);
     },
     setAimButton(on) {
       state.aim = on;
@@ -325,6 +341,10 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       if (bannerT > 0 && (bannerT -= dt) <= 0) banner.classList.remove("on");
       if (toastT > 0 && (toastT -= dt) <= 0) toast.classList.remove("on");
       vigT = Math.max(0, vigT - dt * 0.7);
+      if (supT > 0 || suppressEl.style.opacity !== "0") {
+        supT = Math.max(0, supT - dt * 1.4);
+        suppressEl.style.opacity = supT.toFixed(3);
+      }
       vignette.style.opacity = String(Math.min(1, vigT * 0.9 + (hpRatio < 0.3 ? (0.3 - hpRatio) * 1.8 : 0)));
       for (const a of arcPool) {
         if (a.t > 0) {

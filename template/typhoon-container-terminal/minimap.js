@@ -52,7 +52,7 @@ export function createMinimap(root, { nav }) {
     cv.width = cv.height = Math.round(css * dpr);
   };
 
-  let pulse = 0;
+  let pulse = 0, acc = 1;
   return {
     configure({ show = visible, size: s = scale, rotate: r = rotate } = {}) {
       visible = show;
@@ -65,8 +65,12 @@ export function createMinimap(root, { nav }) {
       if (!visible) return;
       wrap.hidden = hidden;
       if (hidden) return;
-      fit();
+      // thirty times a second is plenty for a radar (half the cost)
       pulse += dt;
+      acc += dt;
+      if (acc < 1 / 31) return;
+      acc = 0;
+      fit();
       const W = cv.width, R = W / 2, ppm = R / RANGE; // pixels a metre
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       ctx.clearRect(0, 0, W, W);

@@ -362,7 +362,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       if (d.y < -1e-4 && -m.y / d.y < t) (t = -m.y / d.y), (kind = "ground");
       missTo.copy(m).addScaledVector(d, t);
       if (tracer || dist < 25) fx.tracer(m, missTo, { enemy: true, speed: 300, bright: tracer ? 1 : 0.35 });
-      if (open && dist > 4 && Math.random() < 0.5) sound.crack(panFor(e.x, e.z));
+      if (open && dist > 4 && Math.random() < 0.5) {
+        sound.crack(panFor(e.x, e.z));
+        // suppressed: the view darkens at its edges for a moment and flinches
+        hud.suppress?.(0.55);
+        player.shake?.(0.18);
+      }
       if (t < 119) {
         const near = missTo.distanceTo(camPos);
         if (near < 40) fx.impact(missTo, kind === "ground" ? UPN : wallNrm, kind, d);
@@ -687,6 +692,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   /** The hands' reload, step by step (viewmodel.js calls this through main.js). */
   function vmEvent(name) {
     if (name === "release" || name === "pouch" || name === "seat" || name === "slap") sound.reload(name);
+    // the head follows the hands a little: a nod as the magazine seats, a flinch at the bolt catch
+    if (name === "seat") player.jolt?.(-0.006, 0.002, 0.004, 0);
+    if (name === "slap") player.jolt?.(0.004, -0.003, -0.006, 0);
+    if (name === "release") player.jolt?.(0.002, 0, 0.003, 0);
   }
 
   // ------------------------------------------------------------ waves

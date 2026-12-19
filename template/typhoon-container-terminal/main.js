@@ -28,6 +28,7 @@ import { createPhysProps } from "./physprops.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
 import { createMinimap } from "./minimap.js";
+import { createAimAssist } from "./aimassist.js";
 import { createSettingsMenu } from "./menu.js";
 import { settings } from "./settings.js";
 import { createGunSound } from "./gunsound.js";
@@ -246,7 +247,7 @@ async function build() {
   const yard = buildYard({ scene, atlas, codes, env, uniforms, lines: BRIEF.lines, rand, lodNear: params.has("lod") ? Number(params.get("lod")) : undefined });
   uniforms.tHM.value = buildHeightmap(yard.stacks);
   const props = buildProps({ scene, env, uniforms, rand });
-  const mirror = createMirror(renderer, quality === "low" ? 0.33 : 0.5);
+  const mirror = createMirror(renderer, quality === "low" ? 0.3 : 0.4);
   const ground = buildGround({ scene, env, mirror, uniforms, labels: makeLabels(), renderer, quality });
   const list = lightList(crane.girderY);
   setStep("Casting the shadows");
@@ -322,9 +323,10 @@ async function build() {
   const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose });
   // the radar in the corner: the yard's walls from the soldiers' own path grid
   const minimap = createMinimap(ui, { nav: game.nav });
+  const assist = createAimAssist({ player, game });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -378,7 +380,7 @@ let size = { w: 0, h: 0, sw: 0, sh: 0 };
 // lookdev frames always draw the scene at the picture's size.
 const fixedSize = captureMode || shotParam !== null;
 const budget = params.has("mp") ? Number(params.get("mp")) * 1e6 : pixelBudget(quality);
-const FLOOR = 0.6, STEP = 0.85, LATE = 1 / 52, CALM = 1 / 57.5, TARGET = 1 / 60;
+const FLOOR = 0.55, STEP = 0.88, LATE = 1 / 52, CALM = 1 / 57.5, TARGET = 1 / 60;
 // The scene is never under this share of the picture's size. The build-up has
 // sixteen places to put a frame, and at the picture's centre the lens already
 // shows each scene pixel twice as large: below about a third of the picture's
@@ -533,6 +535,10 @@ function render(t, dt, draws) {
   const time = shotParam !== null ? 6.0 + shotParam * 7.3 : t;
   const T = captureMode || shotParam !== null ? time : performance.now() / 1000;
   uniforms.uTime.value = T;
+  if (shotParam === null && !captureMode) {
+    const pl = world.player;
+    world.assist.update(dt, { strength: settings.get("aimAssist"), aiming: pl.aiming, turning: pl.active || pl.speed > 0.3, eyeY: pl.eyeHeight });
+  }
   world.player.update(dt, time, DURATION);
   camera.updateMatrixWorld();
   world.game.update(dt);
@@ -588,7 +594,7 @@ function render(t, dt, draws) {
     const p = camera.position;
     // open ground (apron, quay) gets the full wind; the stacks shelter you
     const openness = p.z < -32 ? 1 : Math.abs(p.x) < 6 ? 0.7 : 0.35;
-    world.sound.update(T, { gust: world.player.gust, speed: world.player.speed, stepPhase: world.player.stepPhase, strikes: world.lightning.strikes, openness });
+    world.sound.update(T, { gust: world.player.gust, speed: world.player.speed, stepPhase: world.player.stepPhase, strikes: world.lightning.strikes, openness, quiet: world.player.crouch });
   }
   // the ground's mirror first, unshifted: what the ground shows of it is
   // blurred far beyond a pixel, so a shift would only add noise
@@ -812,11 +818,11 @@ function applySettings() {
   if (!world) return;
   const S = settings.all;
   world.post.look({ ev: S.brightness, sharpen: S.sharpen, grain: S.grain, wet: S.wetLens, vignette: S.vignette, clarity: S.clarity, bloom: S.bloom });
-  world.player.configure({ sens: S.sens, aimSens: S.aimSens, invertY: S.invertY, bob: S.headBob, crouchToggle: S.crouchToggle, sprintToggle: S.sprintToggle });
+  world.player.configure({ sens: S.sens, aimSens: S.aimSens, invertY: S.invertY, bob: S.headBob, crouchToggle: S.crouchToggle, sprintToggle: S.sprintToggle, gyro: S.gyro, gyroSens: S.gyroSens });
   world.vm.sway = S.weaponSway;
   world.vm.sight = S.sight;
   world.vm.carry = S.carry;
-  world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps });
+  world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps, curve: S.touchCurve });
   world.minimap.configure({ show: S.minimap, size: S.minimapSize, rotate: S.minimapRotate });
 }
 settings.on(() => applySettings());
@@ -827,8 +833,20 @@ addEventListener("keydown", (e) => {
 
 // ---- each frame, after the picture: the radar and the stance line
 let stanceKey = "";
+const was = { aim: false, crouch: false, sight: -1, step: 0 };
 function frameHud(dt) {
-  const pl = world.player, vm = world.vm;
+  const pl = world.player, vm = world.vm, gun = world.gun;
+  // the kit's sounds, as the body changes what it does
+  if (was.sight >= 0 && was.sight !== vm.sight) gun.flip();
+  was.sight = vm.sight;
+  if (pl.aiming !== was.aim && !pl.dead) gun.aim(pl.aiming);
+  was.aim = pl.aiming;
+  if (pl.crouching !== was.crouch) gun.crouch(pl.crouching);
+  was.crouch = pl.crouching;
+  const cyc = Math.floor(pl.stepPhase / Math.PI);
+  if (cyc !== was.step && pl.speed > 3.4) gun.gear(0.7, (cyc & 1) ? 0.2 : -0.2);
+  else if (cyc !== was.step && pl.crouch > 0.5 && pl.speed > 0.4) gun.gear(0.3);
+  was.step = cyc;
   world.minimap.update(dt, { x: pl.position.x, z: pl.position.z, yaw: pl.yawSmooth }, world.game.enemies, pl.dead);
   const run = pl.runLatched || (pl.speed > 3.4 && !pl.aiming);
   const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}`;

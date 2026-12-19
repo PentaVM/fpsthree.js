@@ -120,14 +120,15 @@ export function createSound({ storm, rand }) {
     src.stop(t + 9);
   }
 
-  function step(speed) {
+  function step(speed, quiet = 0) {
     // a boot landing in a puddle: a slap and a splash
     const t = ctx.currentTime;
     const src = ctx.createBufferSource();
     src.buffer = nodes.white;
     const env = gain(0);
     src.connect(filter("bandpass", 1500 + rand() * 900, 1.4)).connect(env).connect(nodes.master);
-    const lv = 0.16 + Math.min(1, speed / 3) * 0.12;
+    // crouched, the boot is set down: a softer, duller splash
+    const lv = (0.16 + Math.min(1, speed / 3) * 0.12) * (1 - quiet * 0.6);
     env.gain.setValueAtTime(0, t);
     env.gain.linearRampToValueAtTime(lv, t + 0.01);
     env.gain.exponentialRampToValueAtTime(0.001, t + 0.22);
@@ -151,7 +152,7 @@ export function createSound({ storm, rand }) {
       return muted;
     },
     /** gust: 0..1 wind strength now; stepPhase: walker's stride phase. */
-    update(t, { gust, speed, stepPhase, strikes, openness }) {
+    update(t, { gust, speed, stepPhase, strikes, openness, quiet = 0 }) {
       if (!ctx || ctx.state !== "running") return;
       const now = ctx.currentTime;
       const g = Math.max(0, Math.min(1, gust));
@@ -171,7 +172,7 @@ export function createSound({ storm, rand }) {
         thunder(s.dist * 0.6, Math.min(1, 1.3 / Math.sqrt(s.dist)));
       }
       const cycle = Math.floor(stepPhase / Math.PI);
-      if (speed > 0.3 && cycle !== lastStep) step(speed);
+      if (speed > 0.3 && cycle !== lastStep) step(speed, quiet);
       lastStep = cycle;
     },
   };

@@ -3,21 +3,22 @@
 // viewmodel.js (the carry) and hud.js (the screen); the menu (menu.js) edits
 // them. Every change is told to whoever listens.
 
-const KEY = "tifon.settings.v1";
+// (v2: the defaults went back to the camera's own look; older saved values are left behind)
+const KEY = "tifon.settings.v2";
 
 /** Each setting: default, and for the menu its label, section and range or choices. */
 export const SPEC = {
   // ---- graphics
   quality: { def: "auto", sec: "Gráficos", label: "Calidad", choices: [["auto", "Automática"], ["high", "Alta"], ["low", "Ligera"]], reload: true },
-  resolution: { def: 1.15, sec: "Gráficos", label: "Resolución de la escena", min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  resolution: { def: 1, sec: "Gráficos", label: "Resolución de la escena", min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   dynamicRes: { def: true, sec: "Gráficos", label: "Resolución dinámica (mantiene 60 FPS)" },
-  sharpen: { def: 1.0, sec: "Gráficos", label: "Nitidez", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  lens: { def: 0.45, sec: "Gráficos", label: "Distorsión de lente (cámara de pecho)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  brightness: { def: 0.35, sec: "Gráficos", label: "Brillo", min: -1, max: 1.5, step: 0.05, fmt: (v) => (v >= 0 ? "+" : "") + v.toFixed(2) + " EV" },
-  clarity: { def: 0.6, sec: "Gráficos", label: "Claridad (menos niebla y sombras más abiertas)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  grain: { def: 0.2, sec: "Gráficos", label: "Grano del sensor", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  wetLens: { def: 0.15, sec: "Gráficos", label: "Agua en la lente", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  vignette: { def: 0.4, sec: "Gráficos", label: "Viñeta", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  sharpen: { def: 0.8, sec: "Gráficos", label: "Nitidez", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  lens: { def: 0.75, sec: "Gráficos", label: "Distorsión de lente (cámara de pecho)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  brightness: { def: 0.15, sec: "Gráficos", label: "Brillo", min: -1, max: 1.5, step: 0.05, fmt: (v) => (v >= 0 ? "+" : "") + v.toFixed(2) + " EV" },
+  clarity: { def: 0.25, sec: "Gráficos", label: "Claridad (menos niebla y sombras más abiertas)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  grain: { def: 0.75, sec: "Gráficos", label: "Grano del sensor", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  wetLens: { def: 0.4, sec: "Gráficos", label: "Agua en la lente", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  vignette: { def: 0.8, sec: "Gráficos", label: "Viñeta", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   bloom: { def: 1, sec: "Gráficos", label: "Resplandor de luces", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   scopeBlur: { def: 1, sec: "Gráficos", label: "Desenfoque alrededor de la mira", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   // ---- view and weapon
@@ -30,6 +31,10 @@ export const SPEC = {
   sens: { def: 1, sec: "Controles", label: "Sensibilidad", min: 0.3, max: 2.5, step: 0.05, fmt: (v) => v.toFixed(2) + "×" },
   aimSens: { def: 0.55, sec: "Controles", label: "Sensibilidad apuntando", min: 0.2, max: 1.2, step: 0.05, fmt: (v) => v.toFixed(2) + "×" },
   invertY: { def: false, sec: "Controles", label: "Invertir eje vertical" },
+  aimAssist: { def: 0.6, sec: "Controles", label: "Asistencia de apuntado", min: 0, max: 1, step: 0.05, fmt: (v) => (v ? Math.round(v * 100) + " %" : "No") },
+  gyro: { def: 0, sec: "Controles", label: "Giroscopio (móvil)", choices: [[0, "No"], [1, "Solo al apuntar"], [2, "Siempre"]] },
+  gyroSens: { def: 1, sec: "Controles", label: "Sensibilidad del giroscopio", min: 0.3, max: 2.5, step: 0.05, fmt: (v) => v.toFixed(2) + "×" },
+  touchCurve: { def: 0.5, sec: "Controles", label: "Aceleración táctil (giros rápidos)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   crouchToggle: { def: true, sec: "Controles", label: "Agacharse alterna (en vez de mantener)" },
   sprintToggle: { def: false, sec: "Controles", label: "Correr alterna (en vez de mantener)" },
   // ---- interface

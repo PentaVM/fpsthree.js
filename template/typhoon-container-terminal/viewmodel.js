@@ -77,12 +77,13 @@ const RELOAD = {
 };
 
 /** A critically damped spring toward a target (per component of a vector). */
+const dX = new THREE.Vector3(); // (no allocation in a frame: a phone's garbage collector stutters)
 function spring(x, v, target, dt, freq) {
   const w = freq * Math.PI * 2;
   const n = Math.max(1, Math.ceil(dt / 0.008));
   const h = dt / n;
   for (let i = 0; i < n; i++) {
-    v.addScaledVector(x.clone().sub(target), -w * w * h).addScaledVector(v, -2 * w * h);
+    v.addScaledVector(dX.copy(x).sub(target), -w * w * h).addScaledVector(v, -2 * w * h);
     x.addScaledVector(v, h);
   }
 }
@@ -103,7 +104,7 @@ function wobble(x, v, target, dt, freq, damp) {
   const n = Math.max(1, Math.ceil(dt / 0.008));
   const h = dt / n;
   for (let i = 0; i < n; i++) {
-    v.addScaledVector(x.clone().sub(target), -w * w * h).addScaledVector(v, -2 * damp * w * h);
+    v.addScaledVector(dX.copy(x).sub(target), -w * w * h).addScaledVector(v, -2 * damp * w * h);
     x.addScaledVector(v, h);
   }
 }
@@ -168,6 +169,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
     carry.pos.copy(c.pos), (carry.yaw = c.yaw), (carry.pitch = c.pitch), (carry.roll = c.roll), carry.sh.copy(c.sh);
   }
   const flipQ = new THREE.Quaternion(), zAxis = V(0, 0, 1);
+  const aimQ = { pos: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0 }, posT = V(0, 0, 0), lagT = V(0, 0, 0);
   // springs: the rifle's offset (position) and turn (pitch, yaw, roll) on top of its carry
   const kickP = V(0, 0, 0), kickPV = V(0, 0, 0), kickR = V(0, 0, 0), kickRV = V(0, 0, 0);
   const lagR = V(0, 0, 0), lagRV = V(0, 0, 0), ZERO = V(0, 0, 0);
@@ -203,6 +205,14 @@ export function createViewmodel({ camera, mats, fx = null }) {
   };
   const M = () => new THREE.Matrix4();
   const mA = M(), mB = M(), mC = M(), toRifle = M();
+  // a hand never travels in a straight line: it bows out along the way (rifle space, metres)
+  const bow = (out, k, x, y, z) => {
+    const b = Math.sin(Math.PI * k);
+    out.elements[12] += x * b;
+    out.elements[13] += y * b;
+    out.elements[14] += z * b;
+    return out;
+  };
 
   // ---- the grips, solved against the rifle's own mesh: palms on the metal, fingers closed round it
   const grip = solveGrips();
@@ -254,6 +264,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       mA.multiplyMatrices(magHome, grip.mag);
       mB.multiplyMatrices(toRifle, POUCH);
       mix(mA, mB, k, outHand);
+      bow(outHand, k, -0.035, -0.02, 0.02);
     } else if (u < P.seat) {
       // up with a new one: under the well, rocked forward, then in
       magVisible = true;
@@ -262,6 +273,8 @@ export function createViewmodel({ camera, mats, fx = null }) {
       magAt(0.11, 0.015, 0.22, mA); // lined up under the well
       mB.multiplyMatrices(toRifle, POUCH).multiply(mC.copy(grip.mag).invert()); // the mag in the pouch
       mix(mB, mA, k1, outMag);
+      // up from the vest wide of the rifle, then in under the well
+      bow(outMag, k1, -0.05, -0.025, -0.02);
       if (k2 > 0) mix(mA, magHome, k2, outMag);
       outHand.multiplyMatrices(outMag, grip.mag);
     } else if (P.slap > 0 && u < P.back) {
@@ -270,12 +283,19 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const k2 = ease(seg(u, P.slap + 0.02, P.back));
       mA.multiplyMatrices(magHome, grip.mag);
       mix(mA, SLAP, k, outHand);
-      if (k2 > 0) mix(SLAP, grip.L, k2, outHand);
+      bow(outHand, k, -0.02, 0.012, 0);
+      if (k2 > 0) mix(SLAP, grip.L, k2, outHand), bow(outHand, k2, -0.03, -0.02, 0);
     } else {
       // back to the handguard
       const from = P.slap > 0 ? SLAP : mA.multiplyMatrices(magHome, grip.mag);
-      const k = ease(seg(u, P.slap > 0 ? P.back - 0.15 : P.seat + 0.04, P.slap > 0 ? P.back + 0.25 : P.back + 0.1));
+      // a tactical reload: the seated magazine gets a tug, to be sure it caught
+      if (P.slap < 0) {
+        const tug = Math.sin(Math.PI * seg(u, P.seat + 0.03, P.seat + 0.17));
+        from.elements[13] -= 0.007 * tug;
+      }
+      const k = ease(seg(u, P.slap > 0 ? P.back - 0.15 : P.seat + 0.17, P.slap > 0 ? P.back + 0.25 : P.back + 0.12));
       mix(from, grip.L, k, outHand);
+      bow(outHand, k, -0.025, -0.03, 0);
     }
     return magVisible;
   }
@@ -412,7 +432,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
         const ang = FLIP_ANGLE * (fk + Math.sin(fk * Math.PI) * 0.06);
         flipQ.setFromAxisAngle(zAxis, ang);
         sc.quaternion.copy(flipQ);
-        sc.position.copy(FLIP_HINGE).sub(FLIP_HINGE.clone().applyQuaternion(flipQ));
+        sc.position.copy(FLIP_HINGE).sub(dX.copy(FLIP_HINGE).applyQuaternion(flipQ));
       }
       const aimFov = VM_FOV_AIM + (VM_FOV_HOLO - VM_FOV_AIM) * fk;
       cam.fov = VM_FOV_HIP + (aimFov - VM_FOV_HIP) * a;
@@ -443,7 +463,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.lastPitch = camEul.x;
       const inv = dt > 0 ? 1 / dt : 0;
       const lagK = 1 - a * 0.75;
-      const target = V(THREE.MathUtils.clamp(-dp * inv * 0.03, -0.09, 0.09), THREE.MathUtils.clamp(-dy * inv * 0.035, -0.11, 0.11), THREE.MathUtils.clamp(dy * inv * 0.02, -0.06, 0.06)).multiplyScalar(lagK);
+      const target = lagT.set(THREE.MathUtils.clamp(-dp * inv * 0.03, -0.09, 0.09), THREE.MathUtils.clamp(-dy * inv * 0.035, -0.11, 0.11), THREE.MathUtils.clamp(dy * inv * 0.02, -0.06, 0.06)).multiplyScalar(lagK);
       lagR.lerp(target, 1 - Math.exp(-dt / 0.06));
       spring(kickP, kickPV, ZERO, dt, 4.2);
       spring(kickR, kickRV, ZERO, dt, 3.4);
@@ -464,8 +484,9 @@ export function createViewmodel({ camera, mats, fx = null }) {
 
       // ---- the carry: hip to sight, sprint, stride, breath
       const P = carry, S = POSE.sprint;
-      const Q = { pos: V(0, 0, 0).lerpVectors(POSE.aim.pos, POSE.holo.pos, fk), yaw: 0, pitch: 0, roll: 0 };
-      const pos = V(0, 0, 0).lerpVectors(P.pos, Q.pos, a);
+      const Q = aimQ;
+      Q.pos.lerpVectors(POSE.aim.pos, POSE.holo.pos, fk);
+      const pos = posT.lerpVectors(P.pos, Q.pos, a);
       let pitch = P.pitch + (Q.pitch - P.pitch) * a, yaw = P.yaw + (Q.yaw - P.yaw) * a, roll = P.roll + (Q.roll - P.roll) * a;
       const sp = ease(st.sprint);
       pos.lerp(S.pos, sp);
@@ -510,7 +531,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       yaw += Math.sin(st.breath * 0.9 + 1.3) * 0.004 * br;
       pos.y += Math.sin(st.breath * 1.3) * 0.0015 * br;
       // the kick and the lag (the rifle's weight: it turns late and slides aside as it does)
-      pos.add(kickP.clone().multiplyScalar(0.075));
+      pos.addScaledVector(kickP, 0.075);
       pitch += kickR.x * 0.06 + lagR.x;
       yaw += kickR.y * 0.03 + lagR.y;
       roll += kickR.z * 0.03 + lagR.z;
@@ -537,7 +558,10 @@ export function createViewmodel({ camera, mats, fx = null }) {
       if (st.reload >= 0) {
         st.reload += dt;
         const u = st.reload, R = st.plan;
-        const tip = ease(seg(u, 0, 0.3)) * (1 - ease(seg(u, R.T - 0.45, R.T)));
+        // in with a small overshoot (the wrists roll it past and back), out eased
+        const ti = seg(u, 0, 0.34);
+        const tipIn = ti < 1 ? 1 - Math.pow(1 - ti, 3) * (1 + 2.2 * ti) + Math.sin(Math.PI * ti) * 0.06 : 1;
+        const tip = Math.min(1.08, tipIn) * (1 - ease(seg(u, R.T - 0.5, R.T)));
         // up into view, rolled onto its right side, muzzle high: the well and the left hand in sight
         pos.x += RT.x * tip;
         pos.y += RT.y * tip;
@@ -556,6 +580,11 @@ export function createViewmodel({ camera, mats, fx = null }) {
             st.stage = at.i;
             events?.(name);
             if (name === "release") dropMagazine();
+            // the rifle answers the hands: lighter as the magazine falls, a jolt
+            // up the well as the new one seats, a knock sideways at the bolt catch
+            if (name === "release") (kickPV.y += 0.25), (kickRV.z += 0.5);
+            if (name === "seat") (kickPV.y += 0.7), (kickRV.x += 1.1), (kickRV.z -= 0.4);
+            if (name === "slap") (kickPV.x += 0.45), (kickRV.z -= 1.2), (kickRV.y += 0.4);
             if (name === "seat") rifle.userData.round.visible = true;
             if (name === "slap" || (name === "seat" && !st.empty)) st.boltT = st.empty ? 0.5 : st.boltT;
             if (name === "slap") (st.empty = false), (st.bolt = 0);

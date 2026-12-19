@@ -140,3 +140,4 @@ body.touch .hud-stance { right: auto; left: 50%; transform: translateX(-50%); al
 .settings .row input[type=checkbox] { width: 22px; height: 22px; accent-color: #9bd16b; }
 .settings .note { grid-column: 1 / -1; font-size: 12px; color: rgba(232,239,228,.55); margin: 4px 2px 0; }
 body.touch .hud-minimap { right: auto; left: var(--sa); top: calc(var(--st) + 50px); transform-origin: 0 0; }
+.hud-suppress { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 38%, rgba(0,0,0,.72) 100%); }

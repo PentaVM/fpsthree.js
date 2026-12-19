@@ -19,6 +19,8 @@ import { VM_LAYER } from "./viewmodel.js";
 import { QUAY_Z } from "./structures.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+// scratch for the per-particle loops (nothing is allocated in a frame)
+const fxN = new THREE.Vector3(), fxL = new THREE.Vector3(), fxC = new THREE.Color();
 const rnd = (a, b) => a + Math.random() * (b - a);
 const G = 9.81;
 
@@ -548,8 +550,8 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
         const side = tmp3.crossVectors(d, toCam);
         if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
         side.normalize().multiplyScalar(s.size);
-        const nrm = V().crossVectors(d, side).normalize();
-        M.makeBasis(d.clone().multiplyScalar(L), side, nrm).setPosition(s.p);
+        const nrm = fxN.crossVectors(d, side).normalize();
+        M.makeBasis(fxL.copy(d).multiplyScalar(L), side, nrm).setPosition(s.p);
         sparkMesh.setMatrixAt(n, M);
         sparkMesh.instanceColor.setXYZ(n, heat, heat * (0.45 + 0.4 * k), heat * 0.25 * k);
         n++;
@@ -645,11 +647,11 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
         const side = tmp3.crossVectors(d, toCam);
         if (side.lengthSq() < 1e-8) side.set(1, 0, 0);
         side.normalize().multiplyScalar(b.size);
-        const nrm = V().crossVectors(side, d).normalize();
+        const nrm = fxN.crossVectors(side, d).normalize();
         const L = Math.max(b.size, Math.min(b.size * b.stretch * 4, (sp / 60) * b.stretch * 0.5));
-        M.makeBasis(side, d.clone().multiplyScalar(L), nrm).setPosition(b.p);
+        M.makeBasis(side, fxL.copy(d).multiplyScalar(L), nrm).setPosition(b.p);
         drops.mesh.setMatrixAt(n, M);
-        drops.mesh.setColorAt(n, new THREE.Color(b.c[0], b.c[1], b.c[2]));
+        drops.mesh.setColorAt(n, fxC.setRGB(b.c[0], b.c[1], b.c[2]));
         drops.alpha.array[n] = b.a * (1 - (b.age / b.life) ** 3);
         drops.glow.array[n * 3] = drops.glow.array[n * 3 + 1] = drops.glow.array[n * 3 + 2] = 0;
         n++;

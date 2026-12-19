@@ -26,7 +26,7 @@ export const SHOTS = [
 
 // Where a new game starts: the lane between blocks A and B, facing the quay.
 const SPAWN = [40, -4.6];
-const WALK = 2.3, RUN = 4.4; // m/s
+const WALK = 2.6, RUN = 5.0; // m/s
 const CROUCH_WALK = 1.25, CROUCH_DROP = 0.36; // crouched: slower, and the chest that much lower
 
 function smoothNoise(t, seed) {
@@ -41,7 +41,8 @@ function smoothNoise(t, seed) {
 export function createPlayer({ camera, canvas, colliders, storm, calm = false }) {
   const pos = new THREE.Vector3(SPAWN[0], 0, SPAWN[1]);
   let yaw = Math.PI / 2, pitch = -0.03; // facing -x (down the lane)
-  let yawS = yaw, pitchS = pitch;
+  let yawS = yaw, pitchS = pitch; // the body's turn (it follows the input late, with weight)
+  let yawC = yaw, pitchC = pitch; // the view's turn: only the finest jitter filtered out, so the aim answers at once
   let speed = 0, phase = 0;
   let engaged = true; // a game: the body answers from the first frame
   let shot = null;
@@ -49,7 +50,23 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   const input = { mx: 0, mz: 0, run: false, lookX: 0, lookY: 0 };
   let aiming = false, dead = false;
   // the player's settings (settings.js, through main.js)
-  const cfg = { sens: 1, aimSens: 0.55, invertY: false, bob: 1, crouchToggle: true, sprintToggle: false };
+  const cfg = { sens: 1, aimSens: 0.55, invertY: false, bob: 1, crouchToggle: true, sprintToggle: false, gyro: 0, gyroSens: 1 };
+  // what aim assist (aimassist.js) hands over each frame: a slower turn near a
+  // target, and a pull toward it (radians this frame)
+  const assist = { slow: 1, yaw: 0, pitch: 0 };
+  // the gyroscope: turn rate about the view's up and right axes (rad/s), landscape aware
+  const gyro = { yaw: 0, pitch: 0, t: 0 };
+  addEventListener("devicemotion", (e) => {
+    const r = e.rotationRate;
+    if (!r || r.beta === null) return;
+    const ang = (screen.orientation?.angle ?? window.orientation ?? 90) % 360;
+    const d = Math.PI / 180;
+    // landscape: the device's x axis is the world's up (or down), its y axis the view's left (or right)
+    if (ang === 90) (gyro.yaw = r.beta * d), (gyro.pitch = -r.gamma * d);
+    else if (ang === 270 || ang === -90) (gyro.yaw = -r.beta * d), (gyro.pitch = r.gamma * d);
+    else (gyro.yaw = r.gamma * d), (gyro.pitch = r.beta * d);
+    gyro.t = performance.now();
+  });
   // crouching: wanted (a toggle or a held key), and how far down the body is
   let crouchOn = false, crouchHeld = false, crouchK = 0, runLatched = false, runMoved = false, padCrouch = false;
   // recoil and hits kick the view: a spring that settles back, plus a share that stays
@@ -94,7 +111,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     p.x = Math.max(-190, Math.min(190, p.x));
   };
   const clearance = (x, z) => gapTo(solids, x, z);
-  const probe = new THREE.Vector3();
+  const probe = new THREE.Vector3(), rightV = new THREE.Vector3();
 
   const tmpQ = new THREE.Quaternion();
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
@@ -144,6 +161,12 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     /** The player's settings: { sens, aimSens, invertY, bob, crouchToggle, sprintToggle }. */
     configure(c) {
       Object.assign(cfg, c);
+    },
+    /** Aim assist's hand on the view: { slow, yaw, pitch } (aimassist.js). */
+    assist,
+    /** Whether the view is being turned by a mouse (aim assist stays out of a mouse's way). */
+    get mouse() {
+      return document.pointerLockElement === canvas;
     },
     /** Crouch: wanted now (the HUD's button toggles it). */
     get crouching() {
@@ -210,8 +233,8 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     respawn(x = SPAWN[0], z = SPAWN[1], heading = Math.PI / 2) {
       pos.set(x, 0, z);
       collide(pos);
-      yaw = yawS = heading;
-      pitch = pitchS = -0.03;
+      yaw = yawS = yawC = heading;
+      pitch = pitchS = pitchC = -0.03;
       speed = 0;
       dead = false;
       kick.pitch = kick.yaw = kick.roll = kick.vp = kick.vy = kick.vr = 0;
@@ -220,7 +243,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     solids,
     /** Turn the body to face a heading (radians, 0 looks down -z). */
     face(y) {
-      yaw = yawS = y;
+      yaw = yawS = yawC = y;
     },
     /** Stand the body at (x, z), pushed clear of anything there. */
     place(x, z) {
@@ -315,9 +338,18 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       crouchK += (crouchWant - crouchK) * (1 - Math.exp(-dt / 0.13));
       input.lookX = input.lookY = 0;
       // aiming slows the turn: a finer hand on the sight
-      const sens = (aiming ? cfg.aimSens : 1) * cfg.sens;
+      const sens = (aiming ? cfg.aimSens : 1) * cfg.sens * assist.slow;
       yaw -= look.x * 0.0022 * sens;
       pitch -= look.y * 0.0022 * sens * (cfg.invertY ? -1 : 1);
+      // the gyroscope turns the view as the phone turns (when asked for, and fresh)
+      if (!dead && cfg.gyro && (cfg.gyro === 2 || aiming) && performance.now() - gyro.t < 250) {
+        const g = cfg.gyroSens * (aiming ? 0.8 : 1);
+        yaw += gyro.yaw * dt * g;
+        pitch += gyro.pitch * dt * g * (cfg.invertY ? -1 : 1);
+      }
+      // aim assist's pull
+      if (!dead) (yaw += assist.yaw), (pitch += assist.pitch);
+      assist.yaw = assist.pitch = 0;
       // a chest mount turns with the torso: it can dip a long way, but it
       // only tips back as far as someone leaning back to look up
       pitch = Math.max(-1.0, Math.min(0.55, pitch));
@@ -327,8 +359,9 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         if (len > 1) (mx /= len), (mz /= len);
         move.set(mx, mz);
         const crouched = crouchK > 0.5;
-        const target = (crouched ? (aiming ? CROUCH_WALK * 0.75 : CROUCH_WALK) : aiming ? WALK * 0.62 : run ? RUN : WALK) * Math.min(1, len);
-        speed += (target - speed) * (1 - Math.exp(-dt / 0.18));
+        const target = (crouched ? (aiming ? CROUCH_WALK * 0.75 : CROUCH_WALK) : aiming ? WALK * 0.7 : run ? RUN : WALK) * Math.min(1, len);
+        // quick to set off and quicker to stop: the feet answer the stick
+        speed += (target - speed) * (1 - Math.exp(-dt / (target > speed ? 0.11 : 0.07)));
         const px = pos.x, pz = pos.z;
         if (len > 0.01) {
           const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
@@ -377,12 +410,15 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       const k = 1 - Math.exp(-dt / 0.09);
       yawS += (yaw - yawS) * k;
       pitchS += (pitch - pitchS) * k;
+      const kc = 1 - Math.exp(-dt / 0.016);
+      yawC += (yaw - yawC) * kc;
+      pitchC += (pitch - pitchC) * kc;
       // wind: slow lean plus gust-driven buffeting
       const gust = Math.max(0, smoothNoise(t * 0.33, 11)) * storm;
       gustNow = gust;
       const buffet = calm ? 0 : (smoothNoise(t * 9.7, 2) * 0.6 + smoothNoise(t * 15.3, 4) * 0.4) * gust * 0.004;
       const lean = calm ? 0 : smoothNoise(t * 0.7, 9) * storm * 0.006;
-      const right = new THREE.Vector3(Math.cos(yawS), 0, -Math.sin(yawS));
+      const right = rightV.set(Math.cos(yawS), 0, -Math.sin(yawS));
       // the body's weight in the view: it leans into a strafe and a turn, nods
       // back as it sets off and forward as it stops, and each footfall lands
       const live = calm ? 0 : cfg.bob;
@@ -400,8 +436,8 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       const dip = Math.sin(Math.min(1, crouchK) * Math.PI) * 0.025 * (crouchOn || crouchHeld ? 1 : -0.4);
       camera.position.set(pos.x, EYE - CROUCH_DROP * crouchK - dip + bob - land * 0.006, pos.z).addScaledVector(right, sway);
       eul.set(
-        pitchS + kick.pitch + Math.sin(phase) * 0.004 * amp - land * 0.006 + dyn.nod + buffet * 0.7 + tremor(91, 0) * 0.0035,
-        yawS + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet + tremor(77, 1.3) * 0.003,
+        pitchC + kick.pitch + Math.sin(phase) * 0.004 * amp - land * 0.006 + dyn.nod + buffet * 0.7 + tremor(91, 0) * 0.0035,
+        yawC + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet + tremor(77, 1.3) * 0.003,
         kick.roll + Math.sin(phase * 0.5) * 0.012 * amp + lean + buffet * 1.3 + dyn.tilt + tremor(63, 2.1) * 0.005,
       );
       tmpQ.setFromEuler(eul);

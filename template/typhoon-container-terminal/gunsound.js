@@ -6,7 +6,7 @@
 // stays, and the action's clatter is heard. Brass rings on the concrete,
 // magazines clunk, rounds whine off steel.
 export function createGunSound() {
-  let ctx = null, master = null, noise = null, tail = null, verb = null;
+  let ctx = null, master = null, noise = null, tail = null, verb = null, echo = null;
   let muted = false;
   function build() {
     ctx = new (window.AudioContext || window.webkitAudioContext)();
@@ -34,8 +34,32 @@ export function createGunSound() {
     tail = ctx.createGain();
     tail.gain.value = 1;
     tail.connect(verb);
+    // the slapback of the container walls either side of the lanes: two
+    // dull repeats a few tens of metres off, and a third from the far stacks
+    echo = ctx.createGain();
+    echo.gain.value = 1;
+    const dull = ctx.createBiquadFilter();
+    dull.type = "lowpass";
+    dull.frequency.value = 2200;
+    echo.connect(dull);
+    [[0.085, 0.34, -0.5], [0.16, 0.24, 0.6], [0.31, 0.14, -0.2]].forEach(([dt, g, pan]) => {
+      const d = ctx.createDelay(1);
+      d.delayTime.value = dt;
+      const gg = ctx.createGain();
+      gg.gain.value = g;
+      let last = gg;
+      if (ctx.createStereoPanner) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = pan;
+        gg.connect(p);
+        last = p;
+      }
+      dull.connect(d).connect(gg);
+      last.connect(master);
+      last.connect(tail);
+    });
   }
-  const chain = (pan) => {
+  const chain = (pan, echoed = 0) => {
     const g = ctx.createGain();
     let last = g;
     if (ctx.createStereoPanner) {
@@ -46,6 +70,11 @@ export function createGunSound() {
     }
     last.connect(master);
     last.connect(tail);
+    if (echoed > 0) {
+      const send = ctx.createGain();
+      send.gain.value = echoed;
+      last.connect(send).connect(echo);
+    }
     return g;
   };
   const burst = (out, t, dur, f0, f1, q, vol, type = "bandpass") => {
@@ -110,32 +139,84 @@ export function createGunSound() {
       const delay = Math.min(1.2, dist / 340);
       const t = ctx.currentTime + delay;
       const near = 1 / (1 + dist * 0.05);
-      const out = chain(own ? 0 : pan);
+      const out = chain(own ? 0 : pan, own ? 0.55 : 0.8 * near);
+      const vary = 0.94 + Math.random() * 0.12; // no two shots alike
       if (own) {
-        // suppressed: the bullet's crack, a muffled cough from the cans, the bolt's clatter
-        out.gain.value = 0.85;
-        burst(out, t, 0.035, 7000, 2600, 0.9, 0.9, "highpass");
-        burst(out, t, 0.09, 1800, 420, 0.7, 0.55);
-        burst(out, t + 0.004, 0.16, 520, 110, 0.6, 0.4, "lowpass");
-        thump(out, t, 95, 42, 0.09, 0.7);
-        click(out, t + 0.028, 2300 + Math.random() * 300, 0.35, 0.02);
-        click(out, t + 0.052, 1500 + Math.random() * 200, 0.3, 0.025);
-        ring(out, t + 0.03, 1900 + Math.random() * 200, 0.04, 0.12);
+        // suppressed: the bullet's supersonic crack, a cough from the cans,
+        // the gas at the port, the bolt carrier's clatter and the buffer spring
+        out.gain.value = 0.9;
+        burst(out, t, 0.03, 8000 * vary, 3000, 0.9, 0.95, "highpass");
+        burst(out, t, 0.1, 1900 * vary, 400, 0.7, 0.6);
+        burst(out, t + 0.003, 0.18, 560 * vary, 100, 0.6, 0.5, "lowpass");
+        burst(out, t + 0.006, 0.05, 3600, 1800, 1.5, 0.22); // gas at the ejection port
+        thump(out, t, 105 * vary, 40, 0.1, 0.85);
+        click(out, t + 0.026, 2400 + Math.random() * 300, 0.4, 0.018);
+        click(out, t + 0.05, 1500 + Math.random() * 200, 0.32, 0.025);
+        ring(out, t + 0.03, 1900 + Math.random() * 200, 0.045, 0.12);
+        ring(out, t + 0.045, 620 * vary, 0.035, 0.2, [1, 1.93, 3.31]); // the buffer spring
         return;
       }
-      out.gain.value = 0.9 * near;
+      // unsuppressed, his: a boom, the crack, and the yard rolling it back
+      out.gain.value = 0.95 * near;
       const dull = 1 / (1 + dist / 60); // far shots lose their crack
-      burst(out, t, 0.06, 5200 * dull + 700, 900, 0.8, 0.8);
-      burst(out, t, 0.22, 2400 * dull + 400, 260, 0.6, 0.8);
-      burst(out, t + 0.02, 0.5, 900, 120, 0.5, 0.35, "lowpass");
-      thump(out, t, 90, 38, 0.14, 0.8 * near);
+      burst(out, t, 0.06, 5200 * dull * vary + 700, 900, 0.8, 0.85);
+      burst(out, t, 0.24, 2400 * dull + 400, 260, 0.6, 0.85);
+      burst(out, t + 0.02, 0.6, 900, 110, 0.5, 0.45, "lowpass");
+      thump(out, t, 85 * vary, 34, 0.18, 0.95 * near);
+      // the roll down the lanes, late and low
+      burst(out, t + 0.22 + dist / 500, 0.9, 500, 90, 0.5, 0.18 * (0.4 + near), "lowpass");
     },
-    /** A round that goes by close. */
+    /** A round that goes by close: its sonic crack, then the whiz of it passing. */
     crack(pan = 0) {
       if (!live()) return;
+      const out = chain(pan, 0.3);
+      out.gain.value = 0.6;
+      const t = ctx.currentTime;
+      burst(out, t, 0.012, 9000, 5000, 0.7, 1, "highpass");
+      burst(out, t + 0.004, 0.09, 6500, 2500, 1.4, 0.7);
+      // the whiz: a band of noise sweeping down as it goes by
+      const side = chain(-pan * 0.6);
+      side.gain.value = 0.35;
+      burst(side, t + 0.01, 0.22, 3800 + Math.random() * 800, 900, 5, 0.6);
+    },
+    /** Cloth and kit: a step at a run, a crouch, the rifle shouldered. vol 0..1. */
+    gear(vol = 0.5, pan = 0) {
+      if (!live()) return;
       const out = chain(pan);
+      out.gain.value = 0.32 * Math.min(1, vol);
+      const t = ctx.currentTime;
+      burst(out, t, 0.16, 1200, 500, 0.6, 0.45, "lowpass"); // cloth
+      burst(out, t + 0.02, 0.1, 3400, 2200, 2, 0.18); // webbing
+      if (Math.random() < 0.6) ring(out, t + 0.03 + Math.random() * 0.03, 2600 + Math.random() * 900, 0.04, 0.08, [1, 1.6, 2.4]); // a buckle
+    },
+    /** The sight raised to the eye (on) or lowered: cloth, and the cheek on the stock. */
+    aim(on) {
+      if (!live()) return;
+      const out = chain(0.1);
+      out.gain.value = 0.28;
+      const t = ctx.currentTime;
+      burst(out, t, on ? 0.14 : 0.1, on ? 900 : 1300, on ? 400 : 600, 0.6, 0.5, "lowpass");
+      if (on) click(out, t + 0.12, 700, 0.35, 0.03);
+    },
+    /** The scope's flip mount swinging aside or back and latching. */
+    flip() {
+      if (!live()) return;
+      const out = chain(0.25);
       out.gain.value = 0.5;
-      burst(out, ctx.currentTime, 0.09, 6500, 2500, 1.4, 0.7);
+      const t = ctx.currentTime;
+      click(out, t, 1600, 0.6, 0.02);
+      burst(out, t + 0.02, 0.2, 2600, 900, 2, 0.12);
+      click(out, t + 0.3, 2100, 0.9, 0.02);
+      ring(out, t + 0.3, 1750, 0.05, 0.12, [1, 2.4, 4.1]);
+    },
+    /** Knees down (or up): kit settling, a knee pad on wet concrete. */
+    crouch(down) {
+      if (!live()) return;
+      const out = chain(0);
+      out.gain.value = 0.4;
+      const t = ctx.currentTime;
+      burst(out, t, 0.22, 900, 300, 0.5, 0.5, "lowpass");
+      if (down) (thump(out, t + 0.12, 120, 60, 0.07, 0.5), burst(out, t + 0.12, 0.08, 1800, 700, 1, 0.25));
     },
     /** A round arriving. kind: "metal" | "ground" | "body". */
     impact(dist = 6, pan = 0, kind = "metal") {
@@ -211,8 +292,12 @@ export function createGunSound() {
     hitConfirm(kill) {
       if (!ctx || ctx.state !== "running") return;
       const out = chain(0);
-      out.gain.value = kill ? 0.5 : 0.3;
-      click(out, ctx.currentTime, kill ? 1500 : 2300, 0.9, 0.05);
+      const t = ctx.currentTime;
+      out.gain.value = kill ? 0.5 : 0.32;
+      // a dry tick for a hit; a kill adds a low knock and a short bright ring
+      click(out, t, 2600, 0.9, 0.025);
+      click(out, t + 0.012, 1800, 0.6, 0.03);
+      if (kill) (thump(out, t + 0.01, 140, 60, 0.12, 0.8), ring(out, t + 0.02, 1320, 0.08, 0.25, [1, 2, 3.01]));
     },
     /** The reload's sounds, each at its moment in the hands' motion (viewmodel.js). */
     reload(step) {

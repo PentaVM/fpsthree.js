@@ -31,8 +31,18 @@ enemigos: rojo si te ven, naranja si te buscan.
 En Pausa → Ajustes se configuran los gráficos (calidad, resolución de la escena, resolución dinámica,
 nitidez, distorsión de lente, brillo, claridad, grano, agua en la lente, viñeta, resplandor, desenfoque de
 la mira), la vista y el arma (campo de visión, posición, mira, movimiento de cámara, balanceo), los
-controles (sensibilidades, invertir eje, agacharse/correr alternos) y la interfaz (minimapa, retícula,
-tamaño y opacidad, FPS). Se guardan en el dispositivo.
+controles (sensibilidades, invertir eje, agacharse/correr alternos, asistencia de apuntado, giroscopio,
+curva de respuesta táctil) y la interfaz (minimapa, retícula, tamaño y opacidad, FPS). Se guardan en el
+dispositivo.
+
+**Asistencia de apuntado** (mando y táctil; con ratón se desactiva): la vista se frena al pasar sobre un
+enemigo visible, sigue un poco al blanco mientras giras y, al entrar en la mira, la centra hacia el pecho.
+Su fuerza se ajusta (0 la apaga). El **giroscopio** puede mover la vista solo al apuntar o siempre.
+
+El sonido es sintetizado: disparo suprimido con cola de eco en los contenedores, disparos enemigos con
+retumbo, chasquido supersónico y silbido de las balas que pasan cerca (la vista se oscurece un instante
+cuando te tiran encima), ruido del equipo al correr, al apuntar, al cambiar de mira y al agacharte, y
+pisadas más suaves agachado.
 
 Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
 vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.

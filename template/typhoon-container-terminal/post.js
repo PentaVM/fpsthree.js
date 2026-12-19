@@ -104,7 +104,7 @@ export function createPost({ renderer, quality, uniforms, lightU, air, glow }) {
   const depthTexture = new THREE.DepthTexture(16, 16);
   depthTexture.type = THREE.UnsignedIntType;
   const msaa = params.get("msaa");
-  const sceneRT = rt(16, 16, { depthBuffer: true, depthTexture, samples: msaa !== null ? Number(msaa) : high ? 4 : 0 });
+  const sceneRT = rt(16, 16, { depthBuffer: true, depthTexture, samples: msaa !== null ? Number(msaa) : high ? 2 : 0 }); // (2: the build-up smooths the rest; 4 cost a phone its 60 frames)
   // the picture built up over frames (two, read one and write the other)
   // and the rain drawn onto it; both the size of the canvas
   const hist = [rt(16, 16), rt(16, 16)];
@@ -228,10 +228,11 @@ void main() {
       uWindV: uniforms.uWindV,
       uDensity: { value: 0.0045 },
       uFlash: uniforms.uFlash,
-      // sixteen samples a sight line (twelve on the low tier): each pixel's
-      // are jittered and five neighbours are averaged afterwards, so a patch
-      // of fog is built from eighty
-      uSteps: { value: Number(params.get("vsteps")) || (high ? 16 : 12) },
+      // twelve samples a sight line (ten on the low tier): each pixel's are
+      // jittered and five neighbours are averaged afterwards, and the
+      // build-up adds the frames before, so a patch of fog is built from
+      // hundreds (sixteen cost a phone its sixty frames)
+      uSteps: { value: Number(params.get("vsteps")) || (high ? 12 : 10) },
       tNoise3: { value: noiseVolume() },
       uAmbFog: { value: new THREE.Vector3(0.0, 0.0, 0.0) },
       tHM: uniforms.tHM,
