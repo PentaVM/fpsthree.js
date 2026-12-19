@@ -1,0 +1,881 @@
+// The game: the player's rifle (ammunition, recoil, reloads), hostile soldiers
+// who find their way through the yard and shoot back, health on both sides, and
+// waves of them. It sits on the page's pieces: the player's body and camera
+// (player.js), the rifle and arms the camera carries (viewmodel.js), the soldier
+// model (soldier.js), the HUD (hud.js) and the synthesised gun sounds (gunsound.js).
+//
+// Shooting is hit-scan: a ray from the camera against the soldiers' bodies and
+// against the yard's solids (the same upright boxes the walkers collide with).
+// Soldiers move on a grid of the yard's free ground, found by A*.
+import * as THREE from "three";
+import { createSoldier } from "./soldier.js";
+import { gapTo } from "./engine.js";
+import { QUAY_Z } from "./structures.js";
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+const rnd = (a, b) => a + Math.random() * (b - a);
+
+// ---- tuning
+export const TUNE = {
+  mag: 30,
+  reserve: 150,
+  fireInterval: 0.095, // s, 630 rounds a minute
+  reloadTime: 2.4,
+  range: 160,
+  dmgTorso: 34,
+  dmgHead: 100,
+  dmgLimb: 20,
+  playerHP: 100,
+  regenAfter: 6, // s without being hit
+  regenRate: 7, // hp/s
+  enemyHP: 100,
+  pool: 6, // soldiers alive at once, at most (each is an 84 000-triangle model)
+};
+const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
+const EYE_H = 1.42;
+const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
+
+export function createGame({ scene, camera, player, hud, sound, vm, mats, uniforms }) {
+  const solids = player.solids;
+  const cam = camera;
+
+  // ------------------------------------------------------------ geometry queries against the yard
+  /** Distance along a ray (in the ground plane) to the first solid, or Infinity. dx, dz need not be unit. */
+  function rayWall(ox, oz, dx, dz, maxT) {
+    let best = maxT;
+    for (const b of solids) {
+      const wx = ox - b.cx, wz = oz - b.cz;
+      // quick reject: the box's circle against the segment
+      const px = wx, pz = wz;
+      const dd = dx * dx + dz * dz;
+      const t0 = dd > 1e-12 ? clamp(-(px * dx + pz * dz) / dd, 0, best) : 0;
+      const cx = px + dx * t0, cz = pz + dz * t0;
+      if (cx * cx + cz * cz > b.reach * b.reach) continue;
+      // into the box's frame
+      const lox = wx * b.c - wz * b.s, loz = wx * b.s + wz * b.c;
+      const ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c;
+      let tmin = 0, tmax = best;
+      if (Math.abs(ldx) < 1e-9) {
+        if (Math.abs(lox) > b.hx) continue;
+      } else {
+        let t1 = (-b.hx - lox) / ldx, t2 = (b.hx - lox) / ldx;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (Math.abs(ldz) < 1e-9) {
+        if (Math.abs(loz) > b.hz) continue;
+      } else {
+        let t1 = (-b.hz - loz) / ldz, t2 = (b.hz - loz) / ldz;
+        if (t1 > t2) [t1, t2] = [t2, t1];
+        tmin = Math.max(tmin, t1);
+        tmax = Math.min(tmax, t2);
+        if (tmin > tmax) continue;
+      }
+      if (tmin < best) best = tmin;
+    }
+    return best;
+  }
+  /** Is there a clear line (on the ground plane) between two points? */
+  const lineClear = (ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az;
+    return rayWall(ax, az, dx, dz, 1) >= 1;
+  };
+
+  // ------------------------------------------------------------ the navigation grid
+  const NX = Math.ceil((GRID.x1 - GRID.x0) / GRID.cell), NZ = Math.ceil((GRID.z1 - GRID.z0) / GRID.cell);
+  const blocked = new Uint8Array(NX * NZ);
+  const cellX = (i) => GRID.x0 + (i + 0.5) * GRID.cell, cellZ = (j) => GRID.z0 + (j + 0.5) * GRID.cell;
+  const toI = (x) => clamp(Math.floor((x - GRID.x0) / GRID.cell), 0, NX - 1), toJ = (z) => clamp(Math.floor((z - GRID.z0) / GRID.cell), 0, NZ - 1);
+  const buildGrid = () => {
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) blocked[j * NX + i] = gapTo(solids, cellX(i), cellZ(j)) < GRID.r ? 1 : 0;
+  };
+  buildGrid();
+  // A*: g, parent and a stamp per cell, a binary heap of open cells
+  const G = new Float32Array(NX * NZ), PAR = new Int32Array(NX * NZ), STAMP = new Uint32Array(NX * NZ), CLOSED = new Uint32Array(NX * NZ);
+  let stamp = 0;
+  const heap = [];
+  const heapPush = (n, f) => {
+    heap.push([f, n]);
+    let i = heap.length - 1;
+    while (i > 0) {
+      const p = (i - 1) >> 1;
+      if (heap[p][0] <= heap[i][0]) break;
+      [heap[p], heap[i]] = [heap[i], heap[p]];
+      i = p;
+    }
+  };
+  const heapPop = () => {
+    const top = heap[0], last = heap.pop();
+    if (heap.length) {
+      heap[0] = last;
+      let i = 0;
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1;
+        let m = i;
+        if (l < heap.length && heap[l][0] < heap[m][0]) m = l;
+        if (r < heap.length && heap[r][0] < heap[m][0]) m = r;
+        if (m === i) break;
+        [heap[m], heap[i]] = [heap[i], heap[m]];
+        i = m;
+      }
+    }
+    return top;
+  };
+  /** nearest free cell to a point */
+  const freeCell = (x, z) => {
+    const i0 = toI(x), j0 = toJ(z);
+    if (!blocked[j0 * NX + i0]) return j0 * NX + i0;
+    for (let r = 1; r < 8; r++)
+      for (let dj = -r; dj <= r; dj++)
+        for (let di = -r; di <= r; di++) {
+          if (Math.max(Math.abs(di), Math.abs(dj)) !== r) continue;
+          const i = i0 + di, j = j0 + dj;
+          if (i < 0 || j < 0 || i >= NX || j >= NZ) continue;
+          if (!blocked[j * NX + i]) return j * NX + i;
+        }
+    return -1;
+  };
+  const NB = [[1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1], [1, 1, 1.4142], [-1, 1, 1.4142], [1, -1, 1.4142], [-1, -1, 1.4142]];
+  /** A path of world points (x, z) from a to b, or null. */
+  function findPath(ax, az, bx, bz, maxNodes = 9000) {
+    const s = freeCell(ax, az), e = freeCell(bx, bz);
+    if (s < 0 || e < 0) return null;
+    stamp++;
+    heap.length = 0;
+    const ei = e % NX, ej = (e / NX) | 0;
+    const h = (n) => {
+      const dx = Math.abs((n % NX) - ei), dz = Math.abs(((n / NX) | 0) - ej);
+      return Math.max(dx, dz) + 0.4142 * Math.min(dx, dz);
+    };
+    G[s] = 0;
+    STAMP[s] = stamp;
+    PAR[s] = -1;
+    heapPush(s, h(s));
+    let expanded = 0, found = false;
+    while (heap.length && expanded < maxNodes) {
+      const [, n] = heapPop();
+      if (CLOSED[n] === stamp) continue;
+      CLOSED[n] = stamp;
+      expanded++;
+      if (n === e) {
+        found = true;
+        break;
+      }
+      const ni = n % NX, nj = (n / NX) | 0;
+      for (const [di, dj, c] of NB) {
+        const i = ni + di, j = nj + dj;
+        if (i < 0 || j < 0 || i >= NX || j >= NZ) continue;
+        const m = j * NX + i;
+        if (blocked[m] || CLOSED[m] === stamp) continue;
+        if (di && dj && (blocked[nj * NX + i] || blocked[j * NX + ni])) continue; // no cutting corners
+        const g = G[n] + c;
+        if (STAMP[m] !== stamp || g < G[m]) {
+          STAMP[m] = stamp;
+          G[m] = g;
+          PAR[m] = n;
+          heapPush(m, g + h(m));
+        }
+      }
+    }
+    if (!found) return null;
+    const cells = [];
+    for (let n = e; n >= 0; n = PAR[n]) cells.push(n);
+    cells.reverse();
+    // string-pull: skip cells while the straight line stays clear
+    const pts = [[ax, az]];
+    let anchor = 0;
+    const P = cells.map((n) => [cellX(n % NX), cellZ((n / NX) | 0)]);
+    const wide = (x0, z0, x1, z1) => {
+      // a body is not a line: test the line and two parallel to it
+      const dx = x1 - x0, dz = z1 - z0, l = Math.hypot(dx, dz) || 1, nx = (-dz / l) * 0.38, nz = (dx / l) * 0.38;
+      return lineClear(x0, z0, x1, z1) && lineClear(x0 + nx, z0 + nz, x1 + nx, z1 + nz) && lineClear(x0 - nx, z0 - nz, x1 - nx, z1 - nz);
+    };
+    let ax0 = ax, az0 = az;
+    for (let k = 1; k < P.length; k++) {
+      if (!wide(ax0, az0, P[k][0], P[k][1])) {
+        const prev = P[k - 1];
+        pts.push(prev);
+        ax0 = prev[0];
+        az0 = prev[1];
+        anchor = k - 1;
+      }
+    }
+    pts.push([bx, bz]);
+    return pts;
+  }
+
+  // ------------------------------------------------------------ effects: tracers, impacts, the muzzle's light
+  const tracerGeo = new THREE.BoxGeometry(0.014, 0.014, 1).translate(0, 0, 0.5);
+  const tracers = [];
+  for (let i = 0; i < 28; i++) {
+    const m = new THREE.Mesh(tracerGeo, mats.tracer);
+    m.visible = false;
+    m.frustumCulled = false;
+    scene.add(m);
+    tracers.push({ m, t: 0, life: 0.08 });
+  }
+  let tracerI = 0;
+  const tracerTo = (from, to, life = 0.07) => {
+    const tr = tracers[tracerI++ % tracers.length];
+    const len = from.distanceTo(to);
+    tr.m.position.copy(from);
+    tr.m.lookAt(to);
+    tr.m.scale.set(1, 1, Math.min(len, 14)); // a streak, not a beam
+    if (len > 14) tr.m.position.lerpVectors(from, to, (1 - 14 / len) * Math.random());
+    tr.m.visible = true;
+    tr.t = life;
+    tr.life = life;
+  };
+  const puffGeo = new THREE.PlaneGeometry(1, 1);
+  const puffMat = new THREE.MeshBasicMaterial({ color: 0x4a0f0c, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
+  const dustMat = new THREE.MeshBasicMaterial({ color: 0x8a8f96, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
+  const puffs = [];
+  for (let i = 0; i < 32; i++) {
+    const m = new THREE.Mesh(puffGeo, mats.spark);
+    m.visible = false;
+    m.frustumCulled = false;
+    scene.add(m);
+    puffs.push({ m, t: 0, life: 0.2, size: 0.2, kind: 0 });
+  }
+  let puffI = 0;
+  const puff = (p, kind) => {
+    const q = puffs[puffI++ % puffs.length];
+    q.m.material = kind === 1 ? puffMat : kind === 2 ? dustMat : mats.spark;
+    q.m.position.copy(p);
+    q.kind = kind;
+    q.life = q.t = kind === 0 ? 0.12 : kind === 1 ? 0.35 : 0.5;
+    q.size = kind === 0 ? 0.22 : kind === 1 ? 0.3 : 0.5;
+    q.m.visible = true;
+  };
+  // one light for the player's muzzle flash: it lights the rain and the walls for a few frames
+  const muzzleLight = new THREE.PointLight(0xffb866, 0, 22, 2);
+  muzzleLight.castShadow = false;
+  scene.add(muzzleLight);
+  let lightT = 0;
+
+  // ------------------------------------------------------------ state
+  const S = {
+    hp: TUNE.playerHP,
+    mag: TUNE.mag,
+    reserve: TUNE.reserve,
+    reloadT: -1,
+    cooldown: 0,
+    spread: 0, // recoil build-up
+    sinceHit: 99,
+    wave: 0,
+    queue: 0,
+    spawnT: 0,
+    between: 3, // seconds to the next wave, -1 while one is on
+    kills: 0,
+    shots: 0,
+    hits: 0,
+    headshots: 0,
+    dead: false,
+    deadT: 0,
+    paused: false,
+    time: 0,
+  };
+
+  // ------------------------------------------------------------ enemies
+  const enemies = [];
+  const tmpV = V(0, 0, 0), tmpA = V(0, 0, 0), tmpB = V(0, 0, 0), camPos = V(0, 0, 0), camDir = V(0, 0, 0);
+  for (let i = 0; i < TUNE.pool; i++) {
+    const sol = createSoldier(mats, i);
+    sol.root.visible = false;
+    sol.root.rotation.order = "YXZ";
+    scene.add(sol.root);
+    enemies.push({
+      sol,
+      alive: false,
+      hp: 0,
+      x: 0, z: 0, yaw: 0,
+      state: "idle",
+      path: null, pathI: 0, repath: 0,
+      speed: 0,
+      aimT: 0, burst: 0, burstGap: 0, fireT: 0,
+      sees: false, seeT: 0, lastSeen: V(0, 0, 0),
+      strafe: 1, strafeT: 0,
+      stuck: 0, lastX: 0, lastZ: 0,
+      stagger: 0, deadT: 0,
+      skill: 1,
+    });
+  }
+  const alive = () => enemies.filter((e) => e.alive).length;
+  const hostiles = () => alive() + S.queue;
+
+  function spawnEnemy(e) {
+    // somewhere out of sight, a fair way off, that has a way to the player
+    const px = player.position.x, pz = player.position.z;
+    for (let tries = 0; tries < 60; tries++) {
+      const a = Math.random() * Math.PI * 2, d = rnd(30, 75);
+      const x = clamp(px + Math.cos(a) * d, GRID.x0 + 4, GRID.x1 - 4), z = clamp(pz + Math.sin(a) * d, GRID.z0 + 2, GRID.z1 - 2);
+      if (blocked[toJ(z) * NX + toI(x)]) continue;
+      if (Math.hypot(x - px, z - pz) < 26) continue;
+      if (tries < 40 && lineClear(px, pz, x, z)) continue; // prefer out of sight
+      if (enemies.some((o) => o.alive && Math.hypot(o.x - x, o.z - z) < 4)) continue;
+      const path = findPath(x, z, px, pz, 6000);
+      if (!path) continue;
+      e.x = x;
+      e.z = z;
+      e.yaw = Math.atan2(-(px - x), -(pz - z));
+      e.path = path;
+      e.pathI = 1;
+      e.repath = rnd(1, 2);
+      return true;
+    }
+    return false;
+  }
+  function activate(e) {
+    e.alive = true;
+    e.hp = TUNE.enemyHP;
+    e.state = "hunt";
+    e.sees = false;
+    e.seeT = 0;
+    e.aimT = 0;
+    e.burst = 0;
+    e.burstGap = rnd(0.2, 1.0);
+    e.stagger = 0;
+    e.stuck = 0;
+    e.deadT = 0;
+    e.skill = clamp(0.75 + S.wave * 0.07, 0.75, 1.5);
+    e.sol.reset();
+    e.sol.root.visible = true;
+    e.sol.root.position.set(e.x, 0, e.z);
+    e.sol.root.rotation.set(0, e.yaw, 0);
+    e.lastSeen.set(player.position.x, 0, player.position.z);
+  }
+
+  const bearingTo = (x, z) => {
+    // angle of (x, z) relative to the way the player faces (0 ahead, positive to the right)
+    const dx = x - player.position.x, dz = z - player.position.z, y = player.yawSmooth;
+    return Math.atan2(dx * Math.cos(y) - dz * Math.sin(y), dx * -Math.sin(y) + dz * -Math.cos(y));
+  };
+  const panFor = (x, z) => Math.sin(bearingTo(x, z));
+
+  // an enemy fires one round
+  function enemyShoot(e, dist) {
+    e.sol.fire();
+    const m = tmpA.set(e.x - Math.sin(e.yaw) * 0.9, 1.4, e.z - Math.cos(e.yaw) * 0.9);
+    camPos.set(player.position.x, EYE_H, player.position.z);
+    const open = lineClear(e.x, e.z, player.position.x, player.position.z);
+    sound.shot(dist, panFor(e.x, e.z), false);
+    let hit = false;
+    if (open && !S.dead) {
+      let p = clamp(0.8 - dist * 0.0105, 0.1, 0.72) * (player.speed > 1.6 ? 0.78 : 1) * (e.skill) * (player.aiming ? 0.92 : 1);
+      p *= e.burst === 0 ? 0.6 : 1; // the first round of a burst is the one that goes wide
+      hit = Math.random() < p;
+    }
+    if (hit) {
+      const dmg = Math.round(rnd(6, 10) * (0.9 + S.wave * 0.06));
+      hurtPlayer(dmg, e.x, e.z);
+      tmpB.copy(camPos).add(V(rnd(-0.2, 0.2), rnd(-0.5, 0.1), rnd(-0.2, 0.2)));
+      tracerTo(m.clone(), tmpB);
+    } else {
+      // a miss: wide of the player, into the wall behind or the ground
+      const off = V(rnd(-1, 1), rnd(-0.7, 0.5), rnd(-1, 1)).multiplyScalar(0.9 + dist * 0.02);
+      const to = camPos.clone().add(off);
+      tracerTo(m.clone(), to);
+      if (open && dist > 4 && Math.random() < 0.5) sound.crack(panFor(e.x, e.z));
+      if (Math.random() < 0.45) {
+        const d = to.clone().sub(m).normalize();
+        const t = rayWall(m.x, m.z, d.x, d.z, 90);
+        if (t < 90) puff(V(m.x + d.x * t, clamp(m.y + d.y * t, 0.1, 6), m.z + d.z * t), 0);
+      }
+    }
+  }
+
+  function hurtPlayer(dmg, fromX, fromZ) {
+    if (S.dead) return;
+    S.hp -= dmg;
+    S.sinceHit = 0;
+    hud.damage(bearingTo(fromX, fromZ), dmg);
+    sound.hurt();
+    player.jolt(rnd(0.004, 0.02), rnd(-0.03, 0.03), rnd(-0.04, 0.04), 0.2);
+    if (S.hp <= 0) die();
+  }
+
+  function die() {
+    S.hp = 0;
+    S.dead = true;
+    S.deadT = 0;
+    player.dead = true;
+    player.aiming = false;
+    hud.setAimButton(false);
+    player.jolt(-0.2, 0.08, 0.6, 0);
+  }
+
+  // ---- enemy brain: hunt along a path; when he sees the player, stop, aim, shoot bursts
+  function enemyThink(e, dt) {
+    const px = player.position.x, pz = player.position.z;
+    const dx = px - e.x, dz = pz - e.z, dist = Math.hypot(dx, dz);
+    e.seeT -= dt;
+    if (e.seeT <= 0) {
+      e.seeT = 0.2 + Math.random() * 0.1;
+      let see = dist < 85 && !S.dead && lineClear(e.x, e.z, px, pz);
+      // the dark and the rain: he sees you at fifty metres, or at any range if you have just fired
+      if (see && dist > 52 && S.time - lastShotAt > 1.2) see = false;
+      e.sees = see;
+      if (see) e.lastSeen.set(px, 0, pz);
+    }
+    e.stagger = Math.max(0, e.stagger - dt);
+    e.strafeT -= dt;
+    if (e.strafeT <= 0) {
+      e.strafe = Math.random() < 0.5 ? -1 : 1;
+      e.strafeT = rnd(1.2, 3);
+    }
+    let wantYaw = e.yaw, moveX = 0, moveZ = 0, speed = 0, aim = 0, pitch = 0;
+    if (e.sees && dist < 55) {
+      // combat: face him, aim, fire bursts, sidestep
+      wantYaw = Math.atan2(-dx, -dz);
+      aim = 1;
+      pitch = Math.atan2(EYE_H - 1.45, Math.max(dist, 1));
+      e.aimT += dt;
+      const ready = e.aimT > 0.55 / e.skill && e.stagger <= 0;
+      if (ready) {
+        if (e.burst > 0) {
+          e.fireT -= dt;
+          if (e.fireT <= 0) {
+            e.fireT = 0.11;
+            enemyShoot(e, dist);
+            e.burst--;
+            if (e.burst === 0) e.burstGap = rnd(0.7, 1.6) / e.skill;
+          }
+        } else {
+          e.burstGap -= dt;
+          if (e.burstGap <= 0) {
+            e.burst = 3 + ((Math.random() * 3) | 0);
+            e.fireT = 0;
+          }
+        }
+      }
+      // close in to a fighting distance, sidestep while he shoots
+      if (dist > 28) {
+        const f = 1 / dist;
+        moveX = dx * f;
+        moveZ = dz * f;
+        speed = 1.7;
+      } else if (dist < 9) {
+        moveX = -dx / dist;
+        moveZ = -dz / dist;
+        speed = 1.3;
+      } else if (e.burst === 0) {
+        moveX = (-dz / dist) * e.strafe;
+        moveZ = (dx / dist) * e.strafe;
+        speed = 1.1;
+      }
+    } else {
+      e.aimT = Math.max(0, e.aimT - dt * 2);
+      e.burst = 0;
+      // hunt: along the path to where he last knew you were, or to you
+      e.repath -= dt;
+      if (e.repath <= 0 || !e.path) {
+        e.repath = rnd(1.6, 3);
+        const tx = e.sees ? px : e.lastSeen.x || px, tz = e.sees ? pz : e.lastSeen.z || pz;
+        // not seen for a while: come looking where you are
+        const target = S.time - lastSeenAt(e) > 6 ? [px, pz] : [tx, tz];
+        const path = findPath(e.x, e.z, target[0], target[1], 7000);
+        if (path) (e.path = path), (e.pathI = 1);
+      }
+      if (e.path && e.pathI < e.path.length) {
+        let [wx, wz] = e.path[e.pathI];
+        let d = Math.hypot(wx - e.x, wz - e.z);
+        while (d < 0.7 && e.pathI < e.path.length - 1) {
+          e.pathI++;
+          [wx, wz] = e.path[e.pathI];
+          d = Math.hypot(wx - e.x, wz - e.z);
+        }
+        if (d > 0.3) {
+          moveX = (wx - e.x) / d;
+          moveZ = (wz - e.z) / d;
+          speed = dist > 20 ? 3.3 : 2.2;
+          wantYaw = Math.atan2(-moveX, -moveZ);
+          pitch = 0;
+        }
+        aim = dist < 30 ? 0.6 : 0;
+      }
+    }
+    // turn
+    let dy = wantYaw - e.yaw;
+    while (dy > Math.PI) dy -= Math.PI * 2;
+    while (dy < -Math.PI) dy += Math.PI * 2;
+    e.yaw += clamp(dy, -dt * 5, dt * 5);
+    // step (slides along solids; the others' bodies push him apart)
+    const sp = e.stagger > 0 ? speed * 0.3 : speed;
+    tmpV.set(e.x + moveX * sp * dt, 0, e.z + moveZ * sp * dt);
+    for (const o of enemies) {
+      if (o === e || !o.alive) continue;
+      const ox = tmpV.x - o.x, oz = tmpV.z - o.z, od = Math.hypot(ox, oz);
+      if (od < 0.8 && od > 1e-4) (tmpV.x += (ox / od) * (0.8 - od) * 0.5), (tmpV.z += (oz / od) * (0.8 - od) * 0.5);
+    }
+    pushOutSolid(tmpV);
+    e.x = tmpV.x;
+    e.z = tmpV.z;
+    // stuck? ask for a new path
+    e.stuck += dt;
+    if (e.stuck > 1) {
+      if (Math.hypot(e.x - e.lastX, e.z - e.lastZ) < 0.25 && sp > 0.5) e.repath = 0;
+      e.lastX = e.x;
+      e.lastZ = e.z;
+      e.stuck = 0;
+    }
+    e.speed += (sp - e.speed) * (1 - Math.exp(-dt / 0.2));
+    e.aim = aim;
+    e.pitch = pitch;
+  }
+  const lastSeenTimes = new WeakMap();
+  const lastSeenAt = (e) => lastSeenTimes.get(e) ?? 0;
+  const pushOutSolid = (p) => {
+    // the solids' own push-out through the player's collision (radius 0.38), without the player
+    for (let pass = 0; pass < 2; pass++) {
+      let hit = false;
+      for (const b of solids) {
+        const wx = p.x - b.cx, wz = p.z - b.cz;
+        if (Math.abs(wx) > b.reach + 0.4 || Math.abs(wz) > b.reach + 0.4) continue;
+        let lx = wx * b.c - wz * b.s, lz = wx * b.s + wz * b.c;
+        const qx = clamp(lx, -b.hx, b.hx), qz = clamp(lz, -b.hz, b.hz);
+        const ddx = lx - qx, ddz = lz - qz, d2 = ddx * ddx + ddz * ddz;
+        if (d2 >= 0.16) continue;
+        hit = true;
+        if (d2 > 1e-8) {
+          const d = Math.sqrt(d2);
+          lx = qx + (ddx / d) * 0.4;
+          lz = qz + (ddz / d) * 0.4;
+        } else {
+          const ex = b.hx - Math.abs(lx), ez = b.hz - Math.abs(lz);
+          if (ex < ez) lx = (lx < 0 ? -1 : 1) * (b.hx + 0.4);
+          else lz = (lz < 0 ? -1 : 1) * (b.hz + 0.4);
+        }
+        p.x = b.cx + lx * b.c + lz * b.s;
+        p.z = b.cz - lx * b.s + lz * b.c;
+      }
+      if (!hit) break;
+    }
+  };
+
+  // ------------------------------------------------------------ the player's rifle
+  let lastShotAt = -99;
+  const rayOrigin = V(0, 0, 0), rayDir = V(0, 0, 0), hitP = V(0, 0, 0), muzzleW = V(0, 0, 0);
+  /** Ray against a vertical cylinder (no caps): returns t or -1 */
+  function rayCyl(o, d, cx, cz, r, y0, y1) {
+    const ox = o.x - cx, oz = o.z - cz;
+    const a = d.x * d.x + d.z * d.z;
+    if (a < 1e-9) return -1;
+    const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r;
+    const disc = b * b - a * c;
+    if (disc < 0) return -1;
+    const sq = Math.sqrt(disc);
+    for (const t of [(-b - sq) / a, (-b + sq) / a]) {
+      if (t < 0) continue;
+      const y = o.y + d.y * t;
+      if (y >= y0 && y <= y1) return t;
+    }
+    return -1;
+  }
+  function raySphere(o, d, c, r) {
+    const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
+    const b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r;
+    const disc = b * b - cc;
+    if (disc < 0) return -1;
+    const t = -b - Math.sqrt(disc);
+    return t >= 0 ? t : -1;
+  }
+  const headC = V(0, 0, 0);
+
+  function fireRound() {
+    S.mag--;
+    S.shots++;
+    S.cooldown = TUNE.fireInterval;
+    lastShotAt = S.time;
+    const aimK = vm.aimAmount;
+    const moving = clamp(player.speed / 2.3, 0, 1);
+    const cone = (0.032 * (1 - aimK) + 0.0045 * aimK) * (1 + moving * 0.9) + S.spread * (0.014 - aimK * 0.009);
+    S.spread = Math.min(1, S.spread + 0.11);
+    cam.getWorldPosition(rayOrigin);
+    camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    // a random point in the cone
+    const r = Math.sqrt(Math.random()) * cone, a = Math.random() * Math.PI * 2;
+    const right = V(1, 0, 0).applyQuaternion(cam.quaternion), up = V(0, 1, 0).applyQuaternion(cam.quaternion);
+    rayDir.copy(camDir).addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    // what it hits: the nearest of the yard, the ground and a soldier
+    let tBest = TUNE.range;
+    // (the yard's solids have no height of their own: a shot that climbs above the stacks passes over them)
+    const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, TUNE.range);
+    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) tBest = Math.min(tBest, tw);
+    if (rayDir.y < -1e-4) tBest = Math.min(tBest, -rayOrigin.y / rayDir.y);
+    let target = null, part = null;
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const dx = e.x - rayOrigin.x, dz = e.z - rayOrigin.z;
+      if (dx * dx + dz * dz > (tBest + 2) * (tBest + 2)) continue;
+      headC.set(e.x, BODY.headY, e.z);
+      let t = raySphere(rayOrigin, rayDir, headC, BODY.headR);
+      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "head");
+      t = rayCyl(rayOrigin, rayDir, e.x, e.z, BODY.torsoR, BODY.torsoY0, BODY.torsoY1);
+      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "torso");
+      t = rayCyl(rayOrigin, rayDir, e.x, e.z, BODY.legR, BODY.legY0, BODY.legY1);
+      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "legs");
+    }
+    hitP.copy(rayOrigin).addScaledVector(rayDir, tBest);
+    // the tracer runs from the muzzle
+    vm.muzzle.getWorldPosition(muzzleW);
+    if (tBest > 6) tracerTo(muzzleW.clone(), hitP.clone());
+    // effects and damage
+    if (target) {
+      S.hits++;
+      let dmg = part === "head" ? TUNE.dmgHead : part === "torso" ? TUNE.dmgTorso : TUNE.dmgLimb;
+      dmg *= rnd(0.9, 1.1);
+      target.hp -= dmg;
+      puff(hitP, 1);
+      sound.impact(tBest, panFor(target.x, target.z), true);
+      const kill = target.hp <= 0;
+      hud.hitMarker(kill, part === "head");
+      sound.hitConfirm(kill);
+      if (part === "head") S.headshots += kill ? 1 : 0;
+      if (kill) killEnemy(target);
+      else {
+        target.sol.flinch();
+        target.stagger = 0.35;
+        target.lastSeen.set(player.position.x, 0, player.position.z);
+        target.sees = true;
+        target.seeT = 0.5;
+      }
+    } else if (tBest < TUNE.range - 1) {
+      puff(hitP, 0);
+      puff(hitP, 2);
+      sound.impact(tBest, 0, false);
+    }
+    // the kick: up, a little sideways, less at the sight
+    const k = 1 - aimK * 0.35;
+    player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
+    vm.fire();
+    sound.shot(0, 0, true);
+    lightT = 0.05;
+    muzzleLight.intensity = 1500;
+    // soldiers who hear it come looking
+    for (const e of enemies) if (e.alive && !e.sees && Math.hypot(e.x - player.position.x, e.z - player.position.z) < 90) (e.lastSeen.set(player.position.x, 0, player.position.z), (e.repath = Math.min(e.repath, 0.5)));
+  }
+
+  function killEnemy(e) {
+    e.alive = false;
+    e.hp = 0;
+    e.deadT = 0;
+    e.dying = true;
+    e.sol.die();
+    S.kills++;
+    corpses.push(e);
+  }
+  const corpses = [];
+
+  function startReload() {
+    if (S.dead || S.reloadT >= 0 || S.mag >= TUNE.mag || S.reserve <= 0 || vm.reloading) return;
+    S.reloadT = 0;
+    S.reloadStep = 0;
+    vm.startReload();
+    player.aiming = false;
+    hud.setAimButton(false);
+  }
+
+  // ------------------------------------------------------------ waves
+  function startWave() {
+    S.wave++;
+    S.queue = Math.min(18, 3 + 2 * (S.wave - 1));
+    S.between = -1;
+    S.spawnT = 0;
+    hud.banner("OLEADA " + S.wave, "Elimina a todos los hostiles");
+  }
+  function waveCleared() {
+    S.between = 8;
+    hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2);
+    S.hp = Math.min(TUNE.playerHP, S.hp + 40);
+    S.reserve = TUNE.reserve;
+    if (S.reloadT < 0) S.mag = Math.max(S.mag, TUNE.mag);
+  }
+
+  function restart() {
+    S.hp = TUNE.playerHP;
+    S.mag = TUNE.mag;
+    S.reserve = TUNE.reserve;
+    S.reloadT = -1;
+    S.cooldown = 0;
+    S.spread = 0;
+    S.dead = false;
+    S.wave = 0;
+    S.queue = 0;
+    S.between = 2.5;
+    S.kills = S.shots = S.hits = S.headshots = 0;
+    for (const e of enemies) {
+      e.alive = false;
+      e.dying = false;
+      e.sol.root.visible = false;
+      e.sol.reset();
+    }
+    corpses.length = 0;
+    player.respawn();
+    hud.hideDeath();
+  }
+
+  // ------------------------------------------------------------ the frame
+  const frustum = new THREE.Frustum(), pm = new THREE.Matrix4(), sph = new THREE.Sphere();
+  return {
+    state: S,
+    enemies,
+    restart,
+    reload: startReload,
+    pause(v) {
+      S.paused = v ?? !S.paused;
+      return S.paused;
+    },
+    /** Test hook: put a soldier at (x, z), facing the player. */
+    spawnAt(x, z) {
+      const e = enemies.find((o) => !o.alive && !o.dying);
+      if (!e) return null;
+      e.x = x;
+      e.z = z;
+      e.yaw = Math.atan2(-(player.position.x - x), -(player.position.z - z));
+      e.path = null;
+      activate(e);
+      return e;
+    },
+    /** Test hook: the player takes damage. */
+    hurt(n) {
+      hurtPlayer(n, player.position.x - 5, player.position.z);
+    },
+    /** Test hook: every soldier alive falls. */
+    killAll() {
+      for (const e of enemies) if (e.alive) killEnemy(e);
+    },
+    findPath,
+    lineClear,
+    rayWall,
+    nav: { blocked, NX, NZ, GRID },
+    update(dt) {
+      if (S.paused) {
+        hud.update(dt, S.hp / TUNE.playerHP);
+        return;
+      }
+      dt = Math.min(dt, 0.05);
+      S.time += dt;
+      // aim follows the HUD
+      if (!S.dead) player.aiming = hud.state.aim && S.reloadT < 0;
+      // ---- the rifle
+      S.cooldown = Math.max(0, S.cooldown - dt);
+      S.spread = Math.max(0, S.spread - dt * 1.6);
+      if (S.reloadT >= 0) {
+        S.reloadT += dt;
+        const u = S.reloadT / TUNE.reloadTime;
+        if (S.reloadStep === 0 && u > 0.2) (sound.reload("out"), (S.reloadStep = 1));
+        if (S.reloadStep === 1 && u > 0.5) (sound.reload("in"), (S.reloadStep = 2));
+        if (S.reloadStep === 2 && u > 0.72) (sound.reload("done"), (S.reloadStep = 3));
+        if (u >= 1) {
+          const need = TUNE.mag - S.mag, take = Math.min(need, S.reserve);
+          S.mag += take;
+          S.reserve -= take;
+          S.reloadT = -1;
+        }
+      }
+      if (!S.dead && hud.state.firing && S.reloadT < 0 && S.cooldown <= 0) {
+        if (S.mag > 0) fireRound();
+        else {
+          sound.empty();
+          S.cooldown = 0.3;
+          startReload();
+        }
+      }
+      if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing) startReload();
+      // ---- the player
+      S.sinceHit += dt;
+      if (!S.dead && S.sinceHit > TUNE.regenAfter && S.hp < TUNE.playerHP) S.hp = Math.min(TUNE.playerHP, S.hp + TUNE.regenRate * dt);
+      if (S.dead) {
+        S.deadT += dt;
+        if (S.deadT > 1.4 && !deathShown) {
+          deathShown = true;
+          const acc = S.shots ? Math.round((S.hits / S.shots) * 100) : 0;
+          hud.showDeath(`Oleada ${S.wave} · Bajas ${S.kills} · Precisión ${acc}%`);
+        }
+      } else deathShown = false;
+      // ---- the waves
+      if (!S.dead) {
+        if (S.between >= 0) {
+          S.between -= dt;
+          if (S.between <= 0) startWave();
+        } else {
+          S.spawnT -= dt;
+          const cap = Math.min(TUNE.pool, 3 + Math.ceil(S.wave / 2));
+          if (S.queue > 0 && S.spawnT <= 0 && alive() < cap) {
+            const e = enemies.find((o) => !o.alive && !o.dying);
+            if (e && spawnEnemy(e)) {
+              activate(e);
+              S.queue--;
+              S.spawnT = 1.2;
+            } else S.spawnT = 0.5;
+          }
+          if (S.queue === 0 && alive() === 0) waveCleared();
+        }
+      }
+      // ---- the soldiers
+      cam.updateMatrixWorld();
+      pm.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
+      frustum.setFromProjectionMatrix(pm);
+      for (const e of enemies) {
+        if (e.alive) {
+          enemyThink(e, dt);
+          if (e.sees) lastSeenTimes.set(e, S.time);
+        }
+        if (!e.alive && !e.dying) continue;
+        const r = e.sol.root;
+        if (e.dying) {
+          e.deadT += dt;
+          if (e.deadT > 9) {
+            e.dying = false;
+            r.visible = false;
+            const k = corpses.indexOf(e);
+            if (k >= 0) corpses.splice(k, 1);
+            continue;
+          }
+        } else {
+          r.position.set(e.x, 0, e.z);
+          r.rotation.y = e.yaw;
+        }
+        sph.center.set(e.x, 1, e.z);
+        sph.radius = 1.4;
+        const near = Math.hypot(e.x - player.position.x, e.z - player.position.z) < 12;
+        const visible = near || frustum.intersectsSphere(sph);
+        r.visible = visible;
+        if (visible) e.sol.update(dt, { speed: e.dying ? 0 : e.speed, aim: e.dying ? 0 : e.aim, pitch: e.pitch || 0 });
+      }
+      // ---- effects
+      for (const tr of tracers) if (tr.m.visible && (tr.t -= dt) <= 0) tr.m.visible = false;
+      for (const p of puffs) {
+        if (!p.m.visible) continue;
+        p.t -= dt;
+        if (p.t <= 0) {
+          p.m.visible = false;
+          continue;
+        }
+        const k = 1 - p.t / p.life;
+        const s = p.size * (0.5 + k * (p.kind === 0 ? 1 : 1.6));
+        p.m.scale.set(s, s, 1);
+        p.m.quaternion.copy(cam.quaternion);
+        if (p.kind) p.m.position.y += dt * 0.3;
+        p.m.material.opacity = p.kind === 0 ? 1 : (p.kind === 1 ? 0.8 : 0.35) * (1 - k);
+      }
+      if (lightT > 0) {
+        lightT -= dt;
+        vm.muzzle.getWorldPosition(muzzleW);
+        muzzleLight.position.copy(muzzleW);
+        if (lightT <= 0) muzzleLight.intensity = 0;
+      }
+      // ---- the screen
+      hud.setHealth(S.hp);
+      hud.setAmmo(S.mag, S.reserve, S.reloadT >= 0);
+      hud.setWave(Math.max(S.wave, 1), hostiles());
+      hud.setReticle(S.dead ? 1 : vm.aimAmount, 8 + (S.spread * 30 + (player.speed / 2.3) * 12) * (1 - vm.aimAmount));
+      hud.update(dt, S.hp / TUNE.playerHP);
+    },
+  };
+  // (deathShown lives in the closure above)
+}
+let deathShown = false;

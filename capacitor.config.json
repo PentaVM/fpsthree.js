@@ -1,0 +1,8 @@
+{
+  "appId": "dev.tifon.shooter",
+  "appName": "Operación Tifón",
+  "webDir": "www",
+  "backgroundColor": "#000000",
+  "android": { "allowMixedContent": false },
+  "server": { "androidScheme": "https" }
+}

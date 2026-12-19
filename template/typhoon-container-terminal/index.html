@@ -1,0 +1,28 @@
+<!doctype html>
+<!-- Based on Typhoon Container Port: Photoreal Chest Cam 1.1.0 (SkillBay), MIT License. See CREDITS.md -->
+<html lang="es">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="generator" content="SkillBay typhoon-container-terminal 1.1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Operación Tifón · Tirador en primera persona</title>
+    <meta name="description" content="Tirador en primera persona en una terminal de contenedores durante un tifón: cámara de pecho, lluvia, fusil AR-15, enemigos con IA y oleadas." />
+    <meta name="theme-color" content="#0b0907" />
+    <link rel="icon" href="../_shared/icon.svg" />
+    <link rel="stylesheet" href="/vendor/fonts/fonts.css" />
+    <link rel="stylesheet" href="./style.css" />
+    <script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+  </head>
+  <body>
+    <canvas id="scene" role="img" aria-label="Una terminal de contenedores de noche durante un tifón, vista desde el pecho"></canvas>
+    <div class="ui" id="ui"></div>
+    <div class="loader" id="loader" role="status" aria-live="polite">
+      <p class="loader-mark">Operación Tifón</p>
+      <p class="loader-step" id="loader-step">Abriendo la puerta</p>
+    </div>
+    <div class="fallback" id="fallback" hidden>
+      <p><strong>Operación Tifón</strong> necesita WebGL, que este navegador o dispositivo tiene desactivado. Activa la aceleración por hardware o abre la página en otro navegador.</p>
+    </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
