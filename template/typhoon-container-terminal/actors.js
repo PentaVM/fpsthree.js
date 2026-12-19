@@ -1,112 +1,136 @@
-// What the people and the rifle are made of. Geometry is merged per material
-// with texture coordinates laid out in metres (so a 4096 px sheet is 0.8 m
-// across wherever it lands), and the materials go through the same shader
-// patches as the yard's own: every flood's cookie and the stacks' baked
-// shadows (hmshadow.js), the headset's share (structures.js), the same wet
-// look. So a soldier standing in a lane is lit by the lamps that light the
-// lane, and stands in the shadow of the box beside it.
+// What the soldiers, the rifle and the shots are made of. The models' own
+// materials (the AR-15's, the soldier's) go through the same shader patches as
+// the yard's: every flood's cookie and the stacks' baked shadows
+// (hmshadow.js), the headset's share (structures.js). So a soldier standing in
+// a lane is lit by the lamps that light the lane, and stands in the shadow of
+// the box beside it. The fire is drawn here too: textures painted once on a
+// canvas, far brighter than white, so the picture's bloom takes them.
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { withHeightShadow } from "./hmshadow.js";
 import { withHeadset } from "./structures.js";
-import { paintSheets } from "./textures.js";
 
-/** Metres of surface a texture sheet covers. */
-export const TILE = 0.8;
+// Light that adds to what is behind it and leaves the picture's coverage
+// alone: the hands' picture (main.js) keeps where something solid is in its
+// alpha, and a flash over the sky must not turn the sky solid.
+function glowing(params) {
+  const m = new THREE.MeshBasicMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, ...params });
+  m.blending = THREE.CustomBlending;
+  m.blendEquation = THREE.AddEquation;
+  m.blendSrc = THREE.SrcAlphaFactor;
+  m.blendDst = THREE.OneFactor;
+  m.blendSrcAlpha = THREE.ZeroFactor;
+  m.blendDstAlpha = THREE.OneFactor;
+  return m;
+}
 
-/** Merge geometries into one, un-indexed, with texture coordinates projected
- *  along each triangle's dominant axis in metres (camouflage hides the seams). */
-export function merge(list, tile = TILE) {
-  const parts = list.filter(Boolean).map((g) => {
-    const n = g.index ? g.toNonIndexed() : g.clone();
-    for (const k of Object.keys(n.attributes)) if (k !== "position" && k !== "normal") n.deleteAttribute(k);
-    if (!n.attributes.normal) n.computeVertexNormals();
-    return n;
-  });
-  const g = mergeGeometries(parts, false);
-  const p = g.attributes.position;
-  const uv = new Float32Array(p.count * 2);
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), nrm = new THREE.Vector3();
-  for (let i = 0; i < p.count; i += 3) {
-    a.fromBufferAttribute(p, i);
-    b.fromBufferAttribute(p, i + 1);
-    c.fromBufferAttribute(p, i + 2);
-    nrm.crossVectors(b.clone().sub(a), c.clone().sub(a));
-    const ax = Math.abs(nrm.x), ay = Math.abs(nrm.y), az = Math.abs(nrm.z);
-    for (let j = 0; j < 3; j++) {
-      const v = j === 0 ? a : j === 1 ? b : c;
-      let u, w;
-      if (ax >= ay && ax >= az) (u = v.z), (w = v.y);
-      else if (ay >= az) (u = v.x), (w = v.z);
-      else (u = v.x), (w = v.y);
-      uv[(i + j) * 2] = u / tile;
-      uv[(i + j) * 2 + 1] = w / tile;
-    }
+const canvas = (n) => {
+  const c = document.createElement("canvas");
+  c.width = c.height = n;
+  return c;
+};
+const texture = (c) => {
+  const t = new THREE.CanvasTexture(c);
+  t.flipY = false; // (as every canvas on this page: rows from the top, v = 0 at row 0)
+  t.colorSpace = THREE.NoColorSpace;
+  t.generateMipmaps = true;
+  t.minFilter = THREE.LinearMipmapLinearFilter;
+  return t;
+};
+// a small deterministic noise for the flame's tongues
+const rnd = (() => {
+  let s = 1234567;
+  return () => ((s = (s * 16807) % 2147483647) / 2147483647);
+})();
+
+/** The flash seen from behind the muzzle: a white-hot core, a few uneven
+ *  petals of burning gas and a soft orange glow round them. */
+function starTexture() {
+  const N = 256, c = canvas(N), g = c.getContext("2d");
+  const img = g.createImageData(N, N);
+  const petals = 5 + Math.floor(rnd() * 2);
+  const ph = [], len = [], wid = [];
+  for (let i = 0; i < petals; i++) {
+    ph.push((i / petals) * Math.PI * 2 + (rnd() - 0.5) * 0.5);
+    len.push(0.55 + rnd() * 0.45);
+    wid.push(0.12 + rnd() * 0.1);
   }
-  g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
-  g.computeBoundingSphere();
-  g.computeBoundingBox();
-  return g;
+  for (let y = 0; y < N; y++)
+    for (let x = 0; x < N; x++) {
+      const u = (x + 0.5) / N * 2 - 1, v = (y + 0.5) / N * 2 - 1;
+      const r = Math.hypot(u, v), a = Math.atan2(v, u);
+      let petal = 0;
+      for (let i = 0; i < petals; i++) {
+        let d = a - ph[i];
+        d = Math.atan2(Math.sin(d), Math.cos(d));
+        const w = wid[i] * (1 - Math.min(1, r / len[i])) + 0.02;
+        petal = Math.max(petal, Math.exp(-(d * d) / (w * w)) * Math.max(0, 1 - r / len[i]) ** 1.4);
+      }
+      const core = Math.exp(-(r * r) / 0.012);
+      const glow = Math.exp(-(r * r) / 0.12) * 0.35;
+      const i4 = (y * N + x) * 4;
+      // white core, yellow petals, orange edge: stored as colour, scaled up by the material
+      const k = Math.min(1, core + petal * 0.85 + glow);
+      img.data[i4] = 255 * Math.min(1, k * 1.0);
+      img.data[i4 + 1] = 255 * Math.min(1, core + petal * 0.62 + glow * 0.55);
+      img.data[i4 + 2] = 255 * Math.min(1, core * 0.9 + petal * 0.25 + glow * 0.15);
+      img.data[i4 + 3] = 255 * k;
+    }
+  g.putImageData(img, 0, 0);
+  return texture(c);
+}
+
+/** The flash seen from the side: a plume from the muzzle (v = 0) to its tip
+ *  (v = 1), hottest at the base, torn into tongues. */
+function plumeTexture() {
+  const W = 128, H = 256, c = document.createElement("canvas");
+  c.width = W;
+  c.height = H;
+  const g = c.getContext("2d"), img = g.createImageData(W, H);
+  const waves = [0, 1, 2, 3].map(() => [rnd() * 6.28, 3 + rnd() * 6, 0.05 + rnd() * 0.05]);
+  for (let y = 0; y < H; y++)
+    for (let x = 0; x < W; x++) {
+      const v = (y + 0.5) / H, u = (x + 0.5) / W - 0.5;
+      // a shock diamond a fifth of the way out, then a widening, fading plume
+      const width = 0.06 + 0.3 * Math.sin(Math.min(1, v * 1.3) * Math.PI * 0.85) * (1 - v * 0.4);
+      let off = 0;
+      for (const [p, f, a] of waves) off += Math.sin(v * f * 6.28 + p) * a * v;
+      const d = (u - off) / width;
+      const body = Math.exp(-d * d * 2.2) * (1 - v) ** 0.9 * Math.min(1, v * 14);
+      const diamond = Math.exp(-((v - 0.18) ** 2) / 0.002) * Math.exp(-u * u / 0.004) * 0.7;
+      const k = Math.min(1, body + diamond);
+      const i4 = (y * W + x) * 4;
+      img.data[i4] = 255 * k;
+      img.data[i4 + 1] = 255 * Math.min(1, k * (0.5 + 0.5 * (1 - v)));
+      img.data[i4 + 2] = 255 * Math.min(1, k * 0.35 * (1 - v));
+      img.data[i4 + 3] = 255 * k;
+    }
+  g.putImageData(img, 0, 0);
+  return texture(c);
+}
+
+/** A round, soft dot for sparks and embers. */
+function dotTexture() {
+  const N = 64, c = canvas(N), g = c.getContext("2d");
+  const gr = g.createRadialGradient(N / 2, N / 2, 0, N / 2, N / 2, N / 2);
+  gr.addColorStop(0, "rgba(255,255,255,1)");
+  gr.addColorStop(0.25, "rgba(255,255,255,0.8)");
+  gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr;
+  g.fillRect(0, 0, N, N);
+  return texture(c);
 }
 
 /** All the materials, painted once. */
-export function createActorMaterials({ renderer, env, uniforms, rand, plain = false }) {
-  const sheets = paintSheets({ renderer, rand });
-  const mk = (sheet, params, normalScale = 0.7) => {
-    const m = new THREE.MeshStandardMaterial({
-      envMap: env,
-      envMapIntensity: 0.55,
-      ...params,
-    });
-    if (sheet) {
-      m.map = sheet.map;
-      m.normalMap = sheet.normal;
-      m.normalScale.set(normalScale, normalScale);
-    }
-    if (!plain) {
-      m.onBeforeCompile = (s) => {
-        withHeightShadow(s, uniforms);
-        withHeadset(s, uniforms);
-      };
-      m.customProgramCacheKey = () => "tt-actor";
-    }
-    return m;
-  };
-  const mats = {
-    // camouflage uniform and plate carrier, soaked by the rain
-    cloth: mk(sheets.cloth, { color: 0xffffff, roughness: 0.78, metalness: 0 }, 0.9),
-    // padded synthetic-leather glove
-    glove: mk(sheets.glove, { color: 0xffffff, roughness: 0.55, metalness: 0 }, 1.0),
-    // the plate carrier: the same cloth, darker and flatter
-    vest: mk(sheets.cloth, { color: 0x8d8a78, roughness: 0.85, metalness: 0 }, 0.9),
-    // hard-shell knuckle guards, TPR panels, boots: black rubber/plastic
-    shell: mk(sheets.metal, { color: 0x1c1d1e, roughness: 0.5, metalness: 0.05 }, 0.6),
-    boot: mk(sheets.glove, { color: 0x7d6c55, roughness: 0.4, metalness: 0 }, 0.8),
-    // the rifle: hard-anodised receiver, phosphated steel, glass-filled polymer
-    anod: mk(sheets.metal, { color: 0xffffff, roughness: 0.38, metalness: 0.85 }, 0.55),
-    steel: mk(sheets.metal, { color: 0xbdbdbd, roughness: 0.46, metalness: 0.9 }, 0.5),
-    poly: mk(sheets.metal, { color: 0x6f6f6f, roughness: 0.62, metalness: 0.05 }, 1.1),
-    dark: new THREE.MeshStandardMaterial({ color: 0x050505, roughness: 0.85, metalness: 0 }),
-    // helmet shell and goggle lens
-    helmet: mk(sheets.cloth, { color: 0xb9b49a, roughness: 0.7, metalness: 0 }, 0.9),
-    lens: new THREE.MeshStandardMaterial({ color: 0x0a1218, roughness: 0.08, metalness: 0.3, envMap: env, envMapIntensity: 1.6 }),
-    face: mk(sheets.cloth, { color: 0x4a4638, roughness: 0.95, metalness: 0 }, 1.0), // balaclava
-  };
-  for (const key of plain ? [] : ["dark", "lens"]) {
-    mats[key].onBeforeCompile = (s) => {
-      withHeightShadow(s, uniforms);
-      withHeadset(s, uniforms);
-    };
-    mats[key].customProgramCacheKey = () => "tt-actor";
-  }
-  // the optic's sight picture: a dot far brighter than white, so it blooms
-  mats.dot = new THREE.MeshBasicMaterial({ color: new THREE.Color(14, 0.5, 0.35), toneMapped: false, depthWrite: false });
-  mats.dotHalo = new THREE.MeshBasicMaterial({ color: new THREE.Color(2.2, 0.08, 0.05), transparent: true, opacity: 0.5, depthWrite: false, blending: THREE.AdditiveBlending });
-  mats.opticGlass = new THREE.MeshStandardMaterial({ color: 0x20323a, roughness: 0.04, metalness: 0.5, transparent: true, opacity: 0.16, depthWrite: false, envMap: env, envMapIntensity: 2.2, side: THREE.DoubleSide });
+export function createActorMaterials({ renderer, env, uniforms, plain = false }) {
+  const mats = {};
+  const star = starTexture(), plume = plumeTexture(), dot = dotTexture();
   // muzzle flash and tracers: emissive, drawn over the picture's own bloom
-  mats.flash = new THREE.MeshBasicMaterial({ color: new THREE.Color(9, 5.2, 2.2), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
-  mats.tracer = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 5, 1.6), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-  mats.spark = new THREE.MeshBasicMaterial({ color: new THREE.Color(8, 4.2, 1.4), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide });
+  mats.flashStar = glowing({ map: star, color: new THREE.Color(14, 8, 3.4) });
+  mats.flashSide = glowing({ map: plume, color: new THREE.Color(10, 5.4, 2) });
+  mats.flash = glowing({ map: star, color: new THREE.Color(9, 5.2, 2.2) });
+  mats.tracer = glowing({ color: new THREE.Color(8, 5, 1.6) });
+  mats.spark = glowing({ map: dot, color: new THREE.Color(8, 4.2, 1.4) });
+  mats.dotMap = dot;
   // a material that came with a model file (the AR-15's): the same lighting and shadows as the rest
   mats.adopt = (m) => {
     if (m.userData.adopted) return m;
@@ -132,6 +156,5 @@ export function createActorMaterials({ renderer, env, uniforms, rand, plain = fa
     m.needsUpdate = true;
     return m;
   };
-  mats.sheets = sheets;
   return mats;
 }

@@ -1,9 +1,17 @@
 # Operación Tifón — tirador en primera persona
 
 Una terminal de contenedores de noche, en pleno tifón, vista desde una cámara de pecho (lente gran angular,
-lluvia sobre la imagen, niebla volumétrica, suelo mojado reflectante). Tienes un AR-15 con mira holográfica,
-brazos con mangas largas y guantes, y te enfrentas a oleadas de soldados con IA que te buscan por el patio y
-te disparan. Vida para ti y para ellos; recompensas entre oleadas.
+lluvia sobre la imagen, niebla volumétrica, suelo mojado reflectante). Llevas un AR-15 con silenciador, mira
+telescópica (aumento 3,6×, retícula iluminada) y mira holográfica, con tus propios brazos y cuerpo de soldado,
+y te enfrentas a oleadas de soldados con IA que te buscan por el patio y te disparan. Vida para ti y para
+ellos; recompensas entre oleadas.
+
+El fusil y las manos se dibujan en un pase propio, nítido y sin desenfoque de movimiento; la escena tampoco
+lleva desenfoque al girar. Cada disparo mueve el cerrojo, expulsa un casquillo (el cartucho del propio
+modelo) que rebota y suena en el suelo, y deja su impacto según la superficie: chispas, polvo de pintura y
+agujero en el acero de los contenedores; agua, gravilla y cráter en el suelo; neblina y gotas de sangre en
+los cuerpos. Trazadoras cada cuatro balas. Recarga táctica (con bala en recámara, 30+1) o en vacío (con
+golpe al retén del cerrojo), con el cargador vacío cayendo al suelo.
 
 ## Jugar en el ordenador
 
@@ -32,7 +40,8 @@ apuntando mientras disparas); **APUNTAR** alterna mira; **RECARGAR**; **II** pau
 ## Parámetros útiles (URL)
 
 `?quality=high|medium|low` (por defecto `high`; en móvil el gobernador de resolución ajusta solo los píxeles),
-`?tex=2048|1024` (resolución de las texturas procedurales de ropa/guantes, 4096 por defecto).
+`?grain=0..1` (grano del sensor, 0,45 por defecto), `?wet=0..1` (agua sobre la lente, 0,3 por defecto),
+`?blur=1` (vuelve a activar el desenfoque de movimiento de la cámara).
 
 ## APK de Android
 
@@ -45,14 +54,22 @@ npm run android:prepare      # www/ + proyecto Android (Capacitor) con horizonta
 # o por línea de comandos (JDK 17 + Android SDK): cd android && ./gradlew assembleDebug
 ```
 
-O, sin instalar nada: sube el repositorio a GitHub y ejecuta el flujo **Actions ▸ Android APK**; el `.apk`
-queda como artefacto (`app-debug.apk`; se instala copiándolo al móvil).
+O, sin instalar nada: sube el repositorio a GitHub y ejecuta el flujo **Actions ▸ Android APK** (se lanza
+solo al subir a `main` o a ramas `penta/**`); el `.apk` queda como artefacto (`app-debug.apk`; se instala
+copiándolo al móvil).
+
+`www/` va empaquetado con esbuild (el juego y la parte de three.js que usa, minificados: ~1,1 MB de JS en
+vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 MB en vez de 43 MB).
 
 ## Estructura
 
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
-  `viewmodel.js` + `armsrig.js` (fusil y brazos en pantalla), `soldier.js` + `soldiermodel.js` (enemigos),
-  `hud.js` (interfaz y controles táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
+  `viewmodel.js` + `armsrig.js` (fusil y brazos en pantalla, recarga), `rifle.js` (el AR-15 y su mira),
+  `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
+  humo, sangre, impactos, trazadoras), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
+  táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
+- `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento
+  de la recarga (`?view=side&reload=1.2`).
 - `scripts/` servidor de desarrollo y `build-www.mjs`.
 
 Créditos y licencias de los modelos: ver `CREDITS.md`.

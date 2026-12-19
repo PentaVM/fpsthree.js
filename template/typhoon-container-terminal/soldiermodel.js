@@ -1,163 +1,202 @@
-// The enemy soldier: "Soldier Full Tactical Gear" by DanlyVostok
+// The soldier: "Soldier Full Tactical Gear" by DanlyVostok
 // (https://sketchfab.com/1799danly), CC BY 4.0. assets/soldier.glb is a fully
 // rigged (114-bone) soldier in olive fatigues, plate carrier, helmet with
-// headset, goggles and gloves, in metres, facing +z, with an idle clip that is
-// not used: the pose is made in code every frame, like the player's arms.
-//   legs   : a stride from the speed, swung from the thighs and bent at the knees
-//   torso  : leans into the aim and tips with the target's height
-//   arms   : two-bone IK to the grips of the same AR-15 the player carries
-//   death  : he falls, the rifle drops
+// headset, goggles and gloves, in metres, facing +z. The pose is made in code
+// every frame. One skeleton, three uses:
+//   createModelSoldier   an enemy: stride, lean into the aim, arms solved to
+//                        his rifle's grips, a fall that follows the shot
+//   createPlayerBody     the player's own body, seen when looking down: the
+//                        same soldier without head or arms, legs on the stride
+//   createFirstPersonArms the player's arms: the jacket's sleeves and the
+//                        gloves of the same model (cut from it once), solved
+//                        to the rifle the camera carries
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-import { createRifle } from "./rifle.js";
+import { createRifle, gltfLoader } from "./rifle.js";
 import { armFromBones, solveArm, POSE0 } from "./armsrig.js";
-import { HAND_R } from "./viewmodel.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Qn = () => new THREE.Quaternion();
 const ease = (t) => t * t * (3 - 2 * t);
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
 const AXX = V(1, 0, 0), AXY = V(0, 1, 0), AXZ = V(0, 0, 1);
 
 export const SOLDIER = { url: "./assets/soldier.glb", scale: 1.03, rifleScale: 0.94 };
 let PROTO = null;
+let ARM_GEO = null; // the jacket cut down to its sleeves (createFirstPersonArms)
 
 export async function loadSoldierModel(url = SOLDIER.url) {
-  try {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    PROTO = gltf.scene;
-    PROTO.updateMatrixWorld(true);
-    return true;
-  } catch (err) {
-    console.warn("soldier model not loaded, using the code-built soldier:", err);
-    PROTO = null;
-    return false;
-  }
+  const gltf = await gltfLoader.loadAsync(url);
+  PROTO = gltf.scene;
+  PROTO.updateMatrixWorld(true);
+  return true;
 }
 export const soldierModel = () => !!PROTO;
 
-// where the soldier's left hand holds the rifle: the rear of the handguard, close in (his arms are short)
-const HAND_L_S = (() => {
-  const Y = V(1, 0, 0.05).normalize(), Z = V(0, 1, 0);
+const matName = (o) => o.material?.name ?? "";
+const HEAD_MATS = ["Mark_HeadMasked", "Mark_Helmet1", "Mark_SunGlusses_Glus", "Mark_Eye"];
+
+// ---------------------------------------------------------------- hands on the rifle
+/** A hand frame: fingers (metacarpals) along y, palm normal along z, at the hand bone. */
+export function handFrame(fingers, palm, at) {
+  const Y = fingers.clone().normalize();
+  const Z = palm.clone().addScaledVector(Y, -palm.dot(Y)).normalize();
   const X = new THREE.Vector3().crossVectors(Y, Z);
-  return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(V(-0.055, -0.052, -0.16));
-})();
+  return new THREE.Matrix4().makeBasis(X, Y, Z).setPosition(at);
+}
+// In the rifle's space (rifle.js). The right hand round the pistol grip: the
+// palm against its right side, the knuckles along it, the metacarpals forward
+// and a little down, the trigger finger laid along the frame. The left hand
+// under the handguard: palm up, fingers round its right side, thumb along the
+// left pointing to the muzzle.
+export const GRIP = {
+  R: handFrame(V(0.0, -0.4, -0.92), V(-1, 0.05, 0.1), V(0.03, -0.06, 0.112)),
+  L: handFrame(V(0.86, 0.12, -0.5), V(0.12, 1, 0.1), V(-0.06, -0.068, -0.27)),
+  // (the enemies hold closer in: their arms are their own length, not a camera's)
+  Lnear: handFrame(V(0.86, 0.12, -0.5), V(0.12, 1, 0.1), V(-0.06, -0.068, -0.17)),
+};
+// How the gloves close (radians per joint: knuckle, middle, tip), and the thumb's.
+export const CURL = {
+  R: { fingers: [[0.1, 0.25, 0.2], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], thumb: [0.35, 0.5, 0.3], roll: 0.55 },
+  Rfire: { fingers: [[0.35, 0.75, 0.45], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], thumb: [0.35, 0.5, 0.3], roll: 0.55 },
+  L: { fingers: [[0.75, 1.0, 0.6], [0.85, 1.1, 0.65], [0.9, 1.15, 0.7], [0.95, 1.1, 0.65]], thumb: [0.05, 0.15, 0.1], roll: 0.55 },
+  // round a magazine
+  Lmag: { fingers: [[0.9, 1.0, 0.6], [1.0, 1.1, 0.7], [1.05, 1.15, 0.7], [1.1, 1.1, 0.7]], thumb: [0.4, 0.4, 0.3], roll: 0.55 },
+  open: { fingers: [[0.2, 0.25, 0.15], [0.25, 0.3, 0.2], [0.3, 0.35, 0.2], [0.35, 0.35, 0.2]], thumb: [0.1, 0.1, 0.1], roll: 0.55 },
+};
+const pose = (c) => ({ ...POSE0, palm: () => V(0, 0, 0), roll: c.roll, fingers: c.fingers, thumb: c.thumb });
 
-const RY = new THREE.Matrix4().makeRotationY(Math.PI);
-const RYQ = new THREE.Quaternion().setFromAxisAngle(AXY, Math.PI);
-
-export function createModelSoldier(mats, variant = 0) {
-  const root = new THREE.Group();
-  root.name = "soldier";
-  const wrapper = new THREE.Group();
-  wrapper.rotation.y = Math.PI; // the model faces +z; the game's soldiers face -z
-  wrapper.scale.setScalar(SOLDIER.scale);
-  root.add(wrapper);
-  const inner = cloneSkinned(PROTO);
-  wrapper.add(inner);
-  inner.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    o.frustumCulled = false;
-    o.material = mats.adopt(o.material);
-    // a night yard is dark and a soldier has to be seen: a share of his own colour is lit from within
-    const m = o.material;
-    if (!m.userData.lifted && m.map && !m.transparent) {
-      m.userData.lifted = true;
-      m.emissive = new THREE.Color(0.2, 0.2, 0.2);
-      m.emissiveMap = m.map;
-      m.envMapIntensity = 1.6;
-      m.needsUpdate = true;
-    }
-  });
-  wrapper.updateMatrixWorld(true);
-
+// ---------------------------------------------------------------- the skeleton
+function rig(inner, wrapper) {
   const bone = (n) => inner.getObjectByName("CC_Base_" + n);
   const B = {
-    waist: bone("Waist_033"), sp1: bone("Spine01_034"), sp2: bone("Spine02_035"), head: bone("Head_038"),
+    hip: bone("Hip_01"), waist: bone("Waist_033"), sp1: bone("Spine01_034"), sp2: bone("Spine02_035"), head: bone("Head_038"),
     thighL: bone("L_Thigh_03"), calfL: bone("L_Calf_04"), footL: bone("L_Foot_05"),
     thighR: bone("R_Thigh_018"), calfR: bone("R_Calf_021"), footR: bone("R_Foot_022"),
-    hip: bone("Hip_01"),
+    clavL: bone("L_Clavicle_049"), clavR: bone("R_Clavicle_073"),
+    upL: bone("L_Upperarm_050"), upR: bone("R_Upperarm_074"),
   };
-
-  // rest data, in the model's frame
   const inv = inner.matrixWorld.clone().invert();
   const rel = new THREE.Matrix4(), rp = new THREE.Vector3(), rq = new THREE.Quaternion(), rs = new THREE.Vector3();
-  const restW = new Map(), restL = new Map();
+  const restW = new Map(), restL = new Map(), restP = new Map(), restPos = new Map();
   inner.traverse((o) => {
     if (!o.isBone) return;
     rel.multiplyMatrices(inv, o.matrixWorld).decompose(rp, rq, rs);
     restW.set(o, rq.clone());
-    restL.set(o, o.quaternion.clone());
-  });
-  const restP = new Map();
-  inner.traverse((o) => {
-    if (!o.isBone) return;
-    rel.multiplyMatrices(inv, o.matrixWorld).decompose(rp, rq, rs);
     restP.set(o, rp.clone());
+    restL.set(o, o.quaternion.clone());
+    restPos.set(o, o.position.clone());
   });
-  /** Turn a bone by D, a rotation in the model's axes, on top of whatever its parent has done. */
-  const rot = (b, axis, angle) => {
-    const Pr = restW.get(b.parent) || Qn();
-    const D = new THREE.Quaternion().setFromAxisAngle(axis, angle);
-    b.quaternion.copy(Pr).invert().multiply(D).multiply(Pr).multiply(restL.get(b));
+  const qa = Qn(), qb = Qn();
+  /** Turn a bone by an angle about an axis of the model, over its rest pose. */
+  const rot = (b, axis, angle, axis2, angle2) => {
+    const Pr = restW.get(b.parent) || qb.identity();
+    qa.setFromAxisAngle(axis, angle);
+    if (axis2) qa.premultiply(new THREE.Quaternion().setFromAxisAngle(axis2, angle2));
+    b.quaternion.copy(Pr).invert().multiply(qa).multiply(Pr).multiply(restL.get(b));
   };
-  const rot2 = (b, a1, ang1, a2, ang2) => {
-    const Pr = restW.get(b.parent) || Qn();
-    const D = new THREE.Quaternion().setFromAxisAngle(a1, ang1).premultiply(new THREE.Quaternion().setFromAxisAngle(a2, ang2));
-    b.quaternion.copy(Pr).invert().multiply(D).multiply(Pr).multiply(restL.get(b));
-  };
-
-  // the arms
   const mkArm = (side) => {
     const p = side === "L" ? "L_" : "R_";
     const sign = side === "L" ? +1 : -1;
     const H = bone(p + "Hand_0" + (side === "L" ? "55" : "81"));
-    const fingerNames = side === "L"
+    const names = side === "L"
       ? [["Index1_059", "Index2_060", "Index3_061"], ["Mid1_056", "Mid2_057", "Mid3_058"], ["Ring1_062", "Ring2_063", "Ring3_064"], ["Pinky1_065", "Pinky2_066", "Pinky3_067"], ["Thumb1_068", "Thumb2_069", "Thumb3_070"]]
       : [["Index1_091", "Index2_092", "Index3_093"], ["Mid1_082", "Mid2_083", "Mid3_084"], ["Ring1_085", "Ring2_086", "Ring3_087"], ["Pinky1_094", "Pinky2_095", "Pinky3_096"], ["Thumb1_088", "Thumb2_089", "Thumb3_090"]];
-    const fingers = fingerNames.map((c) => c.map((n) => bone(p + n)));
+    const fingers = names.map((c) => c.map((n) => bone(p + n)));
     const S = bone(p + (side === "L" ? "Upperarm_050" : "Upperarm_074"));
     const E = bone(p + (side === "L" ? "Forearm_051" : "Forearm_077"));
-    // the hand's own frame at rest: fingers toward the knuckles, the palm on the thumb's side (a left hand's thumb is at -x)
+    // the hand's own frame at rest: fingers toward the knuckles, the palm's normal from the thumb's side
     const f0 = restP.get(fingers[1][0]).clone().sub(restP.get(H)).normalize();
-    let t = restP.get(fingers[4][0]).clone().sub(restP.get(fingers[1][0]));
+    const t = restP.get(fingers[4][0]).clone().sub(restP.get(fingers[1][0]));
     t.addScaledVector(f0, -t.dot(f0)).normalize();
     const n0 = new THREE.Vector3().crossVectors(sign > 0 ? t.clone().negate() : t, f0);
     const arm = armFromBones(inner, { S, E, W: H, H, fingers: fingers.slice(0, 4), thumb: fingers[4] }, sign, n0, f0);
+    const m = new THREE.Matrix4(), pp = V(0, 0, 0), pq = Qn(), ps = V(1, 1, 1), iv = new THREE.Matrix4();
     arm.parentQ = () => {
-      rel.multiplyMatrices(inner.matrixWorld.clone().invert(), S.parent.matrixWorld).decompose(rp, rq, rs);
-      return rq.clone();
+      iv.copy(inner.matrixWorld).invert();
+      m.multiplyMatrices(iv, S.parent.matrixWorld).decompose(pp, pq, ps);
+      return pq;
     };
     return arm;
   };
-  const armL = mkArm("L"), armR = mkArm("R");
+  /** A bone's place in the wrapper's parent's space, as posed now. */
+  const where = (b, out = V(0, 0, 0)) => {
+    rel.multiplyMatrices(inner.matrixWorld.clone().invert(), b.matrixWorld).decompose(rp, rq, rs);
+    return out.copy(rp).applyMatrix4(wrapper.matrix);
+  };
+  return { bone, B, restW, restL, restP, restPos, rot, mkArm, where };
+}
 
-  // the rifle: the same model the player holds, a little smaller
-  const rifle = createRifle(mats);
+/** A stride: thighs swing, knees bend, feet roll; the hips bob. phase in radians, A 0..1. */
+function stride(R, phase, A, crouch = 0) {
+  const { B, rot } = R;
+  const swing = Math.sin(phase) * 0.55 * A;
+  const kneeL = Math.max(0, -Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1;
+  const kneeR = Math.max(0, Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1;
+  rot(B.thighL, AXX, -swing - 0.05 - crouch * 0.75);
+  rot(B.thighR, AXX, swing - 0.05 - crouch * 0.75);
+  rot(B.calfL, AXX, kneeL);
+  rot(B.calfR, AXX, kneeR);
+  rot(B.footL, AXX, -kneeL * 0.25 - swing * 0.25 + crouch * 0.3);
+  rot(B.footR, AXX, -kneeR * 0.25 + swing * 0.25 + crouch * 0.3);
+  return swing;
+}
+
+function cloneFor(mats) {
+  const inner = cloneSkinned(PROTO);
+  inner.traverse((o) => {
+    if (!o.isSkinnedMesh && !o.isMesh) return;
+    o.frustumCulled = false;
+    o.material = mats.adopt(o.material);
+  });
+  return inner;
+}
+
+// ---------------------------------------------------------------- an enemy
+export function createModelSoldier(mats, variant = 0) {
+  const root = new THREE.Group();
+  root.name = "soldier";
+  const tilt = new THREE.Group(); // the fall turns about the feet
+  root.add(tilt);
+  const wrapper = new THREE.Group();
+  wrapper.rotation.y = Math.PI; // the model faces +z; the game's soldiers face -z
+  wrapper.scale.setScalar(SOLDIER.scale);
+  tilt.add(wrapper);
+  const inner = cloneFor(mats);
+  wrapper.add(inner);
+  wrapper.updateMatrixWorld(true);
+  const R = rig(inner, wrapper);
+  const { B, rot, restL, restPos } = R;
+  const armL = R.mkArm("L"), armR = R.mkArm("R");
+  const hipUnit = (() => {
+    const p0 = B.hip.getWorldPosition(V(0, 0, 0));
+    B.hip.position.y += 1;
+    wrapper.updateMatrixWorld(true);
+    const p1 = B.hip.getWorldPosition(V(0, 0, 0));
+    B.hip.position.y -= 1;
+    wrapper.updateMatrixWorld(true);
+    return p1.distanceTo(p0) / SOLDIER.scale;
+  })();
+  const restHip = restPos.get(B.hip).clone();
+
+  // his rifle: the same model, without the riflescope or the suppressor (his shots are loud and bright)
+  const rifle = createRifle(mats, { scope: false, suppressor: false });
   rifle.scale.setScalar(SOLDIER.rifleScale);
-  rifle.children.forEach((c) => (c.frustumCulled = false));
   root.add(rifle);
-  const flash = new THREE.Group();
-  const star = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), mats.flash);
-  const star2 = star.clone();
-  star2.rotation.z = Math.PI / 4;
-  const cone = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.28, 8, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -0.14), mats.flash);
-  flash.add(star, star2, cone);
-  flash.visible = false;
-  for (const c of flash.children) c.frustumCulled = false;
+  const flash = muzzleFlash(mats, 1.6);
   rifle.userData.muzzle.add(flash);
 
-  const S = { phase: variant * 1.7, aim: 0, dead: false, fall: 0, flashT: 0, stride: 0, recoil: 0, hurt: 0, drop: 0, fallVel: 0, breath: variant };
+  const S = { phase: variant * 1.7, aim: 0, dead: false, fall: 0, flashT: 0, stride: 0, recoil: 0, hurt: 0, hurtDir: 0, breath: variant * 3.1, death: null };
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
   const rm = new THREE.Matrix4(), hm = new THREE.Matrix4(), hm2 = new THREE.Matrix4();
   const toInner = new THREE.Matrix4().copy(wrapper.matrix).invert();
-  const spineRest = restP.get(B.sp2);
-  const pivot = spineRest.clone().applyMatrix4(wrapper.matrix); // chest, in the root's frame
-  const poleR = V(0.35, -1, 0.1), poleL = V(-0.4, -1, 0.1);
-  const POSE_R = { ...POSE0, palm: () => V(0, 0, 0), roll: 0.5 };
-  const POSE_L = { ...POSE0, palm: () => V(0, 0, 0), roll: 0.5 };
-  const qD = new THREE.Quaternion(), qa = new THREE.Quaternion();
-  const sh = V(0, 0, 0);
+  const poleR = V(0.4, -1, 0.15), poleL = V(-0.5, -1, 0.1);
+  const PR = pose(CURL.R), PL = pose(CURL.L);
+  const qD = Qn(), qa = Qn(), RYQ = Qn().setFromAxisAngle(AXY, Math.PI), RYQi = RYQ.clone().invert();
+  const rel = new THREE.Matrix4(), rp = V(0, 0, 0), rq = Qn(), rs = V(1, 1, 1);
+  const sh = V(0, 0, 0), tmp = V(0, 0, 0);
+  // the dropped rifle's flight, in the root's frame
+  const gun = { v: V(0, 0, 0), w: V(0, 0, 0), rest: Qn(), settled: false };
 
   const api = {
     root,
@@ -172,19 +211,11 @@ export function createModelSoldier(mats, variant = 0) {
     /** speed in m/s on the ground, aim 0..1, pitch the torso's lean up/down in radians */
     update(dt, { speed = 0, aim = 0, pitch = 0 }) {
       S.flashT = Math.max(0, S.flashT - dt);
-      flash.visible = S.flashT > 0;
+      flash.update(S.flashT);
       S.recoil = Math.max(0, S.recoil - dt * 8);
       S.hurt = Math.max(0, S.hurt - dt * 3);
       if (S.dead) {
-        S.fall = Math.min(1, S.fall + dt / 0.9);
-        const f = ease(S.fall);
-        root.rotation.x = -f * (Math.PI / 2 - 0.06);
-        root.position.y = f * 0.06;
-        // the rifle falls from his hands
-        S.drop = Math.min(1, S.drop + dt / 0.5);
-        const e = S.drop * S.drop;
-        rifle.position.y = S.dropY0 + (0.05 - S.dropY0) * e;
-        rifle.rotation.x += dt * 3 * (1 - S.drop);
+        dying(dt);
         return;
       }
       S.aim += (aim - S.aim) * (1 - Math.exp(-dt / 0.18));
@@ -192,41 +223,32 @@ export function createModelSoldier(mats, variant = 0) {
       S.phase += dt * (1.5 + speed * 1.05) * Math.PI * 2 * (speed > 0.05 ? 1 : 0.2) * 0.6;
       S.breath += dt;
       const A = S.stride, a = ease(S.aim);
-      const swing = Math.sin(S.phase) * 0.62 * A;
-      const kneeL = Math.max(0, -Math.sin(S.phase + 0.9)) * 1.0 * A + 0.05;
-      const kneeR = Math.max(0, Math.sin(S.phase + 0.9)) * 1.0 * A + 0.05;
-      // forward is a turn about +x of minus the angle in the model's frame; a knee bends the other way
-      rot(B.thighL, AXX, -swing - 0.04);
-      rot(B.thighR, AXX, swing - 0.04);
-      rot(B.calfL, AXX, kneeL + 0.04);
-      rot(B.calfR, AXX, kneeR + 0.04);
-      rot(B.footL, AXX, -kneeL * 0.25 - swing * 0.2);
-      rot(B.footR, AXX, -kneeR * 0.25 + swing * 0.2);
-      // a bob in the hips, the body leaning into the aim
-      B.hip.position.y = (restHipY - (Math.abs(Math.cos(S.phase)) * 0.03 * A + a * 0.02) / SOLDIER.scale / hipUnit);
-      const lean = 0.10 * a + 0.05 * (1 - a) * (A > 0.1 ? 1 : 0);
-      const tip = -pitch * 0.5 * a + S.hurt * 0.25;
-      const yawTw = Math.sin(S.phase) * 0.07 * A + a * 0.12;
+      const crouch = a * 0.12; // a fighting stance: knees soft when shouldered
+      stride(R, S.phase, A, crouch);
+      B.hip.position.y = restHip.y - (Math.abs(Math.cos(S.phase)) * 0.03 * A + a * 0.03 + crouch * 0.12) / SOLDIER.scale / hipUnit;
+      const lean = 0.12 * a + 0.06 * (1 - a) * (A > 0.1 ? 1 : 0);
+      const tip = -pitch * 0.5 * a + S.hurt * 0.3;
+      const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3;
       rot(B.waist, AXX, (lean + tip) * 0.34);
-      rot2(B.sp1, AXX, (lean + tip) * 0.33, AXY, yawTw * 0.5);
-      rot2(B.sp2, AXX, (lean + tip) * 0.33 + Math.sin(S.breath * 1.7) * 0.01, AXY, yawTw * 0.5);
+      rot(B.sp1, AXX, (lean + tip) * 0.33, AXY, twist * 0.5);
+      rot(B.sp2, AXX, (lean + tip) * 0.33 + Math.sin(S.breath * 1.7) * 0.012, AXY, twist * 0.5);
       rot(B.head, AXX, -(lean + tip) * 0.7 + pitch * 0.3 * a);
 
       wrapper.updateMatrixWorld(true);
       // the chest as it is now, in the root's frame
       rel.multiplyMatrices(inner.matrixWorld.clone().invert(), B.sp2.matrixWorld).decompose(rp, rq, rs);
-      qD.copy(rq).multiply(restW.get(B.sp2).clone().invert()); // chest rotation in the model's axes
-      const chestQ = RYQ.clone().multiply(qD).multiply(RYQ.clone().invert()); // ...in the root's
+      qD.copy(rq).multiply(R.restW.get(B.sp2).clone().invert());
+      const chestQ = RYQ.clone().multiply(qD).multiply(RYQi);
       const chestP = rp.clone().applyMatrix4(wrapper.matrix);
 
-      // the rifle: low ready across the front, then up to the shoulder, riding the chest
-      const lo = { p: V(0.10, -0.06, -0.20), pitch: -0.95, yaw: 0.28 };
-      const hi = { p: V(0.06, 0.205, -0.20), pitch: pitch * 0.6, yaw: 0.0 };
+      // the rifle: low ready across the front, then up into the shoulder, riding the chest
+      const lo = { p: V(0.1, -0.06, -0.2), pitch: -0.95, yaw: 0.28 };
+      const hi = { p: V(0.06, 0.2, -0.2), pitch: pitch * 0.6, yaw: 0.0 };
       const pos = V(0, 0, 0).lerpVectors(lo.p, hi.p, a);
-      pos.z += 0.03 * S.recoil;
+      pos.z += 0.035 * S.recoil;
       pos.y += Math.sin(S.phase * 2) * 0.006 * A;
       pos.applyQuaternion(chestQ).add(chestP);
-      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.05 * S.recoil, lo.yaw * (1 - a), 0);
+      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil, lo.yaw * (1 - a), 0);
       rifle.position.copy(pos);
       rifle.quaternion.copy(chestQ).multiply(qa.setFromEuler(eul));
       rifle.updateMatrix();
@@ -234,59 +256,304 @@ export function createModelSoldier(mats, variant = 0) {
 
       // hands on the grips
       toInner.copy(wrapper.matrix).invert();
-      hm.multiplyMatrices(rm, HAND_R);
-      hm2.multiplyMatrices(rm, HAND_L_S);
-      const shoulder = (arm) => {
-        rel.multiplyMatrices(inner.matrixWorld.clone().invert(), arm.S.matrixWorld).decompose(rp, rq, rs);
-        return sh.copy(rp).applyMatrix4(wrapper.matrix).clone();
-      };
-      solveArm(armR, toInner, shoulder(armR), hm, poleR, POSE_R, false);
+      hm.multiplyMatrices(rm, GRIP.R);
+      hm2.multiplyMatrices(rm, GRIP.Lnear);
+      const shoulder = (arm) => R.where(arm.S, sh).clone();
+      solveArm(armR, toInner, shoulder(armR), hm, poleR, PR, false);
       wrapper.updateMatrixWorld(true);
-      solveArm(armL, toInner, shoulder(armL), hm2, poleL, POSE_L, false);
+      solveArm(armL, toInner, shoulder(armL), hm2, poleL, PL, false);
     },
     fire() {
       S.flashT = 0.05;
       S.recoil = 1;
-      const s = 0.8 + Math.random() * 0.6;
-      flash.scale.set(s, s, 0.8 + Math.random() * 0.8);
-      flash.rotation.z = Math.random() * 6.28;
+      flash.shot();
     },
-    flinch() {
+    /** Hit: the torso jerks away from the side it was hit on (-1 left .. 1 right). */
+    flinch(side = 0) {
       S.hurt = 1;
+      S.hurtDir = side;
     },
-    die() {
+    /** He falls. dir: the bullet's way in the root's frame (x, z); head: dropped where he stood. */
+    die(dir = V(0, 0, 1), head = false) {
       if (S.dead) return;
       S.dead = true;
       S.fall = 0;
-      S.drop = 0;
-      S.dropY0 = rifle.position.y;
-      flash.visible = false;
-      // the arms drop to his sides
+      flash.update(0);
+      const d = V(dir.x, 0, dir.z);
+      if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
+      d.normalize();
+      // a head shot drops him in place, over a little to a side; a body shot pushes him along the bullet
+      const r = Math.random();
+      if (head || r < 0.3) d.set(d.x * 0.4 + (Math.random() - 0.5) * 1.2, 0, d.z * 0.4 + (r < 0.15 ? -0.9 : 0.6)).normalize();
+      const axis = new THREE.Vector3().crossVectors(AXY, d).normalize();
+      S.death = {
+        t: 0,
+        axis,
+        dir: d,
+        forward: d.z < -0.3, // falling on his face
+        knees: head ? 1.3 : 0.6 + Math.random() * 0.6,
+        twist: (Math.random() - 0.5) * 0.8,
+        dur: head ? 0.95 : 1.15 + Math.random() * 0.3,
+        pitch0: 0,
+      };
+      // the arms go limp, the rifle leaves the hands
       for (const arm of [armL, armR]) {
         arm.S.quaternion.copy(restL.get(arm.S));
         arm.E.quaternion.copy(restL.get(arm.E));
         arm.H.quaternion.copy(restL.get(arm.H));
+        for (const f of [...arm.fingers.flat(), ...arm.thumb]) f.quaternion.copy(restL.get(f));
       }
-      // (the rifle keeps the world transform it had)
+      gun.v.set(d.x * 0.6 + (Math.random() - 0.5) * 0.6, 0.6 + Math.random() * 0.5, d.z * 0.6 + (Math.random() - 0.5) * 0.4);
+      gun.w.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 8);
+      // it comes to rest on its side, pointing wherever it fell
+      gun.rest.setFromEuler(new THREE.Euler(0, rifle.rotation.y + (Math.random() - 0.5) * 2.5, Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2, "YXZ"));
+      gun.settled = false;
     },
     reset() {
       S.dead = false;
       S.fall = 0;
-      S.drop = 0;
+      S.death = null;
+      tilt.quaternion.identity();
+      tilt.position.set(0, 0, 0);
       root.rotation.set(0, root.rotation.y, 0);
       root.position.y = 0;
+      for (const b of [B.waist, B.sp1, B.sp2, B.head]) b.quaternion.copy(restL.get(b));
     },
   };
-  const restHipY = B.hip.position.y;
-  // the hip bone's own units: how many of its local units are a metre (the file keeps its skeleton in centimetres)
+
+  const tq = Qn();
+  function dying(dt) {
+    const D = S.death;
+    D.t += dt;
+    const u = clamp01(D.t / D.dur);
+    S.fall = u;
+    // 1. the hit and the knees: the legs give, the hips sink
+    const k = ease(clamp01(D.t / 0.35));
+    const knee = D.knees * k * (1 - 0.6 * ease(clamp01((D.t - 0.5) / 0.6)));
+    rot(B.thighL, AXX, -knee * 0.55 - D.twist * 0.2);
+    rot(B.thighR, AXX, -knee * 0.5 + D.twist * 0.2);
+    rot(B.calfL, AXX, knee);
+    rot(B.calfR, AXX, knee * 0.9);
+    rot(B.footL, AXX, knee * 0.3);
+    rot(B.footR, AXX, knee * 0.3);
+    B.hip.position.y = restHip.y - (knee * 0.18 * (1 - u * 0.5)) / SOLDIER.scale / hipUnit;
+    // 2. the torso: jerked by the bullet, then slack, the head lolling
+    const jerk = Math.sin(clamp01(D.t / 0.25) * Math.PI) * 0.35;
+    const slump = (D.forward ? 0.55 : -0.2) * ease(u);
+    rot(B.waist, AXX, (jerk * (D.forward ? 1 : -1) + slump) * 0.4, AXY, D.twist * 0.5 * u);
+    rot(B.sp1, AXX, slump * 0.4, AXY, D.twist * 0.4 * u);
+    rot(B.sp2, AXX, slump * 0.3);
+    rot(B.head, AXX, (D.forward ? 0.4 : -0.5) * ease(u), AXZ, D.twist * 0.6 * u);
+    // the limp arms swing out a little as he goes over
+    rot(armL.S, AXZ, -0.25 * u, AXX, -0.3 * u);
+    rot(armR.S, AXZ, 0.25 * u, AXX, -0.3 * u);
+    // 3. over he goes, about his feet, faster and faster, and a small bounce on the ground
+    const g = clamp01((D.t - 0.12) / (D.dur - 0.12));
+    let ang = g * g * (Math.PI / 2 - 0.1);
+    if (D.t > D.dur) ang = Math.PI / 2 - 0.1 - Math.exp(-(D.t - D.dur) * 9) * Math.sin((D.t - D.dur) * 22) * 0.05;
+    tq.setFromAxisAngle(D.axis, ang);
+    tilt.quaternion.copy(tq);
+    // lying flat he is a torso's depth off the ground, and his knees took him lower first
+    tilt.position.y = Math.sin(ang) * 0.12 - knee * 0.05 * (1 - g);
+    tilt.position.x = D.dir.x * knee * 0.12;
+    tilt.position.z = D.dir.z * knee * 0.12;
+    // the rifle, in free fall in the root's frame, comes to rest on its side
+    if (!gun.settled) {
+      gun.v.y -= 9.8 * dt;
+      rifle.position.addScaledVector(gun.v, dt);
+      tmp.copy(gun.w).multiplyScalar(dt);
+      const l = tmp.length();
+      if (l > 1e-6) rifle.quaternion.premultiply(qa.setFromAxisAngle(tmp.normalize(), l));
+      if (rifle.position.y < 0.03) {
+        rifle.position.y = 0.03;
+        if (gun.v.y < -1) {
+          gun.v.y *= -0.25;
+          gun.v.x *= 0.5;
+          gun.v.z *= 0.5;
+          gun.w.multiplyScalar(0.4);
+        } else {
+          gun.v.set(0, 0, 0);
+          gun.w.set(0, 0, 0);
+          gun.settled = true;
+        }
+      }
+    } else rifle.quaternion.slerp(gun.rest, 1 - Math.exp(-dt / 0.06));
+    if (rifle.position.y < 0.05 && gun.v.lengthSq() < 4) rifle.quaternion.slerp(gun.rest, 1 - Math.exp(-dt / 0.1));
+  }
+  return api;
+}
+
+// ---------------------------------------------------------------- the muzzle's flash
+/** An open-flash star and cone at a muzzle (for rifles without a suppressor). size scales it. */
+export function muzzleFlash(mats, size = 1) {
+  const g = new THREE.Group();
+  const star = new THREE.Mesh(new THREE.PlaneGeometry(0.22 * size, 0.22 * size), mats.flashStar);
+  const star2 = star.clone();
+  star2.rotation.z = Math.PI / 4;
+  const side = new THREE.PlaneGeometry(0.08 * size, 0.26 * size).rotateX(-Math.PI / 2).translate(0, 0, -0.12 * size);
+  const s1 = new THREE.Mesh(side, mats.flashSide), s2 = new THREE.Mesh(side, mats.flashSide);
+  s2.rotation.z = Math.PI / 2;
+  g.add(star, star2, s1, s2);
+  for (const c of g.children) c.frustumCulled = false;
+  g.visible = false;
+  return Object.assign(g, {
+    shot() {
+      g.rotation.z = Math.random() * 6.28;
+      const s = 0.75 + Math.random() * 0.5;
+      g.scale.set(s, s, 0.7 + Math.random() * 0.7);
+    },
+    update(t) {
+      g.visible = t > 0;
+    },
+  });
+}
+
+// ---------------------------------------------------------------- the player's body
+/** The player's own body below the chest camera: no head and no arms (the
+ *  arms are drawn with the rifle), legs on the stride. Its root stands at the
+ *  player's feet, facing -z. */
+export function createPlayerBody(mats) {
+  const root = new THREE.Group();
+  root.name = "player-body";
+  const wrapper = new THREE.Group();
+  wrapper.rotation.y = Math.PI;
+  wrapper.scale.setScalar(SOLDIER.scale);
+  root.add(wrapper);
+  const inner = cloneFor(mats);
+  wrapper.add(inner);
+  inner.traverse((o) => {
+    if (!o.isMesh) return;
+    // (the belt's pouches and the plates sit right under the lens: they would fill the view)
+    if (HEAD_MATS.includes(matName(o)) || ["Mark_Gloves_1", "Mark_Pouches_1", "Mark_Plate_1"].includes(matName(o))) o.visible = false;
+    o.castShadow = true;
+  });
+  wrapper.updateMatrixWorld(true);
+  const R = rig(inner, wrapper);
+  const { B, rot, restPos } = R;
+  // the chest, the arms and the head fold away to nothing at their joints:
+  // the camera is strapped where the chest would be, and looking down shows
+  // the belt, the legs and the boots
+  for (const b of [B.sp2, B.upL, B.upR, B.head]) b.scale.setScalar(1e-4);
+  const restHip = restPos.get(B.hip).clone();
   const hipUnit = (() => {
-    const p0 = B.hip.getWorldPosition(new THREE.Vector3());
+    const p0 = B.hip.getWorldPosition(V(0, 0, 0));
     B.hip.position.y += 1;
     wrapper.updateMatrixWorld(true);
-    const p1 = B.hip.getWorldPosition(new THREE.Vector3());
+    const p1 = B.hip.getWorldPosition(V(0, 0, 0));
     B.hip.position.y -= 1;
     wrapper.updateMatrixWorld(true);
-    return p1.distanceTo(p0) / SOLDIER.scale; // metres per local unit, in the model
+    return p1.distanceTo(p0) / SOLDIER.scale;
   })();
-  return api;
+  // the chest's front, where the camera is strapped (the root's frame, at rest)
+  const chest = R.where(B.sp2, V(0, 0, 0));
+  let A = 0;
+  return {
+    root,
+    chestHeight: chest.y,
+    /** speed m/s, phase the step cycle (radians), lean the torso's pitch, crouch 0..1 */
+    update(dt, { speed = 0, phase = 0, lean = 0, aim = 0, crouch = 0 }) {
+      A += (Math.min(1, speed / 3) - A) * (1 - Math.exp(-dt / 0.15));
+      stride(R, phase * 0.5, A, crouch * 0.6 + aim * 0.08);
+      B.hip.position.y = restHip.y - (Math.abs(Math.cos(phase * 0.5)) * 0.025 * A + crouch * 0.28 + aim * 0.02) / SOLDIER.scale / hipUnit;
+      // the torso bends with the look down, so the legs show under the camera
+      rot(B.waist, AXX, lean * 0.35);
+      rot(B.sp1, AXX, lean * 0.3);
+      rot(B.sp2, AXX, lean * 0.2);
+    },
+  };
+}
+
+// ---------------------------------------------------------------- the player's arms
+/** The jacket cut down to its sleeves: triangles all of whose corners hang mostly on an arm's bones. */
+function sleevesOf(mesh) {
+  if (ARM_GEO) return ARM_GEO;
+  const g = mesh.geometry;
+  const bones = mesh.skeleton.bones;
+  const armBone = bones.map((b) => {
+    for (let o = b; o; o = o.parent) if (/_Upperarm_/.test(o.name)) return true;
+    return false;
+  });
+  const si = g.attributes.skinIndex, sw = g.attributes.skinWeight;
+  const w = new Float32Array(si.count);
+  for (let i = 0; i < si.count; i++) {
+    let s = 0;
+    for (let c = 0; c < 4; c++) if (armBone[si.getComponent(i, c)]) s += sw.getComponent(i, c);
+    w[i] = s;
+  }
+  const idx = g.index ? g.index.array : null;
+  const n = idx ? idx.length : si.count;
+  const keep = [];
+  for (let t = 0; t < n; t += 3) {
+    const a = idx ? idx[t] : t, b = idx ? idx[t + 1] : t + 1, c = idx ? idx[t + 2] : t + 2;
+    if (Math.min(w[a], w[b], w[c]) > 0.92) keep.push(a, b, c);
+  }
+  ARM_GEO = g.clone();
+  ARM_GEO.setIndex(keep);
+  return ARM_GEO;
+}
+
+/** The player's arms: sleeves and gloves of the soldier model. Its group's
+ *  space is the space the hands are given in (the viewmodel's); `place` sets
+ *  where the shoulders are. */
+export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
+  const group = new THREE.Group();
+  group.name = "fp-arms";
+  const wrapper = new THREE.Group();
+  wrapper.rotation.y = Math.PI;
+  // a camera on the chest sees the hands further off than eyes would: the arms are a little longer
+  wrapper.scale.setScalar(SOLDIER.scale * reach);
+  group.add(wrapper);
+  const inner = cloneFor(mats);
+  wrapper.add(inner);
+  inner.traverse((o) => {
+    if (!o.isMesh) return;
+    const n = matName(o);
+    if (n === "Mark_Kitel_1" && o.geometry.attributes.position.count > 2000) o.geometry = sleevesOf(o);
+    else if (n !== "Mark_Gloves_1") o.visible = false;
+  });
+  wrapper.updateMatrixWorld(true);
+  const R = rig(inner, wrapper);
+  const L = R.mkArm("L"), Rr = R.mkArm("R");
+  // the shoulders' rest midpoint, in the wrapper's frame (before any placing)
+  const mid = R.restP.get(R.B.upL).clone().add(R.restP.get(R.B.upR)).multiplyScalar(0.5);
+  const toInner = new THREE.Matrix4();
+  const shL = V(0, 0, 0), shR = V(0, 0, 0);
+  const poses = { R: pose(CURL.R), Rfire: pose(CURL.Rfire), L: pose(CURL.L), Lmag: pose(CURL.Lmag), open: pose(CURL.open) };
+  const blendPose = (a, b, k) => ({
+    ...a,
+    fingers: a.fingers.map((f, i) => f.map((v, j) => v + (b.fingers[i][j] - v) * k)),
+    thumb: a.thumb.map((v, j) => v + (b.thumb[j] - v) * k),
+  });
+  return {
+    group,
+    poses,
+    blendPose,
+    meshes: (() => {
+      const out = [];
+      inner.traverse((o) => o.isMesh && o.visible && out.push(o));
+      return out;
+    })(),
+    /** Put the shoulders' midpoint at `at` (the group's space), the body squared to -z. */
+    place(at) {
+      wrapper.position.set(0, 0, 0);
+      wrapper.updateMatrix();
+      const m = mid.clone().applyMatrix4(wrapper.matrix);
+      wrapper.position.copy(at).sub(m);
+      wrapper.updateMatrix();
+      wrapper.updateMatrixWorld(true);
+    },
+    /** Where each shoulder is now (the group's space). */
+    shoulders() {
+      R.where(L.S, shL);
+      R.where(Rr.S, shR);
+      return { L: shL, R: shR };
+    },
+    /** side "L" | "R"; hand: a hand frame (handFrame) in the group's space; pole: where the elbow points. */
+    solve(side, hand, pole, p) {
+      group.updateMatrixWorld(true);
+      toInner.copy(wrapper.matrix).invert();
+      const arm = side === "L" ? L : Rr;
+      solveArm(arm, toInner, R.where(arm.S, V(0, 0, 0)), hand, pole, p, false);
+    },
+  };
 }

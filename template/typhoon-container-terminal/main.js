@@ -21,15 +21,15 @@ import { createPost } from "./post.js";
 import { createPlayer, SHOTS, walkThroughs } from "./player.js";
 import { createActorMaterials } from "./actors.js";
 import { loadRifleModel } from "./rifle.js";
-import { loadArmsModel } from "./armsrig.js";
-import { loadSoldierModel } from "./soldiermodel.js";
-import { createViewmodel } from "./viewmodel.js";
+import { loadSoldierModel, createPlayerBody } from "./soldiermodel.js";
+import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
+import { createEffects } from "./effects.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
 import { createGunSound } from "./gunsound.js";
 import { detectQuality, drawsInSoftware, drawsOnCpu, renderScale, pixelBudget, linksFasterTwice } from "./quality.js";
 import { buildHeightmap, bakeShadowMaps, SM } from "./hmshadow.js";
-import { shadowCeiling, FT40, lensFill } from "./engine.js";
+import { shadowCeiling, FT40, lensFill, LENS_K } from "./engine.js";
 
 const params = new URLSearchParams(location.search);
 const DEBUG = params.get("dbg"); // lookdev only: "raw" skips the camera body
@@ -274,12 +274,16 @@ async function build() {
   const sound = createSound({ storm, rand: seeded(hashSeed(BRIEF.storm + " sound")) });
   // the game: the rifle and arms the camera carries, the soldiers, the screen
   setStep("Loading the rifle, the arms and the soldiers");
-  await Promise.all([loadRifleModel(), loadArmsModel(), loadSoldierModel()]);
+  await Promise.all([loadRifleModel(), loadSoldierModel()]);
   setStep("Equipping");
-  const mats = createActorMaterials({ renderer, env, uniforms, rand: seeded(7) });
+  const mats = createActorMaterials({ renderer, env, uniforms });
   scene.add(camera); // the viewmodel is the camera's child
-  const vm = createViewmodel({ camera, mats });
   const gun = createGunSound();
+  const fx = createEffects({ scene, camera, mats, sound: gun, uniforms });
+  const vm = createViewmodel({ camera, mats, fx });
+  // the player's own body, under the chest camera: the legs and the vest you see looking down
+  const body = createPlayerBody(mats);
+  scene.add(body.root);
   const hud = createHud({
     root: ui,
     player,
@@ -290,8 +294,10 @@ async function build() {
     onRestart: () => world?.game.restart(),
     onPause: () => togglePause(),
   });
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, uniforms });
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats };
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx });
+  // every light lights what is held as well (the hands' pass draws VM_LAYER only)
+  scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -327,9 +333,7 @@ let world;
 let vr = null; // the headset (the end of this file), once the page has its toolbar
 let frame = 0;
 const shotCam = new THREE.PerspectiveCamera();
-const fwd = new THREE.Vector3();
 const skew = new THREE.Vector2();
-let lastYaw = 0, lastPitch = 0;
 let size = { w: 0, h: 0, sw: 0, sh: 0 };
 // How many pixels to draw. There are two sizes: the picture (the canvas,
 // where the camera pass and the frame-to-frame build-up run) and the scene
@@ -356,7 +360,7 @@ const FLOOR = 0.5, STEP = 0.85, LATE = 1 / 52, CALM = 1 / 57.5, TARGET = 1 / 60;
 const SCENE_SHARE = 0.7;
 // (lookdev: ?scale= holds the scene at that share of the picture's size)
 const heldScale = params.has("scale") ? Math.max(0.25, Math.min(2, Number(params.get("scale")) || 1)) : null;
-const gov = { scale: heldScale ?? (fixedSize ? 1 : STEP), n: 0, sum: 0, skip: 1, calm: 0, wait: 3, sinceUp: 99, downs: 0, firstMean: 0, firstScale: 1, stuck: false };
+const gov = { scale: heldScale ?? 1, n: 0, sum: 0, skip: 1, calm: 0, wait: 3, sinceUp: 99, downs: 0, firstMean: 0, firstScale: 1, stuck: false };
 function govern(dt) {
   if (fixedSize || heldScale !== null || !(dt > 0) || dt >= 0.25) return;
   gov.n++;
@@ -399,6 +403,16 @@ function govern(dt) {
     }
   }
 }
+// The hands' picture: drawn at the canvas's full size every frame, with its
+// own multisampling, never shaken, built up or bent by the lens (post.js
+// composite). Linear light, premultiplied by coverage.
+let vmRT = null;
+function vmTarget(w, h) {
+  if (!vmRT) {
+    vmRT = new THREE.WebGLRenderTarget(w, h, { type: THREE.HalfFloatType, samples: quality === "low" ? 2 : 4, depthBuffer: true, stencilBuffer: false });
+    vmRT.texture.generateMipmaps = false;
+  } else vmRT.setSize(w, h);
+}
 function resize() {
   const dpr = captureMode ? 1 : Math.min(devicePixelRatio || 1, quality === "low" ? 1.25 : 2);
   const rect = canvas.getBoundingClientRect();
@@ -417,6 +431,7 @@ function resize() {
     uniforms.uOut.value.set(w, h);
   }
   size = { w, h, sw, sh };
+  vmTarget(w, h);
   uniforms.uRes.value.set(sw, sh);
   world.mirror.setSize(sw, sh);
   world.post.setSize(w, h, sw, sh);
@@ -485,7 +500,35 @@ function render(t, dt, draws) {
   world.player.update(dt, time, DURATION);
   camera.updateMatrixWorld();
   world.game.update(dt);
-  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4 });
+  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, events: world.game.vmEvent });
+  world.fx.update(dt, world.vm.cam);
+  // at the riflescope's sight the world is seen through its glass: magnified
+  // SCOPE_MAG times at the centre, and drawn nearly straight (the action
+  // cam's barrel distortion is the chest camera's, not the scope's)
+  {
+    const a = THREE.MathUtils.smoothstep(world.vm.aimAmount, 0, 1);
+    const k = LENS_K + (0.12 - LENS_K) * a;
+    const centre = Math.tan(THREE.MathUtils.degToRad(FOV_HIP / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(SCOPE_MAG, -a);
+    uniforms.uLensK.value = k;
+    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
+    if (Math.abs(fov - camera.fov) > 1e-4) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+  }
+  // the body under the camera: its chest where the camera is strapped
+  {
+    const b = world.body, pl = world.player;
+    b.root.visible = shotParam === null && !pl.dead;
+    if (b.root.visible) {
+      const yaw = pl.yawSmooth;
+      // the camera rides on the chest's front, a hand's breadth ahead of the spine
+      const back = 0.07;
+      b.root.position.set(camera.position.x + Math.sin(yaw) * back, 0, camera.position.z + Math.cos(yaw) * back);
+      b.root.rotation.y = yaw;
+      b.update(dt, { speed: pl.speed, phase: pl.stepPhase, lean: 0, aim: world.vm.aimAmount });
+    }
+  }
   camera.updateMatrixWorld(true);
   if (world.lights.update(camera.position)) renderer.shadowMap.needsUpdate = true;
   world.yard.update(camera.position, { steady: fixedSize });
@@ -543,17 +586,46 @@ function render(t, dt, draws) {
     shotCam.updateMatrixWorld();
     prevVP = new THREE.Matrix4().multiplyMatrices(shotCam.projectionMatrix, shotCam.matrixWorldInverse);
   }
-  fwd.set(0, 0, -1).applyQuaternion(camera.quaternion);
-  const yawNow = Math.atan2(fwd.x, fwd.z), pitchNow = Math.asin(Math.max(-1, Math.min(1, fwd.y)));
-  let dYaw = shotParam !== null ? 0.009 : yawNow - lastYaw, dPitch = shotParam !== null ? 0.006 : pitchNow - lastPitch;
-  if (dYaw > Math.PI) dYaw -= Math.PI * 2;
-  if (dYaw < -Math.PI) dYaw += Math.PI * 2;
-  lastYaw = yawNow;
-  lastPitch = pitchNow;
-  const hfov = 2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) * camera.aspect);
-  const per = dt > 0 ? (1 / 30) / dt : 1; // per-frame motion at 30 fps readout
-  skew.set(Math.max(-0.03, Math.min(0.03, -dYaw * per * 0.8 / hfov)), Math.max(-0.03, Math.min(0.03, dPitch * per * 0.8 / THREE.MathUtils.degToRad(camera.fov))));
+  // (no rolling-shutter skew and no motion blur: the picture stays sharp while turning)
+  skew.set(0, 0);
   world.post.render(scene, drops, camera, Math.max(dt, 1 / 60), frame++, frame === 1, prevVP, skew, draws);
+  renderHeld();
+}
+
+// The rifle and the hands, in a pass of their own, laid over the picture.
+const clearColor = new THREE.Color();
+const flashAt = new THREE.Vector2(), flashP = new THREE.Vector3();
+function renderHeld() {
+  const vm = world.vm;
+  if (!vmRT || !vm.root.visible) return;
+  renderer.getClearColor(clearColor);
+  const clearAlpha = renderer.getClearAlpha();
+  renderer.setRenderTarget(vmRT);
+  renderer.setClearColor(0x000000, 0);
+  renderer.clear();
+  // the material patches' screen-space terms, for a picture this size and unshaken
+  uniforms.uTarget.value.set(size.w, size.h);
+  uniforms.uLitPatches.value = 0;
+  uniforms.uFoot.value = 1;
+  uniforms.uBias.value = 0;
+  const auto = scene.matrixWorldAutoUpdate;
+  scene.matrixWorldAutoUpdate = false; // all moved already this frame
+  renderer.render(scene, vm.cam);
+  scene.matrixWorldAutoUpdate = auto;
+  renderer.setClearColor(clearColor, clearAlpha);
+  // the flash's glow in the lens, where the muzzle is on the picture
+  const f = vm.flash;
+  if (f > 0) {
+    vm.muzzle.getWorldPosition(flashP);
+    camera.worldToLocal(flashP).applyMatrix4(vm.cam.projectionMatrix);
+    flashAt.set(flashP.x * 0.5 + 0.5, flashP.y * 0.5 + 0.5);
+  }
+  const aim = vm.aimAmount;
+  world.post.composite(vmRT.texture, {
+    scope: THREE.MathUtils.smoothstep(aim, 0.55, 1),
+    scopeR: vm.scopeRadius(),
+    flash: f > 0 ? { glow: f * 1.2, at: flashAt } : null,
+  });
 }
 
 build()

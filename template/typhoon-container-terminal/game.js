@@ -2,13 +2,14 @@
 // who find their way through the yard and shoot back, health on both sides, and
 // waves of them. It sits on the page's pieces: the player's body and camera
 // (player.js), the rifle and arms the camera carries (viewmodel.js), the soldier
-// model (soldier.js), the HUD (hud.js) and the synthesised gun sounds (gunsound.js).
+// model (soldiermodel.js), what the shots leave behind (effects.js), the HUD
+// (hud.js) and the synthesised gun sounds (gunsound.js).
 //
 // Shooting is hit-scan: a ray from the camera against the soldiers' bodies and
 // against the yard's solids (the same upright boxes the walkers collide with).
 // Soldiers move on a grid of the yard's free ground, found by A*.
 import * as THREE from "three";
-import { createSoldier } from "./soldier.js";
+import { createModelSoldier } from "./soldiermodel.js";
 import { gapTo } from "./engine.js";
 import { QUAY_Z } from "./structures.js";
 
@@ -21,7 +22,7 @@ export const TUNE = {
   mag: 30,
   reserve: 150,
   fireInterval: 0.095, // s, 630 rounds a minute
-  reloadTime: 2.4,
+  // (the reload takes as long as the hands do: viewmodel.js RELOAD)
   range: 160,
   dmgTorso: 34,
   dmgHead: 100,
@@ -36,12 +37,14 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, uniforms }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) {
   const solids = player.solids;
   const cam = camera;
 
   // ------------------------------------------------------------ geometry queries against the yard
   /** Distance along a ray (in the ground plane) to the first solid, or Infinity. dx, dz need not be unit. */
+  // the face the last rayWall hit came through (world x, z)
+  const wallN = { x: 0, z: 0 };
   function rayWall(ox, oz, dx, dz, maxT) {
     let best = maxT;
     for (const b of solids) {
@@ -55,13 +58,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
       // into the box's frame
       const lox = wx * b.c - wz * b.s, loz = wx * b.s + wz * b.c;
       const ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c;
-      let tmin = 0, tmax = best;
+      let tmin = 0, tmax = best, face = 0;
       if (Math.abs(ldx) < 1e-9) {
         if (Math.abs(lox) > b.hx) continue;
       } else {
         let t1 = (-b.hx - lox) / ldx, t2 = (b.hx - lox) / ldx;
         if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1);
+        if (t1 > tmin) (tmin = t1), (face = 1);
         tmax = Math.min(tmax, t2);
         if (tmin > tmax) continue;
       }
@@ -70,11 +73,17 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
       } else {
         let t1 = (-b.hz - loz) / ldz, t2 = (b.hz - loz) / ldz;
         if (t1 > t2) [t1, t2] = [t2, t1];
-        tmin = Math.max(tmin, t1);
+        if (t1 > tmin) (tmin = t1), (face = 2);
         tmax = Math.min(tmax, t2);
         if (tmin > tmax) continue;
       }
-      if (tmin < best) best = tmin;
+      if (tmin < best) {
+        best = tmin;
+        // the face it came in through, back in the world's frame
+        const lx = face === 1 ? -Math.sign(ldx) : 0, lz = face === 2 ? -Math.sign(ldz) : 0;
+        wallN.x = lx * b.c + lz * b.s;
+        wallN.z = -lx * b.s + lz * b.c;
+      }
     }
     return best;
   }
@@ -207,52 +216,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     return pts;
   }
 
-  // ------------------------------------------------------------ effects: tracers, impacts, the muzzle's light
-  const tracerGeo = new THREE.BoxGeometry(0.014, 0.014, 1).translate(0, 0, 0.5);
-  const tracers = [];
-  for (let i = 0; i < 28; i++) {
-    const m = new THREE.Mesh(tracerGeo, mats.tracer);
-    m.visible = false;
-    m.frustumCulled = false;
-    scene.add(m);
-    tracers.push({ m, t: 0, life: 0.08 });
-  }
-  let tracerI = 0;
-  const tracerTo = (from, to, life = 0.07) => {
-    const tr = tracers[tracerI++ % tracers.length];
-    const len = from.distanceTo(to);
-    tr.m.position.copy(from);
-    tr.m.lookAt(to);
-    tr.m.scale.set(1, 1, Math.min(len, 14)); // a streak, not a beam
-    if (len > 14) tr.m.position.lerpVectors(from, to, (1 - 14 / len) * Math.random());
-    tr.m.visible = true;
-    tr.t = life;
-    tr.life = life;
-  };
-  const puffGeo = new THREE.PlaneGeometry(1, 1);
-  const puffMat = new THREE.MeshBasicMaterial({ color: 0x4a0f0c, transparent: true, opacity: 0.8, depthWrite: false, side: THREE.DoubleSide });
-  const dustMat = new THREE.MeshBasicMaterial({ color: 0x8a8f96, transparent: true, opacity: 0.35, depthWrite: false, side: THREE.DoubleSide });
-  const puffs = [];
-  for (let i = 0; i < 32; i++) {
-    const m = new THREE.Mesh(puffGeo, mats.spark);
-    m.visible = false;
-    m.frustumCulled = false;
-    scene.add(m);
-    puffs.push({ m, t: 0, life: 0.2, size: 0.2, kind: 0 });
-  }
-  let puffI = 0;
-  const puff = (p, kind) => {
-    const q = puffs[puffI++ % puffs.length];
-    q.m.material = kind === 1 ? puffMat : kind === 2 ? dustMat : mats.spark;
-    q.m.position.copy(p);
-    q.kind = kind;
-    q.life = q.t = kind === 0 ? 0.12 : kind === 1 ? 0.35 : 0.5;
-    q.size = kind === 0 ? 0.22 : kind === 1 ? 0.3 : 0.5;
-    q.m.visible = true;
-  };
+  // ------------------------------------------------------------ the muzzle's light
   // one light for the player's muzzle flash: it lights the rain and the walls for a few frames
   const muzzleLight = new THREE.PointLight(0xffb866, 0, 22, 2);
   muzzleLight.castShadow = false;
+  muzzleLight.layers.enable(1); // it lights the rifle and the hands as well (viewmodel.js VM_LAYER)
   scene.add(muzzleLight);
   let lightT = 0;
 
@@ -262,7 +230,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     mag: TUNE.mag,
     reserve: TUNE.reserve,
     reloadT: -1,
+    reloadLen: 0,
     cooldown: 0,
+    inRow: 0,
     spread: 0, // recoil build-up
     sinceHit: 99,
     wave: 0,
@@ -283,7 +253,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
   const enemies = [];
   const tmpV = V(0, 0, 0), tmpA = V(0, 0, 0), tmpB = V(0, 0, 0), camPos = V(0, 0, 0), camDir = V(0, 0, 0);
   for (let i = 0; i < TUNE.pool; i++) {
-    const sol = createSoldier(mats, i);
+    const sol = createModelSoldier(mats, i);
     sol.root.visible = false;
     sol.root.rotation.order = "YXZ";
     scene.add(sol.root);
@@ -356,33 +326,45 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
   const panFor = (x, z) => Math.sin(bearingTo(x, z));
 
   // an enemy fires one round
+  const enemyDir = V(0, 0, 0), missTo = V(0, 0, 0), UPN = V(0, 1, 0), wallNrm = V(0, 0, 0);
   function enemyShoot(e, dist) {
     e.sol.fire();
+    // from his muzzle (where he is drawn this frame; else where it would be)
     const m = tmpA.set(e.x - Math.sin(e.yaw) * 0.9, 1.4, e.z - Math.cos(e.yaw) * 0.9);
+    if (e.sol.root.visible) e.sol.muzzle.getWorldPosition(m);
     camPos.set(player.position.x, EYE_H, player.position.z);
     const open = lineClear(e.x, e.z, player.position.x, player.position.z);
     sound.shot(dist, panFor(e.x, e.z), false);
+    enemyDir.copy(camPos).sub(m).normalize();
+    if (e.sol.root.visible) fx.enemyMuzzle(m, enemyDir);
     let hit = false;
     if (open && !S.dead) {
       let p = clamp(0.8 - dist * 0.0105, 0.1, 0.72) * (player.speed > 1.6 ? 0.78 : 1) * (e.skill) * (player.aiming ? 0.92 : 1);
       p *= e.burst === 0 ? 0.6 : 1; // the first round of a burst is the one that goes wide
       hit = Math.random() < p;
     }
+    // every third round of his belt is a tracer
+    const tracer = Math.random() < 0.38;
     if (hit) {
       const dmg = Math.round(rnd(6, 10) * (0.9 + S.wave * 0.06));
       hurtPlayer(dmg, e.x, e.z);
-      tmpB.copy(camPos).add(V(rnd(-0.2, 0.2), rnd(-0.5, 0.1), rnd(-0.2, 0.2)));
-      tracerTo(m.clone(), tmpB);
+      if (tracer) fx.tracer(m, tmpB.copy(camPos).add(V(rnd(-0.25, 0.25), rnd(-0.5, 0.1), rnd(-0.25, 0.25))), { enemy: true, speed: 300 });
     } else {
-      // a miss: wide of the player, into the wall behind or the ground
-      const off = V(rnd(-1, 1), rnd(-0.7, 0.5), rnd(-1, 1)).multiplyScalar(0.9 + dist * 0.02);
-      const to = camPos.clone().add(off);
-      tracerTo(m.clone(), to);
+      // a miss: wide of the player, on into the wall behind or the ground
+      const off = V(rnd(-1, 1), rnd(-0.7, 0.4), rnd(-1, 1)).multiplyScalar(0.9 + dist * 0.02);
+      const d = missTo.copy(camPos).add(off).sub(m).normalize();
+      // how far it goes: the first wall, the ground, or out of the yard
+      let t = rayWall(m.x, m.z, d.x, d.z, 120), kind = "metal";
+      wallNrm.set(wallN.x, 0, wallN.z);
+      if (m.y + d.y * t > 9) t = 120;
+      if (d.y < -1e-4 && -m.y / d.y < t) (t = -m.y / d.y), (kind = "ground");
+      missTo.copy(m).addScaledVector(d, t);
+      if (tracer || dist < 25) fx.tracer(m, missTo, { enemy: true, speed: 300, bright: tracer ? 1 : 0.35 });
       if (open && dist > 4 && Math.random() < 0.5) sound.crack(panFor(e.x, e.z));
-      if (Math.random() < 0.45) {
-        const d = to.clone().sub(m).normalize();
-        const t = rayWall(m.x, m.z, d.x, d.z, 90);
-        if (t < 90) puff(V(m.x + d.x * t, clamp(m.y + d.y * t, 0.1, 6), m.z + d.z * t), 0);
+      if (t < 119) {
+        const near = missTo.distanceTo(camPos);
+        if (near < 40) fx.impact(missTo, kind === "ground" ? UPN : wallNrm, kind, d);
+        sound.impact(near, panFor(missTo.x, missTo.z), kind);
       }
     }
   }
@@ -600,11 +582,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     const right = V(1, 0, 0).applyQuaternion(cam.quaternion), up = V(0, 1, 0).applyQuaternion(cam.quaternion);
     rayDir.copy(camDir).addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
     // what it hits: the nearest of the yard, the ground and a soldier
-    let tBest = TUNE.range;
+    let tBest = TUNE.range, surface = null;
     // (the yard's solids have no height of their own: a shot that climbs above the stacks passes over them)
     const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, TUNE.range);
-    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) tBest = Math.min(tBest, tw);
-    if (rayDir.y < -1e-4) tBest = Math.min(tBest, -rayOrigin.y / rayDir.y);
+    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) (tBest = tw), (surface = "metal"), wallNrm.set(wallN.x, 0, wallN.z);
+    if (rayDir.y < -1e-4 && -rayOrigin.y / rayDir.y < tBest) (tBest = -rayOrigin.y / rayDir.y), (surface = "ground");
     let target = null, part = null;
     for (const e of enemies) {
       if (!e.alive) continue;
@@ -619,63 +601,80 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
       if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "legs");
     }
     hitP.copy(rayOrigin).addScaledVector(rayDir, tBest);
-    // the tracer runs from the muzzle
-    vm.muzzle.getWorldPosition(muzzleW);
-    if (tBest > 6) tracerTo(muzzleW.clone(), hitP.clone());
+    // where the muzzle is drawn, carried into the world (effects.js)
+    fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
+    // every fourth round in the magazine is a tracer
+    if (tBest > 4 && S.shots % 4 === 0) fx.tracer(muzzleW, hitP, { speed: 520 });
     // effects and damage
     if (target) {
       S.hits++;
       let dmg = part === "head" ? TUNE.dmgHead : part === "torso" ? TUNE.dmgTorso : TUNE.dmgLimb;
       dmg *= rnd(0.9, 1.1);
       target.hp -= dmg;
-      puff(hitP, 1);
-      sound.impact(tBest, panFor(target.x, target.z), true);
+      fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
+      sound.impact(tBest, panFor(target.x, target.z), "body");
       const kill = target.hp <= 0;
       hud.hitMarker(kill, part === "head");
       sound.hitConfirm(kill);
       if (part === "head") S.headshots += kill ? 1 : 0;
-      if (kill) killEnemy(target);
+      // the bullet's way in his own frame, and the side it came from
+      const c = Math.cos(target.yaw), sn = Math.sin(target.yaw);
+      const lx = rayDir.x * c - rayDir.z * sn, lz = rayDir.x * sn + rayDir.z * c;
+      if (kill) killEnemy(target, V(lx, 0, lz), part === "head");
       else {
-        target.sol.flinch();
+        target.sol.flinch(clamp(-lx * 2, -1, 1));
         target.stagger = 0.35;
         target.lastSeen.set(player.position.x, 0, player.position.z);
         target.sees = true;
         target.seeT = 0.5;
       }
-    } else if (tBest < TUNE.range - 1) {
-      puff(hitP, 0);
-      puff(hitP, 2);
-      sound.impact(tBest, 0, false);
+    } else if (surface) {
+      fx.impact(hitP, surface === "ground" ? UPN : wallNrm, surface, rayDir);
+      sound.impact(tBest, 0, surface);
+      // a glancing round off steel whines away
+      if (surface === "metal" && Math.abs(rayDir.x * wallNrm.x + rayDir.z * wallNrm.z) < 0.5 && Math.random() < 0.5) sound.ricochet(0, tBest);
     }
     // the kick: up, a little sideways, less at the sight
     const k = 1 - aimK * 0.35;
     player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
-    vm.fire();
+    vm.fire(S.mag === 0);
+    fx.casing(vm.eject);
+    S.inRow = S.time - lastRoundAt < 0.2 ? S.inRow + 1 : 1;
+    lastRoundAt = S.time;
     sound.shot(0, 0, true);
-    lightT = 0.05;
-    muzzleLight.intensity = 1500;
+    lightT = 0.04;
+    // a suppressor lets out a fraction of the flash: the first round's pop more
+    muzzleLight.intensity = S.inRow === 1 ? 900 : 420;
+    muzzleLight.position.copy(muzzleW);
     // soldiers who hear it come looking
     for (const e of enemies) if (e.alive && !e.sees && Math.hypot(e.x - player.position.x, e.z - player.position.z) < 90) (e.lastSeen.set(player.position.x, 0, player.position.z), (e.repath = Math.min(e.repath, 0.5)));
   }
+  let lastRoundAt = -9, smokeT = 0, heat = 0;
 
-  function killEnemy(e) {
+  function killEnemy(e, dir = V(0, 0, -1), head = false) {
     e.alive = false;
     e.hp = 0;
     e.deadT = 0;
     e.dying = true;
-    e.sol.die();
+    e.sol.die(dir, head);
     S.kills++;
     corpses.push(e);
   }
   const corpses = [];
 
   function startReload() {
-    if (S.dead || S.reloadT >= 0 || S.mag >= TUNE.mag || S.reserve <= 0 || vm.reloading) return;
+    if (S.dead || S.reloadT >= 0 || S.mag >= TUNE.mag + 1 || S.reserve <= 0 || vm.reloading) return;
+    // with a round still in the chamber it is a quick change; empty, the bolt has to be sent home too
+    const dry = S.mag === 0;
     S.reloadT = 0;
-    S.reloadStep = 0;
-    vm.startReload();
+    S.reloadLen = vm.startReload(dry) ?? vm.reloadTime(dry);
+    S.reloadDry = dry;
     player.aiming = false;
     hud.setAimButton(false);
+  }
+  /** The hands' reload, step by step (viewmodel.js calls this through main.js). */
+  function vmEvent(name) {
+    if (name === "release" || name === "pouch" || name === "seat" || name === "slap") sound.reload(name);
   }
 
   // ------------------------------------------------------------ waves
@@ -691,7 +690,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2);
     S.hp = Math.min(TUNE.playerHP, S.hp + 40);
     S.reserve = TUNE.reserve;
-    if (S.reloadT < 0) S.mag = Math.max(S.mag, TUNE.mag);
+    if (S.reloadT < 0) (S.mag = Math.max(S.mag, TUNE.mag)), vm.refill?.();
   }
 
   function restart() {
@@ -699,6 +698,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     S.mag = TUNE.mag;
     S.reserve = TUNE.reserve;
     S.reloadT = -1;
+    vm.refill?.();
     S.cooldown = 0;
     S.spread = 0;
     S.dead = false;
@@ -713,6 +713,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
       e.sol.reset();
     }
     corpses.length = 0;
+    fx.clear();
     player.respawn();
     hud.hideDeath();
   }
@@ -724,6 +725,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
     enemies,
     restart,
     reload: startReload,
+    vmEvent,
     pause(v) {
       S.paused = v ?? !S.paused;
       return S.paused;
@@ -765,12 +767,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
       S.spread = Math.max(0, S.spread - dt * 1.6);
       if (S.reloadT >= 0) {
         S.reloadT += dt;
-        const u = S.reloadT / TUNE.reloadTime;
-        if (S.reloadStep === 0 && u > 0.2) (sound.reload("out"), (S.reloadStep = 1));
-        if (S.reloadStep === 1 && u > 0.5) (sound.reload("in"), (S.reloadStep = 2));
-        if (S.reloadStep === 2 && u > 0.72) (sound.reload("done"), (S.reloadStep = 3));
-        if (u >= 1) {
-          const need = TUNE.mag - S.mag, take = Math.min(need, S.reserve);
+        if (S.reloadT >= S.reloadLen) {
+          // a fresh magazine, and the round left in the chamber if there was one
+          const full = TUNE.mag + (S.reloadDry ? 0 : 1);
+          const need = full - S.mag, take = Math.min(need, S.reserve);
           S.mag += take;
           S.reserve -= take;
           S.reloadT = -1;
@@ -847,25 +847,19 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, unifor
         if (visible) e.sol.update(dt, { speed: e.dying ? 0 : e.speed, aim: e.dying ? 0 : e.aim, pitch: e.pitch || 0 });
       }
       // ---- effects
-      for (const tr of tracers) if (tr.m.visible && (tr.t -= dt) <= 0) tr.m.visible = false;
-      for (const p of puffs) {
-        if (!p.m.visible) continue;
-        p.t -= dt;
-        if (p.t <= 0) {
-          p.m.visible = false;
-          continue;
-        }
-        const k = 1 - p.t / p.life;
-        const s = p.size * (0.5 + k * (p.kind === 0 ? 1 : 1.6));
-        p.m.scale.set(s, s, 1);
-        p.m.quaternion.copy(cam.quaternion);
-        if (p.kind) p.m.position.y += dt * 0.3;
-        p.m.material.opacity = p.kind === 0 ? 1 : (p.kind === 1 ? 0.8 : 0.35) * (1 - k);
+      // smoke curls from the suppressor after a string of shots
+      heat = Math.max(0, heat - dt * 0.35);
+      if (S.time - lastRoundAt < 0.02) heat = Math.min(1.5, heat + 0.12);
+      smokeT -= dt;
+      if (heat > 0.15 && smokeT <= 0 && S.time - lastRoundAt < 4) {
+        smokeT = 0.09;
+        fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
+        camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+        fx.muzzleSmoke(muzzleW, camDir, Math.min(1, heat - 0.15));
       }
       if (lightT > 0) {
         lightT -= dt;
-        vm.muzzle.getWorldPosition(muzzleW);
-        muzzleLight.position.copy(muzzleW);
+        muzzleLight.intensity *= Math.exp(-dt / 0.015);
         if (lightT <= 0) muzzleLight.intensity = 0;
       }
       // ---- the screen

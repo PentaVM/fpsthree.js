@@ -596,10 +596,6 @@ void main() {
     vec4 wq = uInvViewProj * vec4(base * 2.0 - 1.0, dc * 2.0 - 1.0, 1.0);
     vec4 pp = uHistViewProj * (wq / wq.w);
     vec2 was = tt_undistort(pp.xy / max(pp.w, 1e-4) * 0.5 + 0.5).xy;
-    // what is held in the hands (the arms and the rifle ride on the camera,
-    // never closer than the camera's own reach): it did not move on the
-    // picture when the camera did, so its old place is the same pixel
-    if (length(wq.xyz / wq.w - uCamPosF) < 1.2) was = vUv;
     if (pp.w > 0.0 && was.x > 0.0 && was.x < 1.0 && was.y > 0.0 && was.y < 1.0) {
       vec4 h = H(was, kap);
       A0 = h.a * uKeep;
@@ -720,7 +716,7 @@ void main() {
   vec2 prevUv = pp.xy / pp.w * 0.5 + 0.5;
   vec2 vel;
   ON_PICTURE(vel, clamp(base - prevUv, -0.04, 0.04) * uBlur)
-  if (dot(vel, vel) > 1e-7) {
+  if (uBlur > 0.0 && dot(vel, vel) > 1e-7) {
     // jittered taps: an even smear, never a row of ghost copies
     float jit = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))) + uTime * 7.31);
     vec3 mb = col;
@@ -814,19 +810,86 @@ void main() {
       uRes: uniforms.uOut,
       uTime: uniforms.uTime,
       uFrame: { value: 0 },
-      uWetLens: { value: 1 },
+      // (the rain on the dome: a little, so the scene stays clear)
+      uWetLens: { value: params.has("wet") ? Number(params.get("wet")) : 0.3 },
       uEV: { value: 0 },
       uBloom: { value: 0.06 },
       uFlash: uniforms.uFlash,
       uInvViewProj: { value: new THREE.Matrix4() },
       uPrevViewProj: uniforms.uPrevVP,
       uSkew: { value: new THREE.Vector2() },
-      uBlur: { value: 1 },
-      uGrain: { value: params.has("grain") ? Number(params.get("grain")) : 1 }, // (lookdev: ?grain=0, a clean sensor)
+      // camera motion blur: off; the picture stays sharp while turning (lookdev: ?blur=1)
+      uBlur: { value: params.has("blur") ? Number(params.get("blur")) : 0 },
+      uGrain: { value: params.has("grain") ? Number(params.get("grain")) : 0.45 }, // (lookdev: ?grain=0, a clean sensor)
       // in-camera sharpening: how far apart its taps are (picture pixels) and how hard it pushes
       uSharpen: { value: new THREE.Vector2(Number(params.get("shr")) || 1, params.has("shk") ? Number(params.get("shk")) : 0.8) },
     },
   );
+
+  // ---- what the hands hold (main.js, viewmodel.js): drawn sharp in a pass
+  // of its own, then laid over the picture with the picture's own exposure,
+  // tone curve, colour and vignette. At the riflescope's sight the eye box
+  // closes round the eyepiece.
+  const overlay = pass(
+    /* glsl */ `
+uniform sampler2D tVM; uniform sampler2D tAdapt; uniform float uEV; uniform float uLensA;
+uniform float uScope; uniform float uScopeR; uniform float uFlashGlow; uniform vec2 uFlashAt;
+varying vec2 vUv;
+${SAFE}
+vec3 tt_tonemap(vec3 x) {
+  const float A = 0.15, B = 0.5, C = 0.1, D = 0.2, E = 0.02, F = 0.3;
+  vec3 y = ((x * (A * x + C * B) + D * E) / (x * (A * x + B) + D * F)) - E / F;
+  float W = 5.5;
+  float wy = ((W * (A * W + C * B) + D * E) / (W * (A * W + B) + D * F)) - E / F;
+  return y / wy;
+}
+float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+vec3 body(vec3 col) {
+  vec3 tm = tt_tonemap(max(col, 0.0) * 1.6);
+  float l2 = luma(tm);
+  tm = mix(tm, tm * vec3(0.9, 1.03, 1.05), 1.0 - smoothstep(0.0, 0.35, l2));
+  tm = mix(vec3(l2), tm, 1.1);
+  tm = max(tm - 0.011, 0.0) / (1.0 - 0.011);
+  return clamp(tm, 0.0, 1.0);
+}
+void main() {
+  vec4 v = texture2D(tVM, vUv);
+  v.rgb = tt_safe(v.rgb);
+  float a = clamp(v.a, 0.0, 1.0);
+  float ev = clamp(-texture2D(tAdapt, vec2(0.5)).r + log2(0.03), -8.0, 5.5) + uEV;
+  float gain = exp2(ev);
+  // solid (premultiplied by its coverage) and light added over nothing (the flash)
+  vec3 c = a > 0.002 ? body(v.rgb / a * gain) * a : vec3(0.0);
+  c += (1.0 - a) * body(v.rgb * gain);
+  // the flash's glow, as the lens spreads it
+  vec2 asp = vec2(uLensA, 1.0);
+  float fd = length((vUv - uFlashAt) * asp);
+  c += vec3(1.0, 0.62, 0.3) * uFlashGlow * (exp(-fd * fd / 0.004) * 0.5 + exp(-fd * fd / 0.03) * 0.18) * (1.0 - a);
+  vec2 cc = (vUv - 0.5) * asp;
+  float vig = 1.0 - smoothstep(0.3, 1.3, length(cc) * 1.05);
+  c *= mix(0.45, 1.0, vig);
+  // the eye box at the sight: dark beyond the eyepiece
+  float r = length((vUv - 0.5) * vec2(uLensA, 1.0) * 2.0);
+  float dark = uScope * smoothstep(uScopeR * 0.97, uScopeR * 1.06, r);
+  gl_FragColor = vec4(c, a + (1.0 - a) * dark);
+  #include <colorspace_fragment>
+}`,
+    {
+      tVM: { value: null },
+      tAdapt: { value: null },
+      uEV: { value: 0 },
+      uLensA: uniforms.uLensA,
+      uScope: { value: 0 },
+      uScopeR: { value: 1 },
+      uFlashGlow: { value: 0 },
+      uFlashAt: { value: new THREE.Vector2(0.5, 0.5) },
+    },
+  );
+  overlay.blending = THREE.CustomBlending;
+  overlay.blendEquation = THREE.AddEquation;
+  overlay.blendSrc = THREE.OneFactor;
+  overlay.blendDst = THREE.OneMinusSrcAlphaFactor;
+  overlay.transparent = true;
   const viewProj = new THREE.Matrix4();
   const histViewProj = new THREE.Matrix4();
   const proj0 = new THREE.Matrix4();
@@ -947,7 +1010,24 @@ void main() {
     sub: SUB,
     builds: SUB > 1 || KEEP > 0,
     /** every pass's material (main.js builds their programs twice on a Mac) */
-    materials: [vol, down, up, volSoft, star, lens, streak, meter, meterAir, adaptMat, resolve, final],
+    materials: [vol, down, up, volSoft, star, lens, streak, meter, meterAir, adaptMat, resolve, final, overlay],
+    /** Lay the hands' picture (premultiplied, linear, before exposure) over the canvas.
+     *  scope: how far into the riflescope's sight (0..1), scopeR its eyepiece's radius
+     *  (share of the picture's half height); flash: { glow, at: Vector2 (picture uv) }. */
+    composite(texture, { scope = 0, scopeR = 1, flash = null } = {}) {
+      overlay.uniforms.tVM.value = texture;
+      overlay.uniforms.tAdapt.value = adapt[adaptIx].texture;
+      overlay.uniforms.uEV.value = final.uniforms.uEV.value;
+      overlay.uniforms.uScope.value = scope;
+      overlay.uniforms.uScopeR.value = scopeR;
+      overlay.uniforms.uFlashGlow.value = flash ? flash.glow : 0;
+      if (flash) overlay.uniforms.uFlashAt.value.copy(flash.at);
+      // over the picture already on the canvas: no clear first
+      const clears = renderer.autoClear;
+      renderer.autoClear = false;
+      draw(overlay, null);
+      renderer.autoClear = clears;
+    },
     /** For a headset (main.js), which draws its eyes without this chain: the
      *  light in the air as `camera` sees it, marched from `depth` (the depth
      *  of what that camera sees, drawn at the size of `raw`) into `raw`, then

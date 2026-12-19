@@ -1,37 +1,10 @@
-// The player's arms: the sleeved, gloved model from assets/arms.glb, posed in code.
-// "Gloves for fps game" by bobeer (https://sketchfab.com/bobeer), CC BY 4.0.
-//
-// The file is a skinned pair of arms with a 47-bone rig and no animation, built
-// hanging straight down in centimetres, facing +z. Here it is scaled to metres,
-// turned to face -z like a camera, and each arm is solved every frame:
+// Arm IK for the soldier model's skeleton (soldiermodel.js), which the enemies
+// and the player share. Each arm is solved every frame:
 //   shoulder -> elbow -> wrist  : two-bone IK toward the wrist the hand needs
 //   wrist / hand                : turned to the hand frame the rifle asks for
 //   fingers                     : curled about the palm by the angles given
 // so the sleeves bend at the elbow and the gloves close on the grips.
 import * as THREE from "three";
-import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
-import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
-
-export const ARMS = {
-  url: "./assets/arms.glb",
-  scale: 0.0112, // model centimetres to metres, a little over life size (it is a first-person view)
-};
-let PROTO = null;
-
-/** Load the arms once. Resolves to true when they will be used. */
-export async function loadArmsModel(url = ARMS.url) {
-  try {
-    const gltf = await new GLTFLoader().loadAsync(url);
-    PROTO = gltf.scene;
-    return true;
-  } catch (err) {
-    console.warn("arms model not loaded, using the code-built arms:", err);
-    PROTO = null;
-    return false;
-  }
-}
-export const armsModel = () => !!PROTO;
-
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Q = () => new THREE.Quaternion();
 
@@ -158,38 +131,3 @@ export const POSE0 = {
   thumb: [0, 0, 0],
 };
 
-/** Two arms, in a group whose origin is the viewmodel's origin. */
-export function createArmsRig(mats, { scale = ARMS.scale } = {}) {
-  const wrapper = new THREE.Group();
-  wrapper.name = "arms";
-  const inner = cloneSkinned(PROTO);
-  wrapper.add(inner);
-  wrapper.updateMatrixWorld(true);
-  inner.traverse((o) => {
-    if (!o.isSkinnedMesh) return;
-    o.frustumCulled = false; // bones move them far from the bind pose's bounds
-    o.material = mats.adopt(o.material);
-    o.renderOrder = 1;
-  });
-  const L = readArm(inner, "joint_00", +1); // +x in the file: the character's left
-  const R = readArm(inner, "joint24_023", -1);
-  // the whole thing faces -z, scaled to metres
-  wrapper.rotation.y = Math.PI;
-  wrapper.scale.setScalar(scale);
-  wrapper.updateMatrixWorld(true);
-  const toInner = new THREE.Matrix4().copy(wrapper.matrix).invert();
-
-  return {
-    group: wrapper,
-    left: L,
-    right: R,
-    /**
-     * side: "L" or "R"; shoulder and pole are points in the viewmodel's space; hand is a Matrix4
-     * (x thumb side, y fingers, z palm normal) at the palm; pose gives the finger curls.
-     */
-    solve(side, shoulder, hand, pole, pose = POSE0) {
-      wrapper.updateMatrixWorld(true);
-      solveArm(side === "L" ? L : R, toInner, shoulder, hand, pole, { ...POSE0, ...pose });
-    },
-  };
-}

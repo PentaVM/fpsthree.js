@@ -10,13 +10,21 @@ y se quitaron el paseo automático, la tarjeta de título, el modo captura y las
 | Archivo | Modelo | Autor | Licencia |
 |---|---|---|---|
 | `ar15.glb` | [Ar15, free to use.](https://sketchfab.com/3d-models/ar15-free-to-use-bc9465e0a2744d6f9131f8e062dc29af) | [BlueOxel](https://sketchfab.com/BlueOxel) | **CC BY-SA 4.0** |
-| `arms.glb` | [Gloves for fps game](https://sketchfab.com/3d-models/gloves-for-fps-game-3b321da343714e9597e3e86af8a0a7a6) | [bobeer](https://sketchfab.com/bobeer) | CC BY 4.0 |
 | `soldier.glb` | [Soldier Full Tactical Gear](https://sketchfab.com/3d-models/soldier-full-tactical-gear-850593a8c7114c188395ba1849a66eb9) | [DanlyVostok](https://sketchfab.com/1799danly) | CC BY 4.0 |
 
-Cambios hechos a los modelos al cargarlos (no se modificaron los archivos): el fusil se reescala a metros,
-se funden sus mallas por material, se ocultan el silenciador, el visor trasero y las balas sueltas, y se separa
-el cargador; los brazos y el soldado se posan por código (IK de brazos, zancada de piernas, curvado de dedos).
-Las animaciones del soldado no se usan.
+Cambios hechos a los modelos:
+
+- **En los archivos:** las texturas se recomprimieron de PNG/JPEG a WebP (calidad 88, mapas de normales 94,
+  misma resolución 1024 px) y se fusionaron las texturas duplicadas; la geometría, los huesos y los
+  materiales no cambian. Se hizo con gltf-transform (`textureCompress`, `dedup`).
+- **Al cargarlos (código):** el fusil se reescala a metros y se funden sus mallas por material; se separan
+  el cargador, el cerrojo, la palanca de carga, el gatillo, la tapa guardapolvo, la mira telescópica y el
+  silenciador para animarlos; el silenciador se ensancha a 40 mm de diámetro; el ocular de la mira lleva
+  una retícula dibujada por shader; el cartucho del modelo se usa entero (la bala en los labios del cargador) y cortado en
+  la boca de la vaina (casquillos expulsados). Los brazos del jugador son las mangas y guantes del
+  soldado (`soldier.glb`), posados con IK; su cuerpo es el mismo soldado sin cabeza, brazos ni pecho.
+  Los enemigos se posan por código (IK de brazos, zancada, dedos, caída al morir). Las animaciones del
+  soldado no se usan.
 
 **Atención, CC BY-SA 4.0 (fusil):** exige dar crédito (arriba) y que las adaptaciones *del modelo* se compartan
 bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribución dentro del juego/tienda.
