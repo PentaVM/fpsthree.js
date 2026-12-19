@@ -27,6 +27,7 @@ export const SHOTS = [
 // Where a new game starts: the lane between blocks A and B, facing the quay.
 const SPAWN = [40, -4.6];
 const WALK = 2.3, RUN = 4.4; // m/s
+const CROUCH_WALK = 1.25, CROUCH_DROP = 0.36; // crouched: slower, and the chest that much lower
 
 function smoothNoise(t, seed) {
   // sum of incommensurate sines, cheap and repeatable
@@ -47,6 +48,10 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   // what the on-screen sticks and buttons (hud.js) hand over each frame
   const input = { mx: 0, mz: 0, run: false, lookX: 0, lookY: 0 };
   let aiming = false, dead = false;
+  // the player's settings (settings.js, through main.js)
+  const cfg = { sens: 1, aimSens: 0.55, invertY: false, bob: 1, crouchToggle: true, sprintToggle: false };
+  // crouching: wanted (a toggle or a held key), and how far down the body is
+  let crouchOn = false, crouchHeld = false, crouchK = 0, runLatched = false, runMoved = false, padCrouch = false;
   // recoil and hits kick the view: a spring that settles back, plus a share that stays
   const kick = { pitch: 0, yaw: 0, roll: 0, vp: 0, vy: 0, vr: 0 };
   // the body's motion as the camera feels it: velocity (world), sideways and forward
@@ -61,8 +66,20 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   addEventListener("keydown", (e) => {
     if (e.target && /INPUT|TEXTAREA|SELECT/.test(e.target.tagName)) return;
     keys.add(e.code);
+    if (e.repeat) return;
+    if (e.code === "KeyC" || e.code === "ControlLeft") {
+      if (cfg.crouchToggle) crouchOn = !crouchOn;
+      else crouchHeld = true;
+    }
+    if ((e.code === "ShiftLeft" || e.code === "ShiftRight") && cfg.sprintToggle) {
+      runLatched = !runLatched;
+      if (runLatched) crouchOn = false;
+    }
   });
-  addEventListener("keyup", (e) => keys.delete(e.code));
+  addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+    if (e.code === "KeyC" || e.code === "ControlLeft") crouchHeld = false;
+  });
   addEventListener("blur", () => keys.clear());
   canvas.addEventListener("mousemove", (e) => {
     if (document.pointerLockElement === canvas) {
@@ -123,6 +140,40 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     },
     set aiming(v) {
       aiming = !!v;
+    },
+    /** The player's settings: { sens, aimSens, invertY, bob, crouchToggle, sprintToggle }. */
+    configure(c) {
+      Object.assign(cfg, c);
+    },
+    /** Crouch: wanted now (the HUD's button toggles it). */
+    get crouching() {
+      return crouchOn || crouchHeld;
+    },
+    set crouching(v) {
+      crouchOn = !!v;
+      if (crouchOn) runLatched = false;
+    },
+    toggleCrouch() {
+      crouchOn = !(crouchOn || crouchHeld);
+      crouchHeld = false;
+      if (crouchOn) runLatched = false;
+      return crouchOn;
+    },
+    /** How far down the body is, 0 standing .. 1 crouched. */
+    get crouch() {
+      return crouchK;
+    },
+    /** The run, latched by the HUD's button or a toggled key. */
+    get runLatched() {
+      return runLatched;
+    },
+    set runLatched(v) {
+      runLatched = !!v;
+      if (runLatched) crouchOn = false;
+    },
+    /** Height of the chest camera now (for whoever aims at it). */
+    get eyeHeight() {
+      return EYE - CROUCH_DROP * crouchK;
     },
     get aiming() {
       return aiming;
@@ -232,7 +283,8 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         if (keys.has("KeyS") || keys.has("ArrowDown")) mz -= 1;
         if (keys.has("KeyA") || keys.has("ArrowLeft")) mx -= 1;
         if (keys.has("KeyD") || keys.has("ArrowRight")) mx += 1;
-        run = keys.has("ShiftLeft") || keys.has("ShiftRight");
+        run = cfg.sprintToggle ? runLatched : keys.has("ShiftLeft") || keys.has("ShiftRight");
+        if (runLatched) run = true;
         mx += input.mx;
         mz += input.mz;
         if (input.run) run = true;
@@ -247,13 +299,25 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
           look.x += dz(pad.axes[2]) * 900 * dt;
           look.y += dz(pad.axes[3]) * 600 * dt;
           if (pad.buttons[10]?.pressed || pad.buttons[6]?.value > 0.5) run = true;
+          // B: crouch (a toggle)
+          const b = !!pad.buttons[1]?.pressed;
+          if (b && !padCrouch) crouchOn = !crouchOn;
+          padCrouch = b;
         }
       }
+      // running stands you up; a latched run ends when the body stops
+      if (run && (mx || mz)) (crouchOn = false), (crouchHeld = false);
+      const moving = Math.hypot(mx, mz) > 0.05;
+      if (!runLatched) runMoved = false;
+      else if (moving) runMoved = true;
+      else if (runMoved && speed < 0.3) runLatched = runMoved = false;
+      const crouchWant = !dead && (crouchOn || crouchHeld) ? 1 : 0;
+      crouchK += (crouchWant - crouchK) * (1 - Math.exp(-dt / 0.13));
       input.lookX = input.lookY = 0;
       // aiming slows the turn: a finer hand on the sight
-      const sens = aiming ? 0.55 : 1;
+      const sens = (aiming ? cfg.aimSens : 1) * cfg.sens;
       yaw -= look.x * 0.0022 * sens;
-      pitch -= look.y * 0.0022 * sens;
+      pitch -= look.y * 0.0022 * sens * (cfg.invertY ? -1 : 1);
       // a chest mount turns with the torso: it can dip a long way, but it
       // only tips back as far as someone leaning back to look up
       pitch = Math.max(-1.0, Math.min(0.55, pitch));
@@ -262,7 +326,8 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         const len = Math.hypot(mx, mz);
         if (len > 1) (mx /= len), (mz /= len);
         move.set(mx, mz);
-        const target = (aiming ? WALK * 0.62 : run ? RUN : WALK) * Math.min(1, len);
+        const crouched = crouchK > 0.5;
+        const target = (crouched ? (aiming ? CROUCH_WALK * 0.75 : CROUCH_WALK) : aiming ? WALK * 0.62 : run ? RUN : WALK) * Math.min(1, len);
         speed += (target - speed) * (1 - Math.exp(-dt / 0.18));
         const px = pos.x, pz = pos.z;
         if (len > 0.01) {
@@ -301,11 +366,11 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         kick.roll += kick.vr * dt;
       }
       // step cycle: a chest cam bounces twice per stride and sways once
-      const freq = speed > 3.4 ? 2.6 : 1.85;
+      const freq = speed > 3.4 ? 2.6 : crouchK > 0.5 ? 1.5 : 1.85;
       phase += dt * freq * Math.PI * 2 * Math.min(1, speed / 1.2);
       // calm (reduced motion): no step bounce, sway or buffeting. Aiming
       // steadies the body; the chest cam keeps its bob and sway otherwise.
-      const amp = calm ? 0 : Math.min(1, speed / 1.45) * (speed > 3.4 ? 1.7 : 1) * (aiming ? 0.55 : 1);
+      const amp = calm ? 0 : Math.min(1, speed / 1.45) * (speed > 3.4 ? 1.7 : 1) * (aiming ? 0.55 : 1) * (1 - crouchK * 0.35) * cfg.bob;
       const bob = Math.cos(phase) * 0.018 * amp;
       const sway = Math.sin(phase * 0.5) * 0.014 * amp;
       // body weight: the torso turns after the input, not with it
@@ -320,7 +385,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       const right = new THREE.Vector3(Math.cos(yawS), 0, -Math.sin(yawS));
       // the body's weight in the view: it leans into a strafe and a turn, nods
       // back as it sets off and forward as it stops, and each footfall lands
-      const live = calm ? 0 : 1;
+      const live = calm ? 0 : cfg.bob;
       const tiltTo = (-dyn.side * 0.011 - dyn.turn * 0.012) * (aiming ? 0.4 : 1) * live;
       dyn.tilt += (THREE.MathUtils.clamp(tiltTo, -0.05, 0.05) - dyn.tilt) * (1 - Math.exp(-dt / 0.14));
       const nodTo = THREE.MathUtils.clamp(-dyn.accel * 0.0028, -0.025, 0.025) * live * (aiming ? 0.4 : 1);
@@ -331,7 +396,9 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       dyn.shake *= Math.exp(-dt / 0.07);
       const sh = dyn.shake * live;
       const tremor = (f, o) => Math.sin(t * f + o) * sh;
-      camera.position.set(pos.x, EYE + bob - land * 0.006, pos.z).addScaledVector(right, sway);
+      // crouching: down, with a small dip past the bottom as the knees take the weight
+      const dip = Math.sin(Math.min(1, crouchK) * Math.PI) * 0.025 * (crouchOn || crouchHeld ? 1 : -0.4);
+      camera.position.set(pos.x, EYE - CROUCH_DROP * crouchK - dip + bob - land * 0.006, pos.z).addScaledVector(right, sway);
       eul.set(
         pitchS + kick.pitch + Math.sin(phase) * 0.004 * amp - land * 0.006 + dyn.nod + buffet * 0.7 + tremor(91, 0) * 0.0035,
         yawS + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet + tremor(77, 1.3) * 0.003,

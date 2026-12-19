@@ -27,6 +27,9 @@ import { createEffects } from "./effects.js";
 import { createPhysProps } from "./physprops.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
+import { createMinimap } from "./minimap.js";
+import { createSettingsMenu } from "./menu.js";
+import { settings } from "./settings.js";
 import { createGunSound } from "./gunsound.js";
 import { detectQuality, drawsInSoftware, drawsOnCpu, renderScale, pixelBudget, linksFasterTwice } from "./quality.js";
 import { buildHeightmap, bakeShadowMaps, SM } from "./hmshadow.js";
@@ -294,6 +297,16 @@ async function build() {
     onReload: () => world?.game.reload(),
     onRestart: () => world?.game.restart(),
     onPause: () => togglePause(),
+    onCrouch: () => player.toggleCrouch(),
+    onRun: () => (player.runLatched = !player.runLatched),
+    onSight: () => {
+      settings.set("sight", vm.sight ? 0 : 1);
+      hud.toast(vm.sight ? "MIRA HOLOGRÁFICA · telescópica al costado" : "MIRA TELESCÓPICA 3,6×", 1.4);
+    },
+    onCarry: () => {
+      settings.set("carry", (vm.carry + 1) % 4);
+      hud.toast("POSICIÓN DEL ARMA: " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA (LISTA)"][vm.carry], 1.4);
+    },
   });
   // loose things down the lane from where the player starts: they fall, roll and fly when shot or walked into
   const loose = createPhysProps({
@@ -307,9 +320,11 @@ async function build() {
     ],
   });
   const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose });
+  // the radar in the corner: the yard's walls from the soldiers' own path grid
+  const minimap = createMinimap(ui, { nav: game.nav });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -363,7 +378,7 @@ let size = { w: 0, h: 0, sw: 0, sh: 0 };
 // lookdev frames always draw the scene at the picture's size.
 const fixedSize = captureMode || shotParam !== null;
 const budget = params.has("mp") ? Number(params.get("mp")) * 1e6 : pixelBudget(quality);
-const FLOOR = 0.5, STEP = 0.85, LATE = 1 / 52, CALM = 1 / 57.5, TARGET = 1 / 60;
+const FLOOR = 0.6, STEP = 0.85, LATE = 1 / 52, CALM = 1 / 57.5, TARGET = 1 / 60;
 // The scene is never under this share of the picture's size. The build-up has
 // sixteen places to put a frame, and at the picture's centre the lens already
 // shows each scene pixel twice as large: below about a third of the picture's
@@ -375,6 +390,11 @@ const heldScale = params.has("scale") ? Math.max(0.25, Math.min(2, Number(params
 const gov = { scale: heldScale ?? 1, n: 0, sum: 0, skip: 1, calm: 0, wait: 3, sinceUp: 99, downs: 0, firstMean: 0, firstScale: 1, stuck: false };
 function govern(dt) {
   if (fixedSize || heldScale !== null || !(dt > 0) || dt >= 0.25) return;
+  // the player turned dynamic resolution off: the scene stays at its size
+  if (!settings.get("dynamicRes")) {
+    gov.scale = 1;
+    return;
+  }
   gov.n++;
   gov.sum += dt;
   if (gov.n < 40 && gov.sum < 1.2) return;
@@ -431,7 +451,11 @@ function resize() {
   const full = rect.width * dpr * rect.height * dpr;
   const cap = captureMode || !(full > budget) ? 1 : Math.sqrt(budget / full);
   const scale = renderScale(quality, software) * cap;
-  const pic = scale * Math.min(1, gov.scale / SCENE_SHARE), sc = scale * gov.scale;
+  // the player's scene resolution: above 100 % the scene is drawn larger than
+  // the picture, which is what the lens's magnified centre (and a soldier far
+  // down a lane) needs to stay sharp
+  const gs = gov.scale * (fixedSize ? 1 : settings.get("resolution"));
+  const pic = scale * Math.min(1, gs / SCENE_SHARE), sc = scale * gs;
   const w = Math.max(16, Math.round(rect.width * dpr * pic));
   const h = Math.max(16, Math.round(rect.height * dpr * pic));
   const sw = Math.max(16, Math.round(rect.width * dpr * sc)), sh = Math.max(16, Math.round(rect.height * dpr * sc));
@@ -512,7 +536,7 @@ function render(t, dt, draws) {
   world.player.update(dt, time, DURATION);
   camera.updateMatrixWorld();
   world.game.update(dt);
-  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, motion: world.player.motion, events: world.game.vmEvent });
+  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, motion: world.player.motion, events: world.game.vmEvent, crouch: world.player.crouch });
   world.fx.update(dt, world.vm.cam);
   world.loose.update(dt, world.player.dead ? null : world.player);
   // at the riflescope's sight the world is seen through its glass: magnified
@@ -520,10 +544,15 @@ function render(t, dt, draws) {
   // cam's barrel distortion is the chest camera's, not the scope's)
   {
     const a = THREE.MathUtils.smoothstep(world.vm.aimAmount, 0, 1);
-    const k = LENS_K + (0.12 - LENS_K) * a;
+    // the lens's bend: the chest camera's own at 100 % (settings.js), nearly
+    // straight at 0; less bend is a sharper centre (fewer scene pixels spread
+    // over it) and a narrower edge
+    const lensK = captureMode || shotParam !== null ? LENS_K : 0.12 + (LENS_K - 0.12) * settings.get("lens");
+    const k = lensK + (0.12 - lensK) * a;
     // running opens the view a little (the head goes forward, the eyes go wide)
     const run = (world.player.motion?.run ?? 0) * (1 - a);
-    const centre = Math.tan(THREE.MathUtils.degToRad((FOV_HIP + run * 7) / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(SCOPE_MAG, -a);
+    const fovHip = captureMode || shotParam !== null ? FOV_HIP : settings.get("fov");
+    const centre = Math.tan(THREE.MathUtils.degToRad((fovHip + run * 7) / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(world.vm.magnification, -a);
     uniforms.uLensK.value = k;
     const fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
     if (Math.abs(fov - camera.fov) > 1e-4) {
@@ -541,7 +570,7 @@ function render(t, dt, draws) {
       const back = 0.07;
       b.root.position.set(camera.position.x + Math.sin(yaw) * back, 0, camera.position.z + Math.cos(yaw) * back);
       b.root.rotation.y = yaw;
-      b.update(dt, { speed: pl.speed, phase: pl.stepPhase, lean: 0, aim: world.vm.aimAmount });
+      b.update(dt, { speed: pl.speed, phase: pl.stepPhase, lean: pl.crouch * 0.25, aim: world.vm.aimAmount, crouch: pl.crouch });
     }
   }
   camera.updateMatrixWorld(true);
@@ -579,7 +608,7 @@ function render(t, dt, draws) {
   // the build-up fills that in from frames drawn a part of a pixel apart:
   // patterns are computed that much finer, so the frames have something
   // finer than a scene pixel to add up
-  const foot = heldFoot ?? (world.post.builds ? Math.max(0.4, Math.min(1, size.sh / (size.h * lensFill(camera.aspect)))) : 1);
+  const foot = heldFoot ?? (world.post.builds ? Math.max(0.4, Math.min(1, size.sh / (size.h * lensFill(camera.aspect, uniforms.uLensK.value)))) : 1);
   uniforms.uFoot.value = foot;
   uniforms.uBias.value = Math.log2(foot);
   if (DEBUG === "raw") {
@@ -603,7 +632,13 @@ function render(t, dt, draws) {
   }
   // (no rolling-shutter skew and no motion blur: the picture stays sharp while turning)
   skew.set(0, 0);
+  // at the riflescope's sight the world round the eyepiece is out of focus
+  {
+    const vm = world.vm, at = THREE.MathUtils.smoothstep(vm.aimAmount, 0.55, 1) * vm.scopeShare;
+    world.post.scopeBlur(shotParam === null ? settings.get("scopeBlur") * at : 0, vm.scopeRadius());
+  }
   world.post.render(scene, drops, camera, Math.max(dt, 1 / 60), frame++, frame === 1, prevVP, skew, draws);
+  if (shotParam === null && !captureMode) frameHud(dt);
   renderHeld();
 }
 
@@ -637,7 +672,7 @@ function renderHeld() {
   }
   const aim = vm.aimAmount;
   world.post.composite(vmRT.texture, {
-    scope: THREE.MathUtils.smoothstep(aim, 0.55, 1),
+    scope: THREE.MathUtils.smoothstep(aim, 0.55, 1) * vm.scopeShare,
     scopeR: vm.scopeRadius(),
     flash: f > 0 ? { glow: f * 1.2, at: flashAt } : null,
   });
@@ -757,6 +792,8 @@ if (reducedMotion && !captureMode && shotParam === null)
   }, 200);
 
 function togglePause() {
+  if (!world) return;
+  if (menu?.open) return menu.close();
   if (stage.playing) {
     stage.pause();
     world.game.pause(true);
@@ -768,7 +805,38 @@ function togglePause() {
     stage.play();
   }
 }
-let pauseEl;
+let pauseEl, menu;
+
+// ---- the player's settings, applied to everything they touch
+function applySettings() {
+  if (!world) return;
+  const S = settings.all;
+  world.post.look({ ev: S.brightness, sharpen: S.sharpen, grain: S.grain, wet: S.wetLens, vignette: S.vignette, clarity: S.clarity, bloom: S.bloom });
+  world.player.configure({ sens: S.sens, aimSens: S.aimSens, invertY: S.invertY, bob: S.headBob, crouchToggle: S.crouchToggle, sprintToggle: S.sprintToggle });
+  world.vm.sway = S.weaponSway;
+  world.vm.sight = S.sight;
+  world.vm.carry = S.carry;
+  world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps });
+  world.minimap.configure({ show: S.minimap, size: S.minimapSize, rotate: S.minimapRotate });
+}
+settings.on(() => applySettings());
+addEventListener("keydown", (e) => {
+  if (!world || e.repeat || e.target?.closest?.(".settings")) return;
+  if (e.code === "KeyM") settings.set("minimap", !settings.get("minimap"));
+});
+
+// ---- each frame, after the picture: the radar and the stance line
+let stanceKey = "";
+function frameHud(dt) {
+  const pl = world.player, vm = world.vm;
+  world.minimap.update(dt, { x: pl.position.x, z: pl.position.z, yaw: pl.yawSmooth }, world.game.enemies, pl.dead);
+  const run = pl.runLatched || (pl.speed > 3.4 && !pl.aiming);
+  const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}`;
+  if (key !== stanceKey) {
+    stanceKey = key;
+    world.hud.setStance({ crouch: pl.crouching, run, sight: vm.sight, carry: vm.carry });
+  }
+}
 
 function setupUI() {
   if (captureMode || shotParam !== null) {
@@ -782,9 +850,17 @@ function setupUI() {
   pauseEl = document.createElement("div");
   pauseEl.className = "hud-pause";
   pauseEl.hidden = true;
-  pauseEl.innerHTML = `<div><h2>PAUSA</h2><button type="button">Continuar</button></div>`;
-  pauseEl.querySelector("button").addEventListener("click", () => togglePause());
+  pauseEl.innerHTML = `<div><h2>PAUSA</h2><div class="menu"><button type="button" class="go">Continuar</button><button type="button" class="ghost set">Ajustes</button><button type="button" class="ghost again">Reiniciar partida</button></div>
+<p class="keys">WASD mover · Mayús correr · C agacharse · clic derecho apuntar · V cambiar de mira · B posición del arma · R recargar · M minimapa</p></div>`;
+  pauseEl.querySelector(".go").addEventListener("click", () => togglePause());
+  pauseEl.querySelector(".set").addEventListener("click", () => menu.show());
+  pauseEl.querySelector(".again").addEventListener("click", () => {
+    togglePause();
+    world.game.restart();
+  });
   ui.append(pauseEl);
+  menu = createSettingsMenu(ui, {});
+  applySettings();
   const soundBtn = document.getElementById("sound");
   const syncSound = () => {
     const on = world.sound.started && !world.sound.muted;

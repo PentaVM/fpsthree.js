@@ -97,3 +97,46 @@ body:not(.touch) .btn-pause { display: grid; width: 36px; height: 36px; pointer-
 .hud-pause[hidden] { display: none; }
 .hud-pause h2 { font-size: 2.4rem; letter-spacing: 0.3em; margin: 0 0 1rem; font-weight: 600; }
 .hud-pause button { font: inherit; padding: 0.7rem 1.6rem; border: 1px solid #9bd16b; background: rgba(155, 209, 107, 0.15); color: #e8efe4; border-radius: 6px; font-size: 1.05rem; }
+
+/* ---- the new stance buttons, the minimap, the stance line, the FPS counter */
+.ui { --hud-scale: 1; --btn-alpha: .9; }
+body.touch .btn { opacity: var(--btn-alpha); scale: var(--hud-scale); transform-origin: 100% 100%; }
+.btn-run { width: 58px; height: 58px; right: calc(var(--sr) + 128px); bottom: calc(var(--sb) + 96px); font-size: 9px; }
+.btn-crouch { width: 58px; height: 58px; right: calc(var(--sr) + 198px); bottom: calc(var(--sb) + 20px); font-size: 8.5px; }
+.btn-sight { width: 48px; height: 48px; right: calc(var(--sr) + 74px); bottom: calc(var(--sb) + 150px); font-size: 9px; }
+.btn-carry { width: 44px; height: 44px; right: calc(var(--sr) + 6px); bottom: calc(var(--sb) + 214px); font-size: 9px; }
+.hud-top { transform-origin: 0 0; scale: var(--hud-scale); }
+.hud-ammo { scale: var(--hud-scale); transform-origin: 100% 100%; }
+.hud-minimap { position: absolute; right: var(--sr); top: calc(var(--st) + 48px); border-radius: 50%; box-shadow: 0 2px 14px rgba(0,0,0,.55); scale: var(--hud-scale); transform-origin: 100% 0; }
+.hud-minimap[hidden] { display: none; }
+.hud-minimap canvas { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.hud-minimap .mm-n { position: absolute; left: 50%; top: 50%; width: 14px; height: 14px; margin: -7px 0 0 -7px; font: 800 10px/14px "Archivo Variable", sans-serif; text-align: center; color: #f0a43a; text-shadow: 0 0 3px #000, 0 0 2px #000; }
+.hud-stance { position: absolute; right: var(--sr); bottom: calc(var(--sb) + 64px); display: flex; flex-direction: column; align-items: flex-end; gap: 2px; font: 700 10px/1.2 "Inter Variable", sans-serif; letter-spacing: .12em; color: var(--dim); text-shadow: 0 1px 3px #000; }
+body.touch .hud-stance { right: auto; left: 50%; transform: translateX(-50%); align-items: center; bottom: calc(var(--sb) + 50px); }
+.hud-fps { position: absolute; left: var(--sa); bottom: var(--sb); font: 600 11px/1 "Inter Variable", sans-serif; color: #9bd16b; text-shadow: 0 1px 2px #000; }
+.hud-fps[hidden] { display: none; }
+
+/* ---- the pause menu and the settings */
+.hud-pause { pointer-events: auto !important; }
+.hud-pause .menu { display: flex; flex-direction: column; gap: 10px; min-width: 240px; }
+.hud-pause .menu button { width: 100%; }
+.hud-pause .menu .ghost { border-color: rgba(232,239,228,.35); background: rgba(232,239,228,.06); }
+.hud-pause .keys { margin: 14px 0 0; font-size: 12px; line-height: 1.7; color: rgba(232,239,228,.6); max-width: 420px; }
+.settings { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column; background: rgba(6, 8, 9, .93); color: #e8efe4; pointer-events: auto !important; font: 14px/1.35 "Inter Variable", system-ui, sans-serif;
+  padding: max(14px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right)) max(14px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+.settings[hidden] { display: none; }
+.settings header { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.settings h2 { margin: 0; font: 700 20px/1 "Archivo Variable", sans-serif; letter-spacing: .16em; flex: 1; }
+.settings .tabs { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.settings .tabs button, .settings header button { appearance: none; font: 600 13px/1 "Inter Variable", sans-serif; padding: 9px 14px; border-radius: 999px; border: 1px solid rgba(232,239,228,.25); background: rgba(232,239,228,.06); color: #e8efe4; cursor: pointer; }
+.settings .tabs button.on { background: rgba(240,164,58,.22); border-color: rgba(240,164,58,.8); color: #ffd9a0; }
+.settings header .done { background: rgba(155,209,107,.2); border-color: #9bd16b; }
+.settings .list { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 360px), 1fr)); gap: 8px 18px; align-content: start; padding-right: 4px; }
+.settings .row { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px 12px; padding: 10px 12px; border-radius: 10px; background: rgba(232,239,228,.05); }
+.settings .row label { color: rgba(232,239,228,.85); }
+.settings .row output { font: 600 12px/1 "Inter Variable", sans-serif; color: #f0a43a; min-width: 5ch; text-align: right; }
+.settings .row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #f0a43a; height: 26px; }
+.settings .row select { font: inherit; color: #e8efe4; background: #1a1d1e; border: 1px solid rgba(232,239,228,.25); border-radius: 8px; padding: 6px 8px; max-width: 58vw; }
+.settings .row input[type=checkbox] { width: 22px; height: 22px; accent-color: #9bd16b; }
+.settings .note { grid-column: 1 / -1; font-size: 12px; color: rgba(232,239,228,.55); margin: 4px 2px 0; }
+body.touch .hud-minimap { right: auto; left: var(--sa); top: calc(var(--st) + 50px); transform-origin: 0 0; }

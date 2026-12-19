@@ -652,6 +652,7 @@ uniform sampler2D tStar; uniform sampler2D tStreak; uniform sampler2D tLens;
 uniform vec2 uRes; uniform vec2 uJit; uniform float uTime; uniform float uFrame; uniform float uWetLens;
 uniform float uEV; uniform float uBloom; uniform float uFlash;
 uniform mat4 uInvViewProj; uniform mat4 uPrevViewProj; uniform vec2 uSkew; uniform float uBlur; uniform float uGrain; uniform vec2 uSharpen;
+uniform float uVig; uniform float uLift; uniform float uNR; uniform float uScopeBlur; uniform float uScopeR; uniform float uRainK;
 varying vec2 vUv;
 ${SAFE}
 
@@ -727,7 +728,7 @@ void main() {
     col = mb / 9.0;
   }
   // the rain, the splashes and the roof streams, drawn on the picture
-  col += tt_safe(texture2D(tDrops, at).rgb);
+  col += tt_safe(texture2D(tDrops, at).rgb) * uRainK;
   vec3 soft = texture2D(tBloom, base).rgb;
   vec3 softer = texture2D(tBloomMid, base).rgb;
   // inside beads the picture is a soft, bent blur; runs smear it sideways
@@ -735,6 +736,27 @@ void main() {
   // inside a bead the picture is a soft, bent blur, with no hard rim
   col = mix(col, softer * 1.05, sqrt(w.z) * 0.9);
   col = mix(col, soft, w.w * 0.6 + film * 0.12);
+  // at the sight the eye is on the eyepiece: the world round it, seen past
+  // the scope's tube by the other eye, is out of focus (a soft blur, a little
+  // dimmer), never blacked out
+  if (uScopeBlur > 0.0) {
+    float sr = length((vUv - 0.5) * aspect * 2.0);
+    float outside = uScopeBlur * smoothstep(uScopeR * 0.92, uScopeR * 1.12, sr);
+    if (outside > 0.002) {
+      // a disc of taps of the picture itself, wider away from the eyepiece
+      float rad = (0.006 + 0.012 * smoothstep(uScopeR * 1.05, uScopeR * 2.0, sr)) * outside;
+      float rot = tt_hash12(floor(gl_FragCoord.xy / 2.0)) * 6.2832;
+      vec3 acc = col;
+      for (int i = 0; i < 16; i++) {
+        float fi = float(i) + 0.5;
+        float ang = fi * 2.39996 + rot;
+        vec2 o = vec2(cos(ang), sin(ang)) * rad * sqrt(fi / 16.0);
+        acc += sceneAt(at + o / aspect * vec2(1.0, 1.0));
+      }
+      acc /= 17.0;
+      col = mix(col, acc * (1.0 - 0.12 * outside), outside);
+    }
+  }
   // bloom, plus veiling glare from the water film that streaks lights down
   vec3 glare = texture2D(tBloomWide, base).rgb;
   vec3 streak = texture2D(tStreak, base).rgb;
@@ -761,7 +783,7 @@ void main() {
   float sigma = (0.03 + 0.16 * gainN) * sqrt(max(lum, 0.0) + 0.015) * uGrain;
   col += vec3(n1) * sigma * 1.4 + vec3(n2, n3 * 0.6, -n2 - n3) * sigma * 1.3;
   float darkMask = 1.0 - smoothstep(0.02, 0.18, lum);
-  col = mix(col, soft * gain, darkMask * 0.4 * gainN);
+  col = mix(col, soft * gain, darkMask * uNR * gainN);
   col = max(col, 0.0);
   vec3 tm = tt_tonemap(col * 1.6);
   // in-camera sharpening from the 4 neighbours, luminance only and limited,
@@ -784,10 +806,13 @@ void main() {
   tm = mix(vec3(l2), tm, 1.1);
   // the sensor's black level: deep shadows crush to black instead of
   // sitting on a grey veil
-  tm = max(tm - 0.011, 0.0) / (1.0 - 0.011);
+  float blk = 0.011 * (1.0 - uLift);
+  tm = max(tm - blk, 0.0) / (1.0 - blk);
+  // clarity: the shadows opened up (a lift of the toe, not a grey veil)
+  tm = pow(max(tm, 0.0), vec3(1.0 - 0.2 * uLift));
   // vignette from the small lens behind the dome
   float vig = 1.0 - smoothstep(0.3, 1.3, length(c) * 1.05);
-  tm *= mix(0.45, 1.0, vig);
+  tm *= mix(1.0 - 0.55 * uVig, 1.0, vig);
   tm = clamp(tm, 0.0, 1.0);
   tm += (tt_hash12(fc + 0.5) - 0.5) / 255.0;
   gl_FragColor = vec4(tm, 1.0);
@@ -823,6 +848,14 @@ void main() {
       uGrain: { value: params.has("grain") ? Number(params.get("grain")) : 0.45 }, // (lookdev: ?grain=0, a clean sensor)
       // in-camera sharpening: how far apart its taps are (picture pixels) and how hard it pushes
       uSharpen: { value: new THREE.Vector2(Number(params.get("shr")) || 1, params.has("shk") ? Number(params.get("shk")) : 0.8) },
+      // the player's settings (main.js): vignette, shadow lift, the noise
+      // reduction's smear in the dark, and the blur round the scope's eyepiece
+      uVig: { value: 1 },
+      uLift: { value: 0 },
+      uNR: { value: 0.4 },
+      uScopeBlur: { value: 0 },
+      uScopeR: { value: 1 },
+      uRainK: { value: 1 },
     },
   );
 
@@ -834,6 +867,7 @@ void main() {
     /* glsl */ `
 uniform sampler2D tVM; uniform sampler2D tAdapt; uniform float uEV; uniform float uLensA;
 uniform float uScope; uniform float uScopeR; uniform float uFlashGlow; uniform vec2 uFlashAt;
+uniform float uVig; uniform float uLift;
 varying vec2 vUv;
 ${SAFE}
 vec3 tt_tonemap(vec3 x) {
@@ -849,7 +883,9 @@ vec3 body(vec3 col) {
   float l2 = luma(tm);
   tm = mix(tm, tm * vec3(0.9, 1.03, 1.05), 1.0 - smoothstep(0.0, 0.35, l2));
   tm = mix(vec3(l2), tm, 1.1);
-  tm = max(tm - 0.011, 0.0) / (1.0 - 0.011);
+  float blk = 0.011 * (1.0 - uLift);
+  tm = max(tm - blk, 0.0) / (1.0 - blk);
+  tm = pow(max(tm, 0.0), vec3(1.0 - 0.2 * uLift));
   return clamp(tm, 0.0, 1.0);
 }
 void main() {
@@ -867,10 +903,11 @@ void main() {
   c += vec3(1.0, 0.62, 0.3) * uFlashGlow * (exp(-fd * fd / 0.004) * 0.5 + exp(-fd * fd / 0.03) * 0.18) * (1.0 - a);
   vec2 cc = (vUv - 0.5) * asp;
   float vig = 1.0 - smoothstep(0.3, 1.3, length(cc) * 1.05);
-  c *= mix(0.45, 1.0, vig);
-  // the eye box at the sight: dark beyond the eyepiece
+  c *= mix(1.0 - 0.55 * uVig, 1.0, vig);
+  // the eye box at the sight: only a soft shadow round the eyepiece's rim
+  // (the world beyond it is blurred in the final pass, not blacked out)
   float r = length((vUv - 0.5) * vec2(uLensA, 1.0) * 2.0);
-  float dark = uScope * smoothstep(uScopeR * 0.97, uScopeR * 1.06, r);
+  float dark = uScope * 0.5 * smoothstep(uScopeR * 0.97, uScopeR * 1.02, r) * (1.0 - smoothstep(uScopeR * 1.02, uScopeR * 1.45, r));
   gl_FragColor = vec4(c, a + (1.0 - a) * dark);
   #include <colorspace_fragment>
 }`,
@@ -883,6 +920,8 @@ void main() {
       uScopeR: { value: 1 },
       uFlashGlow: { value: 0 },
       uFlashAt: { value: new THREE.Vector2(0.5, 0.5) },
+      uVig: { value: 1 },
+      uLift: { value: 0 },
     },
   );
   overlay.blending = THREE.CustomBlending;
@@ -1006,6 +1045,30 @@ void main() {
     showsRT,
     final,
     vol,
+    /** The player's look (settings.js): exposure (EV), sharpening, grain, water
+     *  on the lens, vignette, clarity (shadow lift, thinner air, less smear in
+     *  the dark), bloom. Lookdev URL parameters, when given, win. */
+    look({ ev = 0, sharpen = 1, grain = 0.2, wet = 0.15, vignette = 0.4, clarity = 0.6, bloom = 1 } = {}) {
+      const f = final.uniforms;
+      f.uEV.value = ev;
+      resolve.uniforms.uEV.value = ev;
+      if (!params.has("shk")) f.uSharpen.value.y = 0.8 * sharpen;
+      if (!params.has("grain")) f.uGrain.value = 0.45 * grain;
+      if (!params.has("wet")) f.uWetLens.value = 0.3 * Math.min(1, wet * 2);
+      lens.uniforms.uWetLens.value = Math.min(1, wet * 1.6);
+      f.uVig.value = vignette; // 1: the camera's own, 0: none
+      f.uLift.value = clarity;
+      // the streaks of rain across the picture: thinner with clarity (the storm stays)
+      f.uRainK.value = 1 - 0.4 * clarity;
+      f.uNR.value = 0.4 * (1 - clarity * 0.85);
+      f.uBloom.value = 0.06 * bloom;
+      vol.uniforms.uDensity.value = 0.0045 * (1 - 0.45 * clarity);
+    },
+    /** The blur round the scope at the sight: amount 0..1 and the eyepiece's radius. */
+    scopeBlur(amount, radius) {
+      final.uniforms.uScopeBlur.value = amount;
+      final.uniforms.uScopeR.value = radius;
+    },
     /** scene draws per frame (1 live, more in a capture) */
     sub: SUB,
     builds: SUB > 1 || KEEP > 0,
@@ -1020,6 +1083,8 @@ void main() {
       overlay.uniforms.uEV.value = final.uniforms.uEV.value;
       overlay.uniforms.uScope.value = scope;
       overlay.uniforms.uScopeR.value = scopeR;
+      overlay.uniforms.uVig.value = final.uniforms.uVig.value;
+      overlay.uniforms.uLift.value = final.uniforms.uLift.value;
       overlay.uniforms.uFlashGlow.value = flash ? flash.glow : 0;
       if (flash) overlay.uniforms.uFlashAt.value.copy(flash.at);
       // over the picture already on the canvas: no clear first

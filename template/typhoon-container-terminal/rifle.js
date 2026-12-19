@@ -196,8 +196,8 @@ void main() {
   float ink = max(max(posts, wires), hash);
   float dot_ = 1.0 - smoothstep(0.010, 0.016, r);
   float halo = exp(-r * r / 0.0012) * 0.5;
-  // the eye box: the picture's edge darkens and closes in a ring
-  float rim = smoothstep(0.80, 0.99, r);
+  // the eye box: only the last of the glass's edge darkens (a clear, wide picture)
+  float rim = smoothstep(0.90, 1.0, r) * 0.85;
   float alpha = max(max(ink, rim), dot_ * 0.6);
   vec3 seen = vec3(9.0, 0.35, 0.18) * (dot_ + halo) * uLit;
   vec3 rgb = mix(glass, seen, uAim);
@@ -208,6 +208,46 @@ void main() {
     extensions: { derivatives: true },
   });
 }
+/** The holographic sight's reticle: a 68 MOA ring round a 1 MOA dot, red,
+ *  lit in the window (only while it is the sight in use: uOn). Drawn last,
+ *  added to what is behind it. */
+export function holoMaterial() {
+  return new THREE.ShaderMaterial({
+    uniforms: { uOn: { value: 0 }, uR: { value: HOLO_RING } },
+    vertexShader: LENS_VERT,
+    fragmentShader: /* glsl */ `
+uniform float uOn; uniform float uR; varying vec2 vP; varying vec3 vN; varying vec3 vV;
+void main() {
+  float r = length(vP) / uR;
+  float f = fwidth(r);
+  float ring = 1.0 - smoothstep(0.085 - f, 0.085 + f, abs(r - 1.0));
+  float dot_ = 1.0 - smoothstep(0.06 - f, 0.06 + f, r);
+  // the four ticks of the ring's quarters
+  vec2 q = abs(vP / uR);
+  float tick = max(step(q.x, 0.05) * step(1.0, q.y) * step(q.y, 1.28), step(q.y, 0.05) * step(1.0, q.x) * step(q.x, 1.28));
+  float lit = max(max(ring, dot_), tick * 0.9);
+  float glow = exp(-pow(r - 1.0, 2.0) / 0.01) * 0.25 + exp(-r * r / 0.02) * 0.35;
+  vec3 c = vec3(6.0, 0.25, 0.12) * (lit + glow) * uOn;
+  if (lit + glow < 0.004 || uOn < 0.002) discard;
+  gl_FragColor = vec4(c, 0.0);
+}`,
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    // light added over what is behind, the coverage left as it is (the
+    // hands' pass composites it as light over nothing, like the flash)
+    blending: THREE.CustomBlending,
+    blendEquation: THREE.AddEquation,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneFactor,
+    blendSrcAlpha: THREE.ZeroFactor,
+    blendDstAlpha: THREE.OneFactor,
+    extensions: { derivatives: true },
+  });
+}
+// the ring's radius in the window, metres: 68 MOA seen from the cheek weld, drawn a little bolder
+const HOLO_RING = 0.0062;
+
 /** The objective: coated glass, with a little of the sky in it. */
 export function objectiveMaterial() {
   return new THREE.ShaderMaterial({
@@ -278,6 +318,14 @@ export function createRifle(mats, { scope = true, suppressor = true, ocular = sc
     obj.rotation.y = Math.PI;
     groups.scope.outer.add(obj);
     g.userData.lens = lensMat;
+    // the holographic sight's reticle, in its window
+    const holoMat = holoMaterial();
+    const dot = new THREE.Mesh(new THREE.PlaneGeometry(HOLO_RING * 3, HOLO_RING * 3), holoMat);
+    dot.position.copy(RIFLE.holo);
+    dot.renderOrder = 30;
+    dot.frustumCulled = false;
+    g.add(dot);
+    g.userData.holo = holoMat;
   }
   const at = (name, p) => {
     const o = new THREE.Object3D();

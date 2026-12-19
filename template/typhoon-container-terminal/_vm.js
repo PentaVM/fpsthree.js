@@ -6,7 +6,7 @@ import { GRIP, handFrame } from "./soldiermodel.js";
 import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
 import { loadRifleModel, gltfLoader } from "./rifle.js";
 import { loadSoldierModel } from "./soldiermodel.js";
-import { createViewmodel, POSE, SHOULDERS, RT } from "./viewmodel.js";
+import { createViewmodel, POSE, SHOULDERS, RT, CARRIES } from "./viewmodel.js";
 const p = new URLSearchParams(location.search);
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setSize(innerWidth, innerHeight);
@@ -31,14 +31,17 @@ if (p.has("spp")) {
 }
 if (p.has("hp")) {
   const [x, y, z, yaw, pitch, roll] = p.get("hp").split(",").map(Number);
-  POSE.hip.pos.set(x, y, z);
-  Object.assign(POSE.hip, { yaw, pitch, roll });
+  CARRIES[0].pos.set(x, y, z);
+  Object.assign(CARRIES[0], { yaw, pitch, roll });
 }
 if (p.has("rt")) { const v = p.get("rt").split(",").map(Number); Object.assign(RT, { x: v[0], y: v[1], z: v[2], roll: v[3], pitch: v[4], yaw: v[5] }); }
-if (p.has("sh")) SHOULDERS.hip.set(...p.get("sh").split(",").map(Number));
+if (p.has("sh")) CARRIES[0].sh.set(...p.get("sh").split(",").map(Number));
 if (p.has("fovh")) camera.userData.vmFov = Number(p.get("fovh"));
 const vm = createViewmodel({ camera, mats, fx: { dropMagazine: () => fxlog.push("drop") } });
 window.__vm = vm;
+// &sight=1: the holographic sight (the scope flipped aside); &carry=0..3
+if (p.has("sight")) vm.sight = Number(p.get("sight"));
+if (p.has("carry")) vm.carry = Number(p.get("carry"));
 window.__THREE = THREE;
 window.__GRASP = GRASP;
 window.__GRIP = GRIP;
@@ -47,7 +50,7 @@ const gi = vm.grip.info, f2 = (a) => a.map((x) => +x.toFixed(2));
 console.log("GRIP", JSON.stringify({ ms: gi.ms | 0, tris: gi.tris, gaps: gi.gaps.map((g) => +g.toFixed(4)), R: gi.R.fingers.map(f2), Rt: f2(gi.R.thumb), Rf: f2(gi.Rf.fingers[0]), L: gi.L.fingers.map(f2), Lt: f2(gi.L.thumb), Lm: gi.Lm.fingers.map(f2), touch: [gi.R.touch, gi.Rf.touch, gi.L.touch, gi.Lm.touch], splayF: gi.Rf.splay }));
 const aim = Number(p.get("aim") || 0), rl = Number(p.get("reload") || -1);
 const events = (n) => fxlog.push(n);
-for (let i = 0; i < 60; i++) vm.update(1 / 60, { aiming: aim > 0.5, speed: p.has("sprint") ? 4.4 : 0, phase: 0, running: p.has("sprint"), events });
+for (let i = 0; i < 60; i++) vm.update(1 / 60, { aiming: aim > 0.5, speed: p.has("sprint") ? 4.4 : 0, phase: Number(p.get("ph") || 0), running: p.has("sprint"), events, crouch: p.has("crouch") ? 1 : 0 });
 if (rl >= 0) {
   if (p.has("dry")) for (let i = 0; i < 1; i++) vm.fire(true);
   vm.startReload(p.has("dry"));

@@ -19,7 +19,7 @@ const el = (tag, cls, html = "") => {
   return e;
 };
 
-export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause }) {
+export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry }) {
   root.innerHTML = "";
   const coarse = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 
@@ -37,9 +37,13 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const toast = el("div", "hud-toast");
   const death = el("div", "hud-death", `<div><h2>ABATIDO</h2><p class="stats"></p><button type="button">Reintentar</button></div>`);
   death.hidden = true;
-  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · botón derecho apuntar · R recargar");
+  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · V cambiar mira · B posición del arma · R recargar · Esc/P pausa");
   lock.hidden = coarse;
-  root.append(vignette, arcs, reticle, marker, top, ammo, banner, toast, death, lock);
+  // the stance and the sight in use, under the ammunition
+  const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
+  const fps = el("div", "hud-fps", "");
+  fps.hidden = true;
+  root.append(vignette, arcs, reticle, marker, top, ammo, stance, banner, toast, death, lock, fps);
 
   // ---- touch controls
   let stickEl = null, stickKnob = null;
@@ -50,11 +54,15 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const btnAim = el("button", "btn btn-aim", `<span>APUNTAR</span>`);
   const btnReload = el("button", "btn btn-reload", `<span>RECARGAR</span>`);
   const btnPause = el("button", "btn btn-pause", `<span>II</span>`);
-  btnFire.type = btnAim.type = btnReload.type = btnPause.type = "button";
+  const btnRun = el("button", "btn btn-run", `<span>CORRER</span>`);
+  const btnCrouch = el("button", "btn btn-crouch", `<span>AGACHAR</span>`);
+  const btnSight = el("button", "btn btn-sight", `<span>MIRA</span>`);
+  const btnCarry = el("button", "btn btn-carry", `<span>ARMA</span>`);
+  for (const b of [btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry]) b.type = "button";
   stickEl = el("div", "stick", `<i></i>`);
   stickKnob = stickEl.firstChild;
   stickEl.hidden = true;
-  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause);
+  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry);
   document.body.classList.toggle("touch", coarse);
 
   const R = 64; // stick radius in px
@@ -171,6 +179,11 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   };
   btnAim.addEventListener("touchstart", (e) => { e.preventDefault(); aimToggle(); }, { passive: false });
   btnReload.addEventListener("touchstart", (e) => { e.preventDefault(); onReload?.(); }, { passive: false });
+  const tap = (b, f) => b.addEventListener("touchstart", (e) => { e.preventDefault(); f?.(); }, { passive: false });
+  tap(btnRun, onRun);
+  tap(btnCrouch, onCrouch);
+  tap(btnSight, onSight);
+  tap(btnCarry, onCarry);
   btnPause.addEventListener("touchstart", (e) => { e.preventDefault(); onPause?.(); }, { passive: false });
   btnPause.addEventListener("click", () => onPause?.());
 
@@ -181,7 +194,9 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     if (e.code === "Space") (e.preventDefault(), (state.firing = true));
     if (e.code === "KeyR") onReload?.();
     if (e.code === "KeyQ") aimToggle();
-    if (e.code === "KeyP") onPause?.();
+    if (e.code === "KeyP" || e.code === "Escape") onPause?.();
+    if (e.code === "KeyV") onSight?.();
+    if (e.code === "KeyB") onCarry?.();
   });
   addEventListener("keyup", (e) => {
     if (e.code === "Space") state.firing = false;
@@ -220,8 +235,24 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const waveEl = q(".hud-wave .w"), hostileEl = q(".hud-wave .k");
   let bannerT = 0, toastT = 0, markT = 0, vigT = 0;
   const arcPool = [];
+  let fpsN = 0, fpsT = 0;
   return {
     state,
+    /** The interface settings: { crosshair, scale, opacity, fps }. */
+    configure({ crosshair = true, scale = 1, opacity = 0.9, fps: showFps = false } = {}) {
+      reticle.hidden = !crosshair;
+      root.style.setProperty("--hud-scale", String(scale));
+      root.style.setProperty("--btn-alpha", String(opacity));
+      fps.hidden = !showFps;
+    },
+    /** What the stance line and the buttons show. */
+    setStance({ crouch = false, run = false, sight = 0, carry = 0 } = {}) {
+      btnCrouch.classList.toggle("on", crouch);
+      btnRun.classList.toggle("on", run);
+      btnSight.classList.toggle("on", sight === 1);
+      stance.querySelector(".st-c").textContent = crouch ? "AGACHADO" : run ? "CORRIENDO" : "DE PIE";
+      stance.querySelector(".st-s").textContent = (sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
+    },
     setAimButton(on) {
       state.aim = on;
       btnAim.classList.toggle("on", on);
@@ -282,6 +313,14 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       death.hidden = true;
     },
     update(dt, hpRatio) {
+      if (!fps.hidden) {
+        fpsN++;
+        fpsT += dt;
+        if (fpsT >= 0.5) {
+          fps.textContent = Math.round(fpsN / fpsT) + " FPS";
+          fpsN = fpsT = 0;
+        }
+      }
       if (markT > 0 && (markT -= dt) <= 0) marker.className = "hud-marker";
       if (bannerT > 0 && (bannerT -= dt) <= 0) banner.classList.remove("on");
       if (toastT > 0 && (toastT -= dt) <= 0) toast.classList.remove("on");

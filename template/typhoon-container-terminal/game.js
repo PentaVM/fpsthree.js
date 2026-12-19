@@ -332,7 +332,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     // from his muzzle (where he is drawn this frame; else where it would be)
     const m = tmpA.set(e.x - Math.sin(e.yaw) * 0.9, 1.4, e.z - Math.cos(e.yaw) * 0.9);
     if (e.sol.root.visible) e.sol.muzzle.getWorldPosition(m);
-    camPos.set(player.position.x, EYE_H, player.position.z);
+    camPos.set(player.position.x, player.eyeHeight ?? EYE_H, player.position.z);
     const open = lineClear(e.x, e.z, player.position.x, player.position.z);
     sound.shot(dist, panFor(e.x, e.z), false);
     enemyDir.copy(camPos).sub(m).normalize();
@@ -340,6 +340,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     let hit = false;
     if (open && !S.dead) {
       let p = clamp(0.8 - dist * 0.0105, 0.1, 0.72) * (player.speed > 1.6 ? 0.78 : 1) * (e.skill) * (player.aiming ? 0.92 : 1);
+      // crouched: a smaller target (and behind the low cover of the yard more often)
+      p *= 1 - 0.32 * (player.crouch ?? 0);
       p *= e.burst === 0 ? 0.6 : 1; // the first round of a burst is the one that goes wide
       hit = Math.random() < p;
     }
@@ -414,7 +416,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       // combat: face him, aim, fire bursts, sidestep
       wantYaw = Math.atan2(-dx, -dz);
       aim = 1;
-      pitch = Math.atan2(EYE_H - 1.45, Math.max(dist, 1));
+      pitch = Math.atan2((player.eyeHeight ?? EYE_H) - 1.45, Math.max(dist, 1));
       e.aimT += dt;
       const ready = e.aimT > 0.55 / e.skill && e.stagger <= 0;
       if (ready) {
@@ -574,7 +576,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     lastShotAt = S.time;
     const aimK = vm.aimAmount;
     const moving = clamp(player.speed / 2.3, 0, 1);
-    const cone = (0.032 * (1 - aimK) + 0.0045 * aimK) * (1 + moving * 0.9) + S.spread * (0.014 - aimK * 0.009);
+    // crouched, the shots group tighter (a braced body)
+    const cone = ((0.032 * (1 - aimK) + 0.0045 * aimK) * (1 + moving * 0.9) + S.spread * (0.014 - aimK * 0.009)) * (1 - 0.22 * (player.crouch ?? 0));
     S.spread = Math.min(1, S.spread + 0.11);
     cam.getWorldPosition(rayOrigin);
     camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);

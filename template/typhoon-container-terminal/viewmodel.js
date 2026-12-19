@@ -36,16 +36,36 @@ export const FOV_HIP = 104, VM_FOV_HIP = 62;
 // camera at the sight (the eyepiece then fills most of the picture's height).
 export const SCOPE_MAG = 3.6, VM_FOV_AIM = 34;
 const EYE_RELIEF = 0.085;
+// The holographic sight (with the riflescope flipped to the side on its
+// mount): no magnification of its own, so the world and the rifle are zoomed
+// alike, as an eye that leans into the stock sees them.
+export const VM_FOV_HOLO = 46;
+export const HOLO_MAG = Math.tan(THREE.MathUtils.degToRad(VM_FOV_HIP / 2)) / Math.tan(THREE.MathUtils.degToRad(VM_FOV_HOLO / 2));
+// the riflescope's flip mount: a hinge along the bore's direction, right of
+// and under the scope's tube; it swings the scope a quarter turn out of the line of sight
+const FLIP_HINGE = V(0.013, 0.031, 0);
+const FLIP_ANGLE = -Math.PI * 0.6;
 
 // Carries, in the camera's space: the rifle's origin (the trigger, on the bore) and its turn.
 export const POSE = {
   hip: { pos: V(0.09, -0.08, -0.29), yaw: 0.11, pitch: 0.04, roll: -0.055 },
   aim: { pos: V(-RIFLE.ocular.x, -RIFLE.ocular.y, -EYE_RELIEF - RIFLE.ocular.z), yaw: 0, pitch: 0, roll: 0 },
+  // the cheek on the stock, the eye behind the holographic sight's window
+  holo: { pos: V(-RIFLE.holo.x, -RIFLE.holo.y, -EYE_RELIEF - 0.075 - RIFLE.ocular.z), yaw: 0, pitch: 0, roll: 0 },
   sprint: { pos: V(0.07, -0.12, -0.26), yaw: 0.55, pitch: -0.2, roll: 0.3 },
 };
 // the shoulders' midpoint, under and behind the chest camera; they come
 // forward into the sight picture
 export const SHOULDERS = { hip: V(0.0, -0.1, 0.1), aim: V(0.02, -0.12, 0.03) };
+// The carries the player can choose (settings.js "carry"): high (the sight
+// near the eye line), standard, compact (tucked close, the elbows in) and low
+// ready (muzzle down, out of the way of the view).
+export const CARRIES = [
+  { pos: V(0.09, -0.08, -0.29), yaw: 0.11, pitch: 0.04, roll: -0.055, sh: V(0.0, -0.1, 0.1) },
+  { pos: V(0.12, -0.155, -0.31), yaw: 0.2, pitch: 0.02, roll: -0.085, sh: V(0.0, -0.11, 0.1) },
+  { pos: V(0.075, -0.11, -0.235), yaw: 0.16, pitch: 0.06, roll: -0.12, sh: V(0.0, -0.1, 0.12) },
+  { pos: V(0.095, -0.135, -0.28), yaw: 0.3, pitch: -0.3, roll: -0.14, sh: V(0.0, -0.115, 0.1) },
+];
 const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
 
 // the rifle's turn and shift through a reload
@@ -135,7 +155,19 @@ export function createViewmodel({ camera, mats, fx = null }) {
     breath: 0,
     t: 0,
     draw: 0, // 0: lowered (coming up into the hands), 1: carried
+    sight: 0, // the sight chosen: 0 the riflescope, 1 the holographic sight (scope flipped aside)
+    sightK: 0, // where the flip mount is, eased toward the choice
+    carry: 0, // the carry chosen (CARRIES)
+    crouch: 0,
+    sway: 1, // the player's share of the sway and the stride (settings.js)
+    runPh: 0,
   };
+  const carry = { pos: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, sh: V(0, 0, 0) };
+  {
+    const c = CARRIES[0];
+    carry.pos.copy(c.pos), (carry.yaw = c.yaw), (carry.pitch = c.pitch), (carry.roll = c.roll), carry.sh.copy(c.sh);
+  }
+  const flipQ = new THREE.Quaternion(), zAxis = V(0, 0, 1);
   // springs: the rifle's offset (position) and turn (pitch, yaw, roll) on top of its carry
   const kickP = V(0, 0, 0), kickPV = V(0, 0, 0), kickR = V(0, 0, 0), kickRV = V(0, 0, 0);
   const lagR = V(0, 0, 0), lagRV = V(0, 0, 0), ZERO = V(0, 0, 0);
@@ -305,6 +337,45 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.stage = 0;
       return st.plan.T;
     },
+    /** The sight in use: 0 the riflescope, 1 the holographic sight (the scope flips aside). */
+    get sight() {
+      return st.sight;
+    },
+    set sight(v) {
+      st.sight = v ? 1 : 0;
+    },
+    toggleSight() {
+      st.sight = 1 - st.sight;
+      return st.sight;
+    },
+    /** How far the scope is flipped aside, 0..1. */
+    get sightAmount() {
+      return st.sightK;
+    },
+    /** The world's magnification at the sight now (main.js zooms the scene by it). */
+    get magnification() {
+      const k = ease(st.sightK);
+      return SCOPE_MAG + (HOLO_MAG - SCOPE_MAG) * k;
+    },
+    /** Whether the riflescope's picture is the one at the eye (vs. the holographic sight). */
+    get scopeShare() {
+      return 1 - ease(st.sightK);
+    },
+    /** The carry (CARRIES index), eased into. */
+    get carry() {
+      return st.carry;
+    },
+    set carry(i) {
+      st.carry = Math.max(0, Math.min(CARRIES.length - 1, i | 0));
+    },
+    cycleCarry() {
+      st.carry = (st.carry + 1) % CARRIES.length;
+      return st.carry;
+    },
+    /** The player's share of the rifle's sway and stride, 0..1.5. */
+    set sway(v) {
+      st.sway = v;
+    },
     /** Bring the rifle up from low (a new life, the start). */
     draw() {
       st.draw = 0;
@@ -320,7 +391,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       return (dry ? RELOAD.dry : RELOAD.tac).T;
     },
     /** Called each frame. events: (name) for "release" | "pouch" | "seat" | "slap" | "done". */
-    update(dt, { aiming, speed, phase, running, strafe = 0, motion = null, events = null }) {
+    update(dt, { aiming, speed, phase, running, strafe = 0, motion = null, events = null, crouch = 0 }) {
       st.t += dt;
       st.sinceShot += dt;
       st.breath += dt;
@@ -332,9 +403,32 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const a = ease(st.aim);
       const run = running && speed > 3 && st.reload < 0 ? 1 : 0;
       st.sprint += (run - st.sprint) * (1 - Math.exp(-dt / 0.14));
-      cam.fov = VM_FOV_HIP + (VM_FOV_AIM - VM_FOV_HIP) * a;
+      // ---- the flip mount: the scope swings out of (or back into) the line of sight
+      st.sightK = clamp01(st.sightK + Math.sign(st.sight - st.sightK) * dt / 0.32);
+      const fk = ease(st.sightK);
+      {
+        const sc = rifle.userData.scope;
+        // a quick swing with a small bounce as it latches
+        const ang = FLIP_ANGLE * (fk + Math.sin(fk * Math.PI) * 0.06);
+        flipQ.setFromAxisAngle(zAxis, ang);
+        sc.quaternion.copy(flipQ);
+        sc.position.copy(FLIP_HINGE).sub(FLIP_HINGE.clone().applyQuaternion(flipQ));
+      }
+      const aimFov = VM_FOV_AIM + (VM_FOV_HOLO - VM_FOV_AIM) * fk;
+      cam.fov = VM_FOV_HIP + (aimFov - VM_FOV_HIP) * a;
       // the eyepiece: coated glass from aside, the reticle at the sight
-      if (rifle.userData.lens) rifle.userData.lens.uniforms.uAim.value = THREE.MathUtils.smoothstep(st.aim, 0.5, 1);
+      if (rifle.userData.lens) rifle.userData.lens.uniforms.uAim.value = THREE.MathUtils.smoothstep(st.aim, 0.5, 1) * (1 - fk);
+      if (rifle.userData.holo) rifle.userData.holo.uniforms.uOn.value = THREE.MathUtils.smoothstep(st.aim, 0.45, 1) * fk;
+      // ---- the carry: eased toward the one chosen, and lower and closer crouched
+      {
+        const c = CARRIES[st.carry], k = 1 - Math.exp(-dt / 0.16);
+        carry.pos.lerp(c.pos, k);
+        carry.yaw += (c.yaw - carry.yaw) * k;
+        carry.pitch += (c.pitch - carry.pitch) * k;
+        carry.roll += (c.roll - carry.roll) * k;
+        carry.sh.lerp(c.sh, k);
+        st.crouch += (crouch - st.crouch) * (1 - Math.exp(-dt / 0.12));
+      }
       cam.aspect = camera.aspect;
       cam.updateProjectionMatrix();
 
@@ -369,7 +463,8 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const dr = 1 - ease(st.draw);
 
       // ---- the carry: hip to sight, sprint, stride, breath
-      const P = POSE.hip, Q = POSE.aim, S = POSE.sprint;
+      const P = carry, S = POSE.sprint;
+      const Q = { pos: V(0, 0, 0).lerpVectors(POSE.aim.pos, POSE.holo.pos, fk), yaw: 0, pitch: 0, roll: 0 };
       const pos = V(0, 0, 0).lerpVectors(P.pos, Q.pos, a);
       let pitch = P.pitch + (Q.pitch - P.pitch) * a, yaw = P.yaw + (Q.yaw - P.yaw) * a, roll = P.roll + (Q.roll - P.roll) * a;
       const sp = ease(st.sprint);
@@ -378,7 +473,27 @@ export function createViewmodel({ camera, mats, fx = null }) {
       yaw += (S.yaw - yaw) * sp;
       roll += (S.roll - roll) * sp;
       const move = Math.min(1, speed / 2.3);
-      const amp = move * (1 - a * 0.8) * (1 + sp * 0.8);
+      const amp = move * (1 - a * 0.8) * (1 + sp * 0.8) * st.sway;
+      // running: the rifle is carried across the chest and pumps with the arms,
+      // a beat each step (the hands swing it across and back once a stride)
+      if (sp > 0.01) {
+        const pump = Math.sin(phase * 0.5) * sp * st.sway;
+        const beat = Math.abs(Math.sin(phase * 0.5)) * sp * st.sway;
+        pos.x += pump * 0.022;
+        pos.y += beat * 0.016 - 0.008 * sp;
+        pos.z += -beat * 0.012;
+        yaw += pump * 0.09;
+        roll += pump * 0.12;
+        pitch += beat * 0.05;
+      }
+      // crouched: lower, closer, canted a little; steadier at the sight
+      if (st.crouch > 0.001) {
+        const c = st.crouch * (1 - a);
+        pos.y -= 0.012 * c;
+        pos.z += 0.015 * c;
+        roll -= 0.06 * c;
+        pitch += 0.03 * c;
+      }
       // a figure of eight: across once a stride, up and down twice; each footfall lands
       pos.x += Math.sin(phase * 0.5) * 0.009 * amp;
       pos.y += -Math.abs(Math.cos(phase * 0.5)) * 0.011 * amp + 0.004 * amp;
@@ -481,7 +596,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.flashT = Math.max(0, st.flashT - dt);
 
       // ---- the arms
-      const sh = shoulder.lerpVectors(SHOULDERS.hip, SHOULDERS.aim, a);
+      const sh = shoulder.lerpVectors(carry.sh, SHOULDERS.aim, a);
       sh.y += -0.03 * sp;
       arms.place(sh);
       // right hand on the grip, the finger pressing as the shot breaks

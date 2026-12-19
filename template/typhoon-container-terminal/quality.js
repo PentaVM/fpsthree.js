@@ -3,6 +3,7 @@
 // costs (fewer rain streaks, one shadow, no multisampling, a smaller mirror)
 // for phones and for browsers that draw WebGL on the CPU.
 import { captureMode } from "../_shared/stage.js";
+import { settings } from "./settings.js";
 
 const asked = () => {
   const q = new URLSearchParams(location.search).get("quality");
@@ -57,6 +58,9 @@ export function detectQuality(gl) {
   const a = asked();
   if (a) return a;
   if (captureMode) return "high";
+  // the player's choice (settings.js), unless left to the device
+  const chosen = settings.get("quality");
+  if (chosen === "high" || chosen === "low") return chosen;
   if (drawsInSoftware(gl)) return "low";
   // the game targets a flagship phone (Galaxy S22 Ultra) at the highest tier;
   // only a device with two cores or fewer drops to the light one
