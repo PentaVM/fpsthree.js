@@ -4,7 +4,7 @@
 // start, which the panel offers.
 import { SPEC, settings } from "./settings.js";
 
-export function createSettingsMenu(root, { onClose } = {}) {
+export function createSettingsMenu(root, { onClose, onBench } = {}) {
   const el = document.createElement("div");
   el.className = "settings";
   el.hidden = true;
@@ -58,6 +58,14 @@ export function createSettingsMenu(root, { onClose } = {}) {
         : "Más resolución y nitidez = imagen más clara a lo lejos, con más carga para el móvil. La resolución dinámica baja la resolución sola si el juego no llega a 60 FPS.";
       n.querySelector(".restart")?.addEventListener("click", () => location.reload());
       list.append(n);
+      if (onBench) {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "bench-btn";
+        b.textContent = "Prueba de rendimiento (20 s)";
+        b.addEventListener("click", () => onBench());
+        list.append(b);
+      }
     }
     if (current === "Controles") {
       const n = document.createElement("p");

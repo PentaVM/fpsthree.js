@@ -60,11 +60,22 @@ export const SHOULDERS = { hip: V(0.0, -0.1, 0.1), aim: V(0.02, -0.12, 0.03) };
 // The carries the player can choose (settings.js "carry"): high (the sight
 // near the eye line), standard, compact (tucked close, the elbows in) and low
 // ready (muzzle down, out of the way of the view).
+// Each keeps the rifle where the compact carry has it from the shoulders (the
+// reach the left arm has to the handguard): the shoulders go with the rifle.
+const COMPACT = { pos: V(0.075, -0.11, -0.235), sh: V(0.0, -0.1, 0.12) };
+// (never higher or nearer the eye than the compact's, where the cut of the
+// sleeves would show: a high carry comes a little closer instead)
+const carryAt = (pos, yaw, pitch, roll) => {
+  const sh = pos.clone().sub(COMPACT.pos).add(COMPACT.sh);
+  sh.y = Math.min(sh.y, COMPACT.sh.y);
+  sh.z = Math.max(sh.z, 0.1);
+  return { pos, yaw, pitch, roll, sh };
+};
 export const CARRIES = [
-  { pos: V(0.09, -0.08, -0.29), yaw: 0.11, pitch: 0.04, roll: -0.055, sh: V(0.0, -0.1, 0.1) },
-  { pos: V(0.12, -0.155, -0.31), yaw: 0.2, pitch: 0.02, roll: -0.085, sh: V(0.0, -0.11, 0.1) },
-  { pos: V(0.075, -0.11, -0.235), yaw: 0.16, pitch: 0.06, roll: -0.12, sh: V(0.0, -0.1, 0.12) },
-  { pos: V(0.095, -0.135, -0.28), yaw: 0.3, pitch: -0.3, roll: -0.14, sh: V(0.0, -0.115, 0.1) },
+  carryAt(V(0.09, -0.08, -0.255), 0.11, 0.04, -0.055),
+  carryAt(V(0.12, -0.155, -0.31), 0.2, 0.02, -0.085),
+  carryAt(COMPACT.pos.clone(), 0.16, 0.06, -0.12),
+  carryAt(V(0.095, -0.135, -0.28), 0.3, -0.3, -0.14),
 ];
 const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
 

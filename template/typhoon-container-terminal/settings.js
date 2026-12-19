@@ -32,6 +32,7 @@ export const SPEC = {
   aimSens: { def: 0.55, sec: "Controles", label: "Sensibilidad apuntando", min: 0.2, max: 1.2, step: 0.05, fmt: (v) => v.toFixed(2) + "×" },
   invertY: { def: false, sec: "Controles", label: "Invertir eje vertical" },
   aimAssist: { def: 0.6, sec: "Controles", label: "Asistencia de apuntado", min: 0, max: 1, step: 0.05, fmt: (v) => (v ? Math.round(v * 100) + " %" : "No") },
+  vibration: { def: 0.7, sec: "Controles", label: "Vibración (móvil)", min: 0, max: 1, step: 0.05, fmt: (v) => (v ? Math.round(v * 100) + " %" : "No") },
   gyro: { def: 0, sec: "Controles", label: "Giroscopio (móvil)", choices: [[0, "No"], [1, "Solo al apuntar"], [2, "Siempre"]] },
   gyroSens: { def: 1, sec: "Controles", label: "Sensibilidad del giroscopio", min: 0.3, max: 2.5, step: 0.05, fmt: (v) => v.toFixed(2) + "×" },
   touchCurve: { def: 0.5, sec: "Controles", label: "Aceleración táctil (giros rápidos)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },

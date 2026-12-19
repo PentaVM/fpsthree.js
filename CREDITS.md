@@ -25,7 +25,8 @@ Cambios hechos a los modelos:
   soldado (`soldier.glb`), posados con IK y con los dedos cerrados contra la malla del fusil (los vértices
   del guante hacen de colisión); su cuerpo es el mismo soldado sin cabeza, brazos ni pecho.
   Los enemigos se posan por código (IK de brazos, zancada, dedos, caída al morir). Las animaciones del
-  soldado no se usan.
+  soldado no se usan. A `soldier.glb` se le añadió una versión simplificada para la distancia (mallas
+  `LOD_*`: una por material, unidas y simplificadas con meshoptimizer, sobre el mismo esqueleto).
 
 **Atención, CC BY-SA 4.0 (fusil):** exige dar crédito (arriba) y que las adaptaciones *del modelo* se compartan
 bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribución dentro del juego/tienda.

@@ -143,13 +143,25 @@ function stride(R, phase, A, crouch = 0) {
   return swing;
 }
 
-function cloneFor(mats) {
+// assets/soldier.glb carries a far version of him beside the full one: per
+// material one joined, simplified mesh (LOD_<material>, about a tenth of the
+// triangles, 8 draws instead of 23) on the same skin, so the same bones move it.
+const isLod = (o) => o.name.startsWith("LOD_");
+function cloneFor(mats, { lod = false } = {}) {
   const inner = cloneSkinned(PROTO);
+  const near = [], far = [], drop = [];
   inner.traverse((o) => {
     if (!o.isSkinnedMesh && !o.isMesh) return;
+    if (isLod(o)) {
+      if (!lod) return void drop.push(o);
+      far.push(o);
+      o.visible = false;
+    } else near.push(o);
     o.frustumCulled = false;
     o.material = mats.adopt(o.material);
   });
+  for (const o of drop) o.removeFromParent();
+  inner.userData.detail = { near, far };
   return inner;
 }
 
@@ -163,10 +175,11 @@ export function createModelSoldier(mats, variant = 0) {
   wrapper.rotation.y = Math.PI; // the model faces +z; the game's soldiers face -z
   wrapper.scale.setScalar(SOLDIER.scale);
   tilt.add(wrapper);
-  const inner = cloneFor(mats);
+  const inner = cloneFor(mats, { lod: true });
   wrapper.add(inner);
   wrapper.updateMatrixWorld(true);
   const R = rig(inner, wrapper);
+  let farNow = false;
   const { B, rot, restL, restPos } = R;
   const armL = R.mkArm("L"), armR = R.mkArm("R");
   const hipUnit = (() => {
@@ -209,6 +222,18 @@ export function createModelSoldier(mats, variant = 0) {
       return S.fall;
     },
     muzzle: rifle.userData.muzzle,
+    /** Drawn far off (or small on the screen): the light version of him. */
+    detail(far) {
+      if (far === farNow) return;
+      farNow = far;
+      const { near, far: lo } = inner.userData.detail;
+      if (!lo.length) return;
+      for (const o of near) o.visible = !far;
+      for (const o of lo) o.visible = far;
+    },
+    get far() {
+      return farNow;
+    },
     /** speed in m/s on the ground, aim 0..1, pitch the torso's lean up/down in radians */
     update(dt, { speed = 0, aim = 0, pitch = 0 }) {
       S.flashT = Math.max(0, S.flashT - dt);

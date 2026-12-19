@@ -31,6 +31,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const ammo = el("div", "hud-ammo", `<b class="mag">30</b><span class="res">/ 180</span><em class="state"></em>`);
   const reticle = el("div", "hud-reticle", `<i></i><i></i><i></i><i></i>`);
   const marker = el("div", "hud-marker", `<i></i><i></i><i></i><i></i>`);
+  // under the marker: what the round did (a kill, in the head, kills in a row)
+  const killTag = el("div", "hud-killtag");
   const vignette = el("div", "hud-vignette");
   // under fire: a dark closing-in of the edges when rounds crack by
   const suppressEl = el("div", "hud-suppress");
@@ -45,7 +47,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
   const fps = el("div", "hud-fps", "");
   fps.hidden = true;
-  root.append(suppressEl, vignette, arcs, reticle, marker, top, ammo, stance, banner, toast, death, lock, fps);
+  root.append(suppressEl, vignette, arcs, reticle, marker, killTag, top, ammo, stance, banner, toast, death, lock, fps);
 
   // ---- touch controls
   let stickEl = null, stickKnob = null;
@@ -244,7 +246,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const hpBar = q(".hud-health .bar i"), hpNum = q(".hud-health b");
   const magEl = q(".hud-ammo .mag"), resEl = q(".hud-ammo .res"), stateEl = q(".hud-ammo .state");
   const waveEl = q(".hud-wave .w"), hostileEl = q(".hud-wave .k");
-  let bannerT = 0, toastT = 0, markT = 0, vigT = 0;
+  let bannerT = 0, toastT = 0, markT = 0, markLen = 0.22, vigT = 0, tagT = 0, streak = 0, lastKillT = -9, hudT = 0;
   const arcPool = [];
   let fpsN = 0, fpsT = 0, supT = 0;
   return {
@@ -296,7 +298,14 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     },
     hitMarker(kill, head) {
       marker.className = "hud-marker on" + (kill ? " kill" : "") + (head ? " head" : "");
-      markT = 0.22;
+      markT = markLen = kill ? 0.5 : head ? 0.3 : 0.22;
+      if (kill) {
+        streak = hudT - lastKillT < 4 ? streak + 1 : 1;
+        lastKillT = hudT;
+        killTag.innerHTML = (head ? "<b>TIRO A LA CABEZA</b>" : "<b>BAJA</b>") + (streak > 1 ? ` <em>×${streak}</em>` : "");
+        killTag.className = "hud-killtag on" + (head ? " head" : "");
+        tagT = 1.3;
+      }
     },
     /** damage from a bearing relative to where the player faces (radians, 0 = ahead) */
     damage(angle, amount) {
@@ -337,7 +346,16 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
           fpsN = fpsT = 0;
         }
       }
-      if (markT > 0 && (markT -= dt) <= 0) marker.className = "hud-marker";
+      hudT += dt;
+      if (markT > 0) {
+        markT -= dt;
+        // the marker punches out and settles: bigger at the moment of the hit
+        const u = Math.max(0, markT / markLen);
+        marker.style.transform = `scale(${(1 + 0.55 * u * u).toFixed(3)})`;
+        marker.style.opacity = Math.min(1, u * 3).toFixed(3);
+        if (markT <= 0) marker.className = "hud-marker";
+      }
+      if (tagT > 0 && (tagT -= dt) <= 0) killTag.className = "hud-killtag";
       if (bannerT > 0 && (bannerT -= dt) <= 0) banner.classList.remove("on");
       if (toastT > 0 && (toastT -= dt) <= 0) toast.classList.remove("on");
       vigT = Math.max(0, vigT - dt * 0.7);

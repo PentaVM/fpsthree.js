@@ -44,6 +44,18 @@ retumbo, chasquido supersónico y silbido de las balas que pasan cerca (la vista
 cuando te tiran encima), ruido del equipo al correr, al apuntar, al cambiar de mira y al agacharte, y
 pisadas más suaves agachado.
 
+**Enemigos**: la mayoría pelea desde cobertura (corren al costado de un contenedor fuera de tu línea de
+tiro, esperan, se asoman a disparar una o dos ráfagas y vuelven), algunos flanquean por tu costado
+(desde la oleada 2) y otros cargan de frente (desde la oleada 3). Un herido se repliega a una cobertura
+más lejana, y el primero que te ve avisa por radio a los demás. Los soldados lejanos (o pequeños en la
+pantalla) se dibujan con una versión ligera del modelo, con una décima parte de los triángulos.
+
+Los marcadores de impacto distinguen cuerpo, cabeza y baja ("TIRO A LA CABEZA", rachas ×2, ×3…), con su
+sonido. En el móvil el juego **vibra** al disparar, acertar, recibir daño, recargar y morir (Ajustes →
+Controles → Vibración). En Ajustes → Gráficos, la **prueba de rendimiento** recorre el patio 20 s con
+soldados, mide los FPS medios y del 1 % más lento y la resolución dinámica, y recomienda (y aplica) la
+calidad o resolución adecuada para tu móvil.
+
 Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
 vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.
 
@@ -100,7 +112,7 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
   `viewmodel.js` + `armsrig.js` + `grasp.js` (fusil y brazos en pantalla, agarre con colisión, recarga), `rifle.js` (el AR-15 y su mira),
   `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
-  humo, sangre, impactos, trazadoras), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `player.js` (movimiento y
+  humo, sangre, impactos, trazadoras), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
   cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento

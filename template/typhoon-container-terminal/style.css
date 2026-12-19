@@ -141,3 +141,23 @@ body.touch .hud-stance { right: auto; left: 50%; transform: translateX(-50%); al
 .settings .note { grid-column: 1 / -1; font-size: 12px; color: rgba(232,239,228,.55); margin: 4px 2px 0; }
 body.touch .hud-minimap { right: auto; left: var(--sa); top: calc(var(--st) + 50px); transform-origin: 0 0; }
 .hud-suppress { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 38%, rgba(0,0,0,.72) 100%); }
+.hud-marker.head i { width: 12px; height: 3px; }
+.hud-marker.kill i { height: 3px; box-shadow: 0 0 6px rgba(255,60,30,.8), 0 0 2px #000; }
+.hud-marker.kill.head i { background: #ffb02e; }
+.hud-killtag { position: absolute; left: 50%; top: calc(50% + 34px); transform: translateX(-50%) translateY(6px); opacity: 0; transition: opacity .25s, transform .25s; font: 700 12px/1 "Inter Variable", sans-serif; letter-spacing: .14em; color: #ff6a4a; text-shadow: 0 1px 4px #000; white-space: nowrap; }
+.hud-killtag.on { opacity: 1; transform: translateX(-50%) translateY(0); }
+.hud-killtag.head { color: #ffc23a; }
+.hud-killtag em { font-style: normal; color: #fff; }
+/* ---- the performance test */
+.bench-tag { position: absolute; left: 50%; top: calc(var(--st, 0px) + 14px); transform: translateX(-50%); padding: 6px 12px; border-radius: 6px; background: rgba(6,8,9,.7); font: 700 12px/1 "Inter Variable", sans-serif; letter-spacing: .14em; color: #9bd16b; }
+.bench-tag[hidden] { display: none; }
+.bench .bench-card { max-width: 560px; padding: 0 16px; }
+.bench h2 { font-size: 1.6rem; }
+.bench-nums { display: flex; gap: 22px; justify-content: center; margin: 6px 0 12px; }
+.bench-nums div { display: flex; flex-direction: column; align-items: center; min-width: 110px; }
+.bench-nums b { font: 800 34px/1 "Archivo Variable", sans-serif; color: #9bd16b; }
+.bench-nums span { font-size: 11px; color: rgba(232,239,228,.65); margin-top: 4px; }
+.bench p { margin: 6px 0; font-size: 13px; color: rgba(232,239,228,.75); }
+.bench .advice { font-size: 15px; color: #e8efe4; margin: 12px 0 16px; }
+.bench .menu { display: flex; gap: 10px; justify-content: center; }
+.settings .bench-btn { margin-top: 8px; font: inherit; padding: 8px 14px; border: 1px solid #9bd16b; background: rgba(155,209,107,.15); color: #e8efe4; border-radius: 6px; }

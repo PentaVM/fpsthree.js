@@ -37,7 +37,7 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null }) {
   const solids = player.solids;
   const cam = camera;
 
@@ -311,6 +311,19 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     e.stuck = 0;
     e.deadT = 0;
     e.skill = clamp(0.75 + S.wave * 0.07, 0.75, 1.5);
+    // what kind of fighter: from the second wave some flank, from the third a few rush
+    const r = Math.random();
+    e.role = S.wave >= 3 && r < 0.15 ? "rush" : S.wave >= 2 && r < 0.45 ? "flank" : "cover";
+    e.flankSide = Math.random() < 0.5 ? -1 : 1;
+    e.flanked = false;
+    e.mode = "hunt";
+    e.modeT = 0;
+    e.cover = e.peek = null;
+    e.coverCD = rnd(0.5, 2);
+    e.cycles = e.bursts = 0;
+    e.fellBack = false;
+    e.retreat = false;
+    e.spotted = -99;
     e.sol.reset();
     e.sol.root.visible = true;
     e.sol.root.position.set(e.x, 0, e.z);
@@ -380,6 +393,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     if (S.dead) return;
     S.hp -= dmg;
     S.sinceHit = 0;
+    haptics?.hurt(dmg);
     hud.damage(bearingTo(fromX, fromZ), dmg);
     sound.hurt();
     player.jolt(rnd(0.004, 0.02), rnd(-0.03, 0.03), rnd(-0.04, 0.04), 0.2);
@@ -395,9 +409,126 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     player.aiming = false;
     hud.setAimButton(false);
     player.jolt(-0.2, 0.08, 0.6, 0);
+    haptics?.death();
   }
 
-  // ---- enemy brain: hunt along a path; when he sees the player, stop, aim, shoot bursts
+  // ---- enemy brain. Most of them fight from cover: run to the side of a
+  // container out of the player's line, wait, lean out to fire a burst or two,
+  // duck back, and move on when the cover no longer covers. Some flank wide to
+  // the player's side; a few rush. A wounded one falls back to cover further
+  // off. The first to spot the player calls it over the radio, and the others
+  // near him come to where he was seen.
+  const isEdge = (i, j) => {
+    for (const [di, dj] of NB) {
+      const a = i + di, b = j + dj;
+      if (a < 0 || b < 0 || a >= NX || b >= NZ || blocked[b * NX + a]) return true;
+    }
+    return false;
+  };
+  const freeAt = (x, z) => !blocked[toJ(z) * NX + toI(x)];
+  function findCover(e, px, pz, away = false) {
+    let best = null, bestS = Infinity;
+    const de = Math.hypot(px - e.x, pz - e.z);
+    for (let k = 0; k < 44; k++) {
+      const a = Math.random() * Math.PI * 2, r = 1.5 + Math.random() * (away ? 16 : 11);
+      const i = toI(e.x + Math.cos(a) * r), j = toJ(e.z + Math.sin(a) * r);
+      if (blocked[j * NX + i] || !isEdge(i, j)) continue;
+      const cx = cellX(i), cz = cellZ(j);
+      const dp = Math.hypot(px - cx, pz - cz);
+      if (dp < 9 || dp > 50 || (away && dp < de + 4)) continue;
+      if (lineClear(cx, cz, px, pz)) continue; // seen from there: no cover
+      if (enemies.some((o) => o !== e && o.alive && o.cover && Math.hypot(o.cover[0] - cx, o.cover[1] - cz) < 2.5)) continue;
+      // a place to lean out from: a step to a side, square to the line to the player
+      const ux = (px - cx) / dp, uz = (pz - cz) / dp;
+      let peek = null;
+      for (const st of [1.0, 1.6]) {
+        for (const s of [1, -1]) {
+          const qx = cx - uz * s * st, qz = cz + ux * s * st;
+          if (freeAt(qx, qz) && lineClear(qx, qz, px, pz) && lineClear(cx, cz, qx, qz)) {
+            peek = [qx, qz];
+            break;
+          }
+        }
+        if (peek) break;
+      }
+      if (!peek) continue;
+      // close to him, at his fighting distance from the player (further when falling back)
+      const sc = Math.hypot(cx - e.x, cz - e.z) + Math.abs(dp - (away ? de + 12 : Math.min(de, 24))) * 0.5;
+      if (sc < bestS) (bestS = sc), (best = { cover: [cx, cz], peek });
+    }
+    return best;
+  }
+  function goCover(e, c, retreat = false) {
+    const path = findPath(e.x, e.z, c.cover[0], c.cover[1], 4000);
+    if (!path || path.length > 14) return false;
+    e.cover = c.cover;
+    e.peek = c.peek;
+    e.path = path;
+    e.pathI = 1;
+    e.mode = "toCover";
+    e.modeT = 0;
+    e.cycles = 0;
+    e.retreat = retreat;
+    return true;
+  }
+  const leaveCover = (e, wait = 2) => {
+    e.cover = e.peek = null;
+    e.mode = "hunt";
+    e.modeT = 0;
+    e.coverCD = wait + Math.random() * 1.5;
+    e.repath = 0;
+  };
+  let calloutAt = -9;
+  function callout(e, kind) {
+    for (const o of enemies) {
+      if (o === e || !o.alive || o.sees || Math.hypot(o.x - e.x, o.z - e.z) > 50) continue;
+      o.lastSeen.copy(e.lastSeen);
+      lastSeenTimes.set(o, S.time);
+      o.repath = Math.min(o.repath, 0.3 + Math.random() * 0.6);
+    }
+    if (S.time - calloutAt > 2.5) {
+      calloutAt = S.time;
+      sound.callout?.(Math.hypot(e.x - player.position.x, e.z - player.position.z), panFor(e.x, e.z), kind);
+    }
+  }
+  /** Along his path: the unit way to go (into mv), or false at its end. */
+  const mv = { x: 0, z: 0 };
+  function follow(e) {
+    if (!e.path || e.pathI >= e.path.length) return false;
+    let [wx, wz] = e.path[e.pathI];
+    let d = Math.hypot(wx - e.x, wz - e.z);
+    while (d < 0.7 && e.pathI < e.path.length - 1) {
+      e.pathI++;
+      [wx, wz] = e.path[e.pathI];
+      d = Math.hypot(wx - e.x, wz - e.z);
+    }
+    if (d < 0.3) return false;
+    mv.x = (wx - e.x) / d;
+    mv.z = (wz - e.z) / d;
+    return true;
+  }
+  /** Aim and fire bursts at the player; true while he is shooting. */
+  function engage(e, dt, dist) {
+    e.aimT += dt;
+    if (!(e.aimT > 0.55 / e.skill && e.stagger <= 0)) return false;
+    if (e.burst > 0) {
+      e.fireT -= dt;
+      if (e.fireT <= 0) {
+        e.fireT = 0.11;
+        enemyShoot(e, dist);
+        e.burst--;
+        if (e.burst === 0) (e.burstGap = rnd(0.7, 1.6) / e.skill), e.bursts++;
+      }
+      return true;
+    }
+    e.burstGap -= dt;
+    if (e.burstGap <= 0) {
+      e.burst = 3 + ((Math.random() * 3) | 0);
+      e.fireT = 0;
+    }
+    return false;
+  }
+
   function enemyThink(e, dt) {
     const px = player.position.x, pz = player.position.z;
     const dx = px - e.x, dz = pz - e.z, dist = Math.hypot(dx, dz);
@@ -407,6 +538,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       let see = dist < 85 && !S.dead && lineClear(e.x, e.z, px, pz);
       // the dark and the rain: he sees you at fifty metres, or at any range if you have just fired
       if (see && dist > 52 && S.time - lastShotAt > 1.2) see = false;
+      if (see && !e.sees && S.time - e.spotted > 8) {
+        e.spotted = S.time;
+        e.lastSeen.set(px, 0, pz);
+        callout(e, "contact");
+      }
       e.sees = see;
       if (see) e.lastSeen.set(px, 0, pz);
     }
@@ -416,76 +552,104 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       e.strafe = Math.random() < 0.5 ? -1 : 1;
       e.strafeT = rnd(1.2, 3);
     }
+    e.coverCD -= dt;
+    e.modeT += dt;
     let wantYaw = e.yaw, moveX = 0, moveZ = 0, speed = 0, aim = 0, pitch = 0;
-    if (e.sees && dist < 55) {
-      // combat: face him, aim, fire bursts, sidestep
+    const faceP = () => {
       wantYaw = Math.atan2(-dx, -dz);
-      aim = 1;
       pitch = Math.atan2((player.eyeHeight ?? EYE_H) - 1.45, Math.max(dist, 1));
-      e.aimT += dt;
-      const ready = e.aimT > 0.55 / e.skill && e.stagger <= 0;
-      if (ready) {
-        if (e.burst > 0) {
-          e.fireT -= dt;
-          if (e.fireT <= 0) {
-            e.fireT = 0.11;
-            enemyShoot(e, dist);
-            e.burst--;
-            if (e.burst === 0) e.burstGap = rnd(0.7, 1.6) / e.skill;
-          }
-        } else {
-          e.burstGap -= dt;
-          if (e.burstGap <= 0) {
-            e.burst = 3 + ((Math.random() * 3) | 0);
-            e.fireT = 0;
-          }
+    };
+    // wounded: back to cover further off, once
+    if (e.hp < 45 && !e.fellBack && e.role !== "rush") {
+      e.fellBack = true;
+      const c = findCover(e, px, pz, true);
+      if (c && goCover(e, c, true)) callout(e, "hurt");
+    }
+    if (e.mode === "toCover") {
+      // run to it, rifle half up
+      if (follow(e)) (moveX = mv.x), (moveZ = mv.z), (speed = 3.4), (wantYaw = Math.atan2(-moveX, -moveZ));
+      else (e.mode = "hide"), (e.modeT = 0), (e.hideT = rnd(0.6, 1.6) * (e.retreat ? 2 : 1));
+      aim = 0.35;
+      if (e.modeT > 9) leaveCover(e, 1);
+    } else if (e.mode === "hide" || e.mode === "back") {
+      // behind it: wait, face where the player is, then lean out again
+      if (e.mode === "back") {
+        const d = Math.hypot(e.cover[0] - e.x, e.cover[1] - e.z);
+        if (d > 0.35) (moveX = (e.cover[0] - e.x) / d), (moveZ = (e.cover[1] - e.z) / d), (speed = 2.2);
+        else (e.mode = "hide"), (e.modeT = 0), (e.hideT = rnd(0.8, 2.0) * (e.retreat ? 1.6 : 1));
+      }
+      wantYaw = Math.atan2(-(e.lastSeen.x - e.x), -(e.lastSeen.z - e.z));
+      aim = 0.5;
+      e.aimT = Math.max(0, e.aimT - dt * 2);
+      if (e.mode === "hide") {
+        e.hideT -= dt;
+        if (e.sees && dist < 55) {
+          // the cover no longer covers (the player moved): fight from here and find another
+          faceP();
+          aim = 1;
+          engage(e, dt, dist);
+          if (e.modeT > 1.2) leaveCover(e, 0.5);
+        } else if (e.hideT <= 0) {
+          if (e.cycles >= 3 || dist < 10) leaveCover(e, 2);
+          else (e.mode = "peek"), (e.modeT = 0), (e.bursts = 0);
         }
       }
-      // close in to a fighting distance, sidestep while he shoots
-      if (dist > 28) {
-        const f = 1 / dist;
-        moveX = dx * f;
-        moveZ = dz * f;
-        speed = 1.7;
-      } else if (dist < 9) {
-        moveX = -dx / dist;
-        moveZ = -dz / dist;
-        speed = 1.3;
-      } else if (e.burst === 0) {
-        moveX = (-dz / dist) * e.strafe;
-        moveZ = (dx / dist) * e.strafe;
-        speed = 1.1;
+    } else if (e.mode === "peek") {
+      // lean out to the side, shoot a burst or two, duck back
+      const d = Math.hypot(e.peek[0] - e.x, e.peek[1] - e.z);
+      if (d > 0.3) (moveX = (e.peek[0] - e.x) / d), (moveZ = (e.peek[1] - e.z) / d), (speed = 1.8);
+      aim = 1;
+      if (e.sees) {
+        faceP();
+        const firing = engage(e, dt, dist);
+        if (!firing && (e.bursts >= 1 + (e.cycles & 1) || e.modeT > 3.5)) (e.mode = "back"), (e.modeT = 0), e.cycles++;
+      } else {
+        wantYaw = Math.atan2(-(e.lastSeen.x - e.x), -(e.lastSeen.z - e.z));
+        if (e.modeT > 1.6) leaveCover(e, 0.5); // the player is not where he was
+      }
+      // hit while out: straight back in
+      if (e.stagger > 0 && e.burst === 0) (e.mode = "back"), (e.modeT = 0), e.cycles++;
+    } else if (e.sees && dist < 55) {
+      // in the open: face him, aim, fire bursts, sidestep; then look for cover
+      faceP();
+      aim = 1;
+      const firing = engage(e, dt, dist);
+      const far = e.role === "rush" ? 12 : 28, close = e.role === "rush" ? 4 : 9;
+      if (dist > far) (moveX = dx / dist), (moveZ = dz / dist), (speed = e.role === "rush" ? 2.6 : 1.7);
+      else if (dist < close) (moveX = -dx / dist), (moveZ = -dz / dist), (speed = 1.3);
+      else if (!firing) (moveX = (-dz / dist) * e.strafe), (moveZ = (dx / dist) * e.strafe), (speed = e.role === "rush" ? 2 : 1.1);
+      if (e.role !== "rush" && e.coverCD <= 0 && e.burst === 0) {
+        e.coverCD = 3 + Math.random() * 2;
+        const c = findCover(e, px, pz);
+        if (c) goCover(e, c);
       }
     } else {
       e.aimT = Math.max(0, e.aimT - dt * 2);
       e.burst = 0;
-      // hunt: along the path to where he last knew you were, or to you
+      // hunt: along the path to where he last knew you were, or to you;
+      // a flanker first swings wide to the player's side
       e.repath -= dt;
       if (e.repath <= 0 || !e.path) {
         e.repath = rnd(1.6, 3);
-        const tx = e.sees ? px : e.lastSeen.x || px, tz = e.sees ? pz : e.lastSeen.z || pz;
+        let tx = e.lastSeen.x || px, tz = e.lastSeen.z || pz;
         // not seen for a while: come looking where you are
-        const target = S.time - lastSeenAt(e) > 6 ? [px, pz] : [tx, tz];
-        const path = findPath(e.x, e.z, target[0], target[1], 7000);
+        if (S.time - lastSeenAt(e) > 6) (tx = px), (tz = pz);
+        if (e.role === "flank" && !e.flanked) {
+          const y = player.yawSmooth, side = e.flankSide;
+          const fx = px + Math.cos(y) * 13 * side + Math.sin(y) * 4, fz = pz - Math.sin(y) * 13 * side + Math.cos(y) * 4;
+          if (Math.hypot(fx - e.x, fz - e.z) < 5 || e.modeT > 25 || !freeAt(fx, fz)) e.flanked = true;
+          else (tx = fx), (tz = fz);
+        }
+        const path = findPath(e.x, e.z, tx, tz, 7000);
         if (path) (e.path = path), (e.pathI = 1);
       }
-      if (e.path && e.pathI < e.path.length) {
-        let [wx, wz] = e.path[e.pathI];
-        let d = Math.hypot(wx - e.x, wz - e.z);
-        while (d < 0.7 && e.pathI < e.path.length - 1) {
-          e.pathI++;
-          [wx, wz] = e.path[e.pathI];
-          d = Math.hypot(wx - e.x, wz - e.z);
-        }
-        if (d > 0.3) {
-          moveX = (wx - e.x) / d;
-          moveZ = (wz - e.z) / d;
-          speed = dist > 20 ? 3.3 : 2.2;
-          wantYaw = Math.atan2(-moveX, -moveZ);
-          pitch = 0;
-        }
-        aim = dist < 30 ? 0.6 : 0;
+      if (follow(e)) {
+        moveX = mv.x;
+        moveZ = mv.z;
+        speed = dist > 20 || e.role === "flank" ? 3.3 : 2.2;
+        wantYaw = Math.atan2(-moveX, -moveZ);
       }
+      aim = dist < 30 ? 0.6 : 0;
     }
     // turn
     let dy = wantYaw - e.yaw;
@@ -503,10 +667,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     pushOutSolid(tmpV);
     e.x = tmpV.x;
     e.z = tmpV.z;
-    // stuck? ask for a new path
+    // stuck? ask for a new path (out of cover, if that is where he was going)
     e.stuck += dt;
     if (e.stuck > 1) {
-      if (Math.hypot(e.x - e.lastX, e.z - e.lastZ) < 0.25 && sp > 0.5) e.repath = 0;
+      if (Math.hypot(e.x - e.lastX, e.z - e.lastZ) < 0.25 && sp > 0.5) {
+        e.repath = 0;
+        if (e.mode !== "hunt") leaveCover(e, 1);
+      }
       e.lastX = e.x;
       e.lastZ = e.z;
       e.stuck = 0;
@@ -627,7 +794,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       sound.impact(tBest, panFor(target.x, target.z), "body");
       const kill = target.hp <= 0;
       hud.hitMarker(kill, part === "head");
-      sound.hitConfirm(kill);
+      sound.hitConfirm(kill, part === "head");
+      haptics?.hit(kill, part === "head");
       if (part === "head") S.headshots += kill ? 1 : 0;
       // the bullet's way in his own frame, and the side it came from
       const c = Math.cos(target.yaw), sn = Math.sin(target.yaw);
@@ -655,6 +823,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
     player.shake?.(0.35 * k);
     vm.fire(S.mag === 0);
+    haptics?.fire();
     fx.casing(vm.eject);
     S.inRow = S.time - lastRoundAt < 0.2 ? S.inRow + 1 : 1;
     lastRoundAt = S.time;
@@ -692,6 +861,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   /** The hands' reload, step by step (viewmodel.js calls this through main.js). */
   function vmEvent(name) {
     if (name === "release" || name === "pouch" || name === "seat" || name === "slap") sound.reload(name);
+    if (name === "seat" || name === "slap") haptics?.reload();
     // the head follows the hands a little: a nod as the magazine seats, a flinch at the bolt catch
     if (name === "seat") player.jolt?.(-0.006, 0.002, 0.004, 0);
     if (name === "slap") player.jolt?.(0.004, -0.003, -0.006, 0);
@@ -776,6 +946,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     lineClear,
     rayWall,
     nav: { blocked, NX, NZ, GRID },
+    /** A path of (x, z) points through the yard, or null (bench.js). */
+    findPath,
     update(dt) {
       if (S.paused) {
         hud.update(dt, S.hp / TUNE.playerHP);
@@ -864,10 +1036,19 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         }
         sph.center.set(e.x, 1, e.z);
         sph.radius = 1.4;
-        const near = Math.hypot(e.x - player.position.x, e.z - player.position.z) < 12;
+        const dist = Math.hypot(e.x - player.position.x, e.z - player.position.z);
+        const near = dist < 12;
         const visible = near || frustum.intersectsSphere(sph);
         r.visible = visible;
-        if (visible) e.sol.update(dt, { speed: e.dying ? 0 : e.speed, aim: e.dying ? 0 : e.aim, pitch: e.pitch || 0 });
+        if (!visible) continue;
+        // how big he is on the screen: his distance over the sight's magnification.
+        // Small, the light model; very small, his pose every other frame
+        const seen = dist / (1 + Math.max(0, (vm.magnification || 1) - 1) * vm.aimAmount);
+        e.sol.detail(e.sol.far ? seen > 20 : seen > 24);
+        e.animDt = (e.animDt || 0) + dt;
+        if (seen > 48 && !e.dying && (e.animTick = !e.animTick)) continue;
+        e.sol.update(e.animDt, { speed: e.dying ? 0 : e.speed, aim: e.dying ? 0 : e.aim, pitch: e.pitch || 0 });
+        e.animDt = 0;
       }
       // ---- effects
       // smoke curls from the suppressor after a string of shots

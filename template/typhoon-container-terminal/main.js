@@ -29,6 +29,8 @@ import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
 import { createMinimap } from "./minimap.js";
 import { createAimAssist } from "./aimassist.js";
+import { createHaptics } from "./haptics.js";
+import { createBench } from "./bench.js";
 import { createSettingsMenu } from "./menu.js";
 import { settings } from "./settings.js";
 import { createGunSound } from "./gunsound.js";
@@ -320,13 +322,14 @@ async function build() {
       { kind: "can", x: 33, z: -7.1, ry: 0.5 }, { kind: "can", x: 18.5, z: -2.0, ry: 2.2 }, { kind: "can", x: 28.0, z: -6.2, ry: 1.4, down: true },
     ],
   });
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose });
+  const haptics = createHaptics();
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics });
   // the radar in the corner: the yard's walls from the soldiers' own path grid
   const minimap = createMinimap(ui, { nav: game.nav });
   const assist = createAimAssist({ player, game });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -539,6 +542,7 @@ function render(t, dt, draws) {
     const pl = world.player;
     world.assist.update(dt, { strength: settings.get("aimAssist"), aiming: pl.aiming, turning: pl.active || pl.speed > 0.3, eyeY: pl.eyeHeight });
   }
+  bench?.update(dt);
   world.player.update(dt, time, DURATION);
   camera.updateMatrixWorld();
   world.game.update(dt);
@@ -811,12 +815,13 @@ function togglePause() {
     stage.play();
   }
 }
-let pauseEl, menu;
+let pauseEl, menu, bench;
 
 // ---- the player's settings, applied to everything they touch
 function applySettings() {
   if (!world) return;
   const S = settings.all;
+  world.haptics.configure({ strength: S.vibration });
   world.post.look({ ev: S.brightness, sharpen: S.sharpen, grain: S.grain, wet: S.wetLens, vignette: S.vignette, clarity: S.clarity, bloom: S.bloom });
   world.player.configure({ sens: S.sens, aimSens: S.aimSens, invertY: S.invertY, bob: S.headBob, crouchToggle: S.crouchToggle, sprintToggle: S.sprintToggle, gyro: S.gyro, gyroSens: S.gyroSens });
   world.vm.sway = S.weaponSway;
@@ -877,7 +882,16 @@ function setupUI() {
     world.game.restart();
   });
   ui.append(pauseEl);
-  menu = createSettingsMenu(ui, {});
+  bench = world.bench = createBench({ ui, world, quality, govScale: () => gov.scale, onEnd: () => {} });
+  menu = createSettingsMenu(ui, {
+    onBench() {
+      // from the pause menu's settings: out of the menus, into the yard, walking
+      menu.close();
+      if (!stage.playing) togglePause();
+      if (document.pointerLockElement) document.exitPointerLock();
+      bench.start();
+    },
+  });
   applySettings();
   const soundBtn = document.getElementById("sound");
   const syncSound = () => {

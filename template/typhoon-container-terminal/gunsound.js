@@ -209,6 +209,60 @@ export function createGunSound() {
       click(out, t + 0.3, 2100, 0.9, 0.02);
       ring(out, t + 0.3, 1750, 0.05, 0.12, [1, 2.4, 4.1]);
     },
+    /** A hostile on his radio (kind: "contact" | "hurt"): a squelch, a few
+     *  clipped syllables through a narrow band, the squelch again. Words of no
+     *  language: the voice is a buzz through two moving formants. */
+    callout(dist = 20, pan = 0, kind = "contact") {
+      if (!live()) return;
+      const out = chain(pan * 0.8);
+      out.gain.value = Math.min(0.5, 3.2 / (1 + dist * 0.12));
+      const t0 = ctx.currentTime + Math.min(0.25, dist / 340);
+      // the radio's band and its overdriven little speaker
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.value = 420;
+      const lp = ctx.createBiquadFilter();
+      lp.type = "lowpass";
+      lp.frequency.value = 2800;
+      const sh = ctx.createWaveShaper();
+      const curve = new Float32Array(256);
+      for (let i = 0; i < 256; i++) curve[i] = Math.tanh(((i / 255) * 2 - 1) * 3.5);
+      sh.curve = curve;
+      hp.connect(sh).connect(lp).connect(out);
+      burst(out, t0, 0.07, 2400, 1800, 0.8, 0.35); // squelch open
+      const n = kind === "hurt" ? 3 : 4 + ((Math.random() * 3) | 0);
+      const voice = ctx.createOscillator();
+      voice.type = "sawtooth";
+      const f1 = ctx.createBiquadFilter(), f2 = ctx.createBiquadFilter();
+      f1.type = f2.type = "bandpass";
+      f1.Q.value = 6;
+      f2.Q.value = 8;
+      const gate = ctx.createGain();
+      gate.gain.value = 0;
+      voice.connect(f1).connect(gate);
+      voice.connect(f2).connect(gate);
+      gate.connect(hp);
+      const base = kind === "hurt" ? 165 : 128 + Math.random() * 25;
+      const VOW = [[700, 1200], [400, 2000], [550, 1700], [300, 2300], [650, 1000]];
+      let t = t0 + 0.08;
+      voice.frequency.setValueAtTime(base, t);
+      for (let i = 0; i < n; i++) {
+        const d = 0.07 + Math.random() * 0.09, v = VOW[(Math.random() * VOW.length) | 0];
+        f1.frequency.setValueAtTime(v[0], t);
+        f2.frequency.setValueAtTime(v[1], t);
+        voice.frequency.linearRampToValueAtTime(base * (1 + (i === n - 1 ? -0.15 : (Math.random() - 0.3) * 0.25)), t + d);
+        gate.gain.setValueAtTime(0, t);
+        gate.gain.linearRampToValueAtTime(1.6, t + 0.012);
+        gate.gain.setValueAtTime(1.6, t + d - 0.015);
+        gate.gain.linearRampToValueAtTime(0, t + d);
+        // a consonant now and then: a hiss into the band
+        if (Math.random() < 0.45) burst(hp, t, 0.035, 4200, 3000, 1.5, 0.5);
+        t += d + 0.02 + Math.random() * 0.05;
+      }
+      voice.start(t0 + 0.08);
+      voice.stop(t + 0.05);
+      burst(out, t + 0.02, 0.12, 2600, 1500, 0.7, 0.3); // squelch close
+    },
     /** Knees down (or up): kit settling, a knee pad on wet concrete. */
     crouch(down) {
       if (!live()) return;
@@ -289,7 +343,7 @@ export function createGunSound() {
       thump(out, ctx.currentTime, 90, 45, 0.18, 1.1);
       burst(out, ctx.currentTime, 0.18, 700, 200, 0.7, 0.5, "lowpass");
     },
-    hitConfirm(kill) {
+    hitConfirm(kill, head = false) {
       if (!ctx || ctx.state !== "running") return;
       const out = chain(0);
       const t = ctx.currentTime;
@@ -298,6 +352,8 @@ export function createGunSound() {
       click(out, t, 2600, 0.9, 0.025);
       click(out, t + 0.012, 1800, 0.6, 0.03);
       if (kill) (thump(out, t + 0.01, 140, 60, 0.12, 0.8), ring(out, t + 0.02, 1320, 0.08, 0.25, [1, 2, 3.01]));
+      // the head: a higher, glassier ping on top
+      if (head) ring(out, t + 0.015, 2480, kill ? 0.1 : 0.07, 0.3, [1, 2.01, 3.4]);
     },
     /** The reload's sounds, each at its moment in the hands' motion (viewmodel.js). */
     reload(step) {

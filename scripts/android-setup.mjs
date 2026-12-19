@@ -21,6 +21,11 @@ if (!manifest.includes("sensorLandscape")) {
   manifest = manifest.replace("<activity", '<activity\n            android:screenOrientation="sensorLandscape"\n            android:hardwareAccelerated="true"');
   await writeFile(manifestPath, manifest);
 }
+// the vibration motor (haptics.js: navigator.vibrate)
+if (!manifest.includes("android.permission.VIBRATE")) {
+  manifest = manifest.replace("</manifest>", '    <uses-permission android:name="android.permission.VIBRATE" />\n</manifest>');
+  await writeFile(manifestPath, manifest);
+}
 
 // ---- MainActivity: immersive fullscreen, screen on, media plays without a gesture
 const javaPath = join(root, "android", "app", "src", "main", "java", "dev", "tifon", "shooter", "MainActivity.java");
