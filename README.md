@@ -13,6 +13,17 @@ agujero en el acero de los contenedores; agua, gravilla y cráter en el suelo; n
 los cuerpos. Trazadoras cada cuatro balas. Recarga táctica (con bala en recámara, 30+1) o en vacío (con
 golpe al retén del cerrojo), con el cargador vacío cayendo al suelo.
 
+Las manos agarran el fusil de verdad: los vértices del propio guante hacen de hitbox, la palma se apoya
+sobre la empuñadura y el guardamanos hasta tocarlos, y cada falange se cierra hasta topar con la malla del
+arma (el índice entra en el guardamonte y se apoya en el gatillo). El fusil va alto en pantalla y responde
+al movimiento con muelles: inercia al girar y al acelerar, cabeceo con cada paso, balanceo en reposo,
+animación al sacarlo y postura de carrera. La cámara también se inclina al girar y al moverse de lado,
+cabecea al frenar, se hunde con cada pisada, tiembla con cada disparo y con cada herida, y abre el campo
+de visión al correr.
+
+Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
+vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.
+
 ## Jugar en el ordenador
 
 ```bash
@@ -64,9 +75,10 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 ## Estructura
 
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
-  `viewmodel.js` + `armsrig.js` (fusil y brazos en pantalla, recarga), `rifle.js` (el AR-15 y su mira),
+  `viewmodel.js` + `armsrig.js` + `grasp.js` (fusil y brazos en pantalla, agarre con colisión, recarga), `rifle.js` (el AR-15 y su mira),
   `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
-  humo, sangre, impactos, trazadoras), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
+  humo, sangre, impactos, trazadoras), `physprops.js` (objetos con física), `player.js` (movimiento y
+  cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento
   de la recarga (`?view=side&reload=1.2`).

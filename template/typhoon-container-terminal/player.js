@@ -49,6 +49,10 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   let aiming = false, dead = false;
   // recoil and hits kick the view: a spring that settles back, plus a share that stays
   const kick = { pitch: 0, yaw: 0, roll: 0, vp: 0, vy: 0, vr: 0 };
+  // the body's motion as the camera feels it: velocity (world), sideways and forward
+  // speed (the body's own frame), the turn, the run, and a shake that dies away
+  const vel = new THREE.Vector3();
+  const dyn = { fwd: 0, side: 0, accel: 0, turn: 0, run: 0, tilt: 0, nod: 0, shake: 0, lastYaw: null, lastFwd: 0 };
   const keys = new Set();
   const move = new THREE.Vector2();
   const look = new THREE.Vector2();
@@ -132,6 +136,18 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     },
     /** Throw the view: pitch up, yaw and roll sideways (radians); a share of the
      *  pitch and yaw stays, as recoil climbs. */
+    /** A short tremor of the view (a shot's blast, a hit close by): 0..1. */
+    shake(a) {
+      dyn.shake = Math.min(1, dyn.shake + a);
+    },
+    /** The body's velocity (world, m/s). */
+    get velocity() {
+      return vel;
+    },
+    /** fwd, side (m/s in the body's frame), turn (rad/s), run (0..1), smoothed. */
+    get motion() {
+      return dyn;
+    },
     jolt(p, y = 0, r = 0, keep = 0.35) {
       kick.vp += p * 10;
       kick.vy += y * 10;
@@ -248,6 +264,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         move.set(mx, mz);
         const target = (aiming ? WALK * 0.62 : run ? RUN : WALK) * Math.min(1, len);
         speed += (target - speed) * (1 - Math.exp(-dt / 0.18));
+        const px = pos.x, pz = pos.z;
         if (len > 0.01) {
           const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
           const rx = Math.cos(yaw), rz = -Math.sin(yaw);
@@ -258,6 +275,20 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         // the wind pushes you inland in the open, a little
         pos.z += storm * 0.12 * dt * (pos.z < -36 ? 1 : 0.2);
         collide(pos);
+        // what actually moved (walls stop it), in the body's frame
+        if (dt > 0) vel.set((pos.x - px) / dt, 0, (pos.z - pz) / dt);
+        const fwd = -Math.sin(yaw) * vel.x - Math.cos(yaw) * vel.z, side = Math.cos(yaw) * vel.x - Math.sin(yaw) * vel.z;
+        const kv = 1 - Math.exp(-dt / 0.12);
+        const accel = dt > 0 ? (fwd - dyn.lastFwd) / dt : 0;
+        dyn.lastFwd = fwd;
+        dyn.fwd += (fwd - dyn.fwd) * kv;
+        dyn.side += (side - dyn.side) * kv;
+        dyn.accel += (THREE.MathUtils.clamp(accel, -14, 14) - dyn.accel) * (1 - Math.exp(-dt / 0.08));
+        if (dyn.lastYaw === null) dyn.lastYaw = yaw;
+        const turn = dt > 0 ? (yaw - dyn.lastYaw) / dt : 0;
+        dyn.lastYaw = yaw;
+        dyn.turn += (THREE.MathUtils.clamp(turn, -8, 8) - dyn.turn) * (1 - Math.exp(-dt / 0.1));
+        dyn.run += ((speed > 3.4 && !aiming ? 1 : 0) - dyn.run) * (1 - Math.exp(-dt / 0.25));
       }
       // the kick spring: recoil and hits throw the view, then it settles
       {
@@ -287,11 +318,24 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       const buffet = calm ? 0 : (smoothNoise(t * 9.7, 2) * 0.6 + smoothNoise(t * 15.3, 4) * 0.4) * gust * 0.004;
       const lean = calm ? 0 : smoothNoise(t * 0.7, 9) * storm * 0.006;
       const right = new THREE.Vector3(Math.cos(yawS), 0, -Math.sin(yawS));
-      camera.position.set(pos.x, EYE + bob, pos.z).addScaledVector(right, sway);
+      // the body's weight in the view: it leans into a strafe and a turn, nods
+      // back as it sets off and forward as it stops, and each footfall lands
+      const live = calm ? 0 : 1;
+      const tiltTo = (-dyn.side * 0.011 - dyn.turn * 0.012) * (aiming ? 0.4 : 1) * live;
+      dyn.tilt += (THREE.MathUtils.clamp(tiltTo, -0.05, 0.05) - dyn.tilt) * (1 - Math.exp(-dt / 0.14));
+      const nodTo = THREE.MathUtils.clamp(-dyn.accel * 0.0028, -0.025, 0.025) * live * (aiming ? 0.4 : 1);
+      dyn.nod += (nodTo - dyn.nod) * (1 - Math.exp(-dt / 0.1));
+      // the foot lands at the bottom of the bounce: a short, sharp dip
+      const land = Math.pow(Math.max(0, -Math.cos(phase)), 6) * amp;
+      // a shot's tremor: fast, small, gone in a moment
+      dyn.shake *= Math.exp(-dt / 0.07);
+      const sh = dyn.shake * live;
+      const tremor = (f, o) => Math.sin(t * f + o) * sh;
+      camera.position.set(pos.x, EYE + bob - land * 0.006, pos.z).addScaledVector(right, sway);
       eul.set(
-        pitchS + kick.pitch + Math.sin(phase) * 0.004 * amp + buffet * 0.7,
-        yawS + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet,
-        kick.roll + Math.sin(phase * 0.5) * 0.012 * amp + lean + buffet * 1.3,
+        pitchS + kick.pitch + Math.sin(phase) * 0.004 * amp - land * 0.006 + dyn.nod + buffet * 0.7 + tremor(91, 0) * 0.0035,
+        yawS + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet + tremor(77, 1.3) * 0.003,
+        kick.roll + Math.sin(phase * 0.5) * 0.012 * amp + lean + buffet * 1.3 + dyn.tilt + tremor(63, 2.1) * 0.005,
       );
       tmpQ.setFromEuler(eul);
       camera.quaternion.copy(tmpQ);

@@ -24,6 +24,7 @@ import { loadRifleModel } from "./rifle.js";
 import { loadSoldierModel, createPlayerBody } from "./soldiermodel.js";
 import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
+import { createPhysProps } from "./physprops.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
 import { createGunSound } from "./gunsound.js";
@@ -294,10 +295,21 @@ async function build() {
     onRestart: () => world?.game.restart(),
     onPause: () => togglePause(),
   });
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx });
+  // loose things down the lane from where the player starts: they fall, roll and fly when shot or walked into
+  const loose = createPhysProps({
+    scene, mats, solids: player.solids, sound: gun,
+    spots: [
+      { kind: "cone", x: 34.5, z: -6.2, ry: 0.3 }, { kind: "cone", x: 33.8, z: -2.9, ry: 1.2 }, { kind: "cone", x: 31, z: -6.6, ry: 2 },
+      { kind: "cone", x: 27.5, z: -2.6, ry: 0.7 }, { kind: "cone", x: 24, z: -6.4, ry: 2.6, down: true }, { kind: "cone", x: 20.5, z: -3.0, ry: 0.1 },
+      { kind: "drum", x: 29.4, z: -2.5 }, { kind: "drum", x: 28.7, z: -2.2, ry: 1 }, { kind: "drum", x: 22, z: -2.2, ry: 0.4, down: true },
+      { kind: "crate", x: 26.0, z: -3.0, ry: 0.15 }, { kind: "crate", x: 16, z: -6.8, ry: -0.4 }, { kind: "crate", x: 15.4, z: -2.4, ry: 0.9 },
+      { kind: "can", x: 33, z: -7.1, ry: 0.5 }, { kind: "can", x: 18.5, z: -2.0, ry: 2.2 }, { kind: "can", x: 28.0, z: -6.2, ry: 1.4, down: true },
+    ],
+  });
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -500,15 +512,18 @@ function render(t, dt, draws) {
   world.player.update(dt, time, DURATION);
   camera.updateMatrixWorld();
   world.game.update(dt);
-  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, events: world.game.vmEvent });
+  world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, motion: world.player.motion, events: world.game.vmEvent });
   world.fx.update(dt, world.vm.cam);
+  world.loose.update(dt, world.player.dead ? null : world.player);
   // at the riflescope's sight the world is seen through its glass: magnified
   // SCOPE_MAG times at the centre, and drawn nearly straight (the action
   // cam's barrel distortion is the chest camera's, not the scope's)
   {
     const a = THREE.MathUtils.smoothstep(world.vm.aimAmount, 0, 1);
     const k = LENS_K + (0.12 - LENS_K) * a;
-    const centre = Math.tan(THREE.MathUtils.degToRad(FOV_HIP / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(SCOPE_MAG, -a);
+    // running opens the view a little (the head goes forward, the eyes go wide)
+    const run = (world.player.motion?.run ?? 0) * (1 - a);
+    const centre = Math.tan(THREE.MathUtils.degToRad((FOV_HIP + run * 7) / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(SCOPE_MAG, -a);
     uniforms.uLensK.value = k;
     const fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
     if (Math.abs(fov - camera.fov) > 1e-4) {

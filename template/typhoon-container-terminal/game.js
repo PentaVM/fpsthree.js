@@ -37,7 +37,7 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null }) {
   const solids = player.solids;
   const cam = camera;
 
@@ -376,6 +376,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) 
     hud.damage(bearingTo(fromX, fromZ), dmg);
     sound.hurt();
     player.jolt(rnd(0.004, 0.02), rnd(-0.03, 0.03), rnd(-0.04, 0.04), 0.2);
+    player.shake?.(0.9);
     if (S.hp <= 0) die();
   }
 
@@ -600,6 +601,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) 
       t = rayCyl(rayOrigin, rayDir, e.x, e.z, BODY.legR, BODY.legY0, BODY.legY1);
       if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "legs");
     }
+    // the loose things on the apron (physprops.js): a round that meets one first pushes it
+    const prop = props?.raycast(rayOrigin, rayDir, tBest);
+    if (prop) (tBest = prop.t), (target = null), (surface = "prop");
     hitP.copy(rayOrigin).addScaledVector(rayDir, tBest);
     // where the muzzle is drawn, carried into the world (effects.js)
     fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
@@ -628,6 +632,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) 
         target.sees = true;
         target.seeT = 0.5;
       }
+    } else if (surface === "prop") {
+      const kind = props.shoot(prop, rayDir);
+      fx.impact(hitP, prop.normal, kind, rayDir);
+      sound.impact(tBest, 0, kind);
     } else if (surface) {
       fx.impact(hitP, surface === "ground" ? UPN : wallNrm, surface, rayDir);
       sound.impact(tBest, 0, surface);
@@ -637,6 +645,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) 
     // the kick: up, a little sideways, less at the sight
     const k = 1 - aimK * 0.35;
     player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
+    player.shake?.(0.35 * k);
     vm.fire(S.mag === 0);
     fx.casing(vm.eject);
     S.inRow = S.time - lastRoundAt < 0.2 ? S.inRow + 1 : 1;
@@ -699,6 +708,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx }) 
     S.reserve = TUNE.reserve;
     S.reloadT = -1;
     vm.refill?.();
+    vm.draw?.();
+    props?.reset();
     S.cooldown = 0;
     S.spread = 0;
     S.dead = false;

@@ -2,7 +2,7 @@
 
 Este juego se basa en **Typhoon Container Port: Photoreal Chest Cam 1.1.0** (SkillBay, licencia MIT):
 el entorno (terminal de contenedores, luces, lluvia, niebla volumétrica, cámara de pecho y todo el
-postproceso) es de ese proyecto. Se le añadieron: jugabilidad, enemigos con IA, HUD y controles táctiles,
+postproceso) es de ese proyecto. Se le añadieron: jugabilidad, enemigos con IA, HUD y controles táctiles, objetos con física,
 y se quitaron el paseo automático, la tarjeta de título, el modo captura y las notas de muestra.
 
 ## Modelos 3D (archivos en `template/typhoon-container-terminal/assets/`)
@@ -22,7 +22,8 @@ Cambios hechos a los modelos:
   silenciador para animarlos; el silenciador se ensancha a 40 mm de diámetro; el ocular de la mira lleva
   una retícula dibujada por shader; el cartucho del modelo se usa entero (la bala en los labios del cargador) y cortado en
   la boca de la vaina (casquillos expulsados). Los brazos del jugador son las mangas y guantes del
-  soldado (`soldier.glb`), posados con IK; su cuerpo es el mismo soldado sin cabeza, brazos ni pecho.
+  soldado (`soldier.glb`), posados con IK y con los dedos cerrados contra la malla del fusil (los vértices
+  del guante hacen de colisión); su cuerpo es el mismo soldado sin cabeza, brazos ni pecho.
   Los enemigos se posan por código (IK de brazos, zancada, dedos, caída al morir). Las animaciones del
   soldado no se usan.
 

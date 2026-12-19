@@ -14,6 +14,7 @@ import * as THREE from "three";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { createRifle, gltfLoader } from "./rifle.js";
 import { armFromBones, solveArm, POSE0 } from "./armsrig.js";
+import { measureHand } from "./grasp.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Qn = () => new THREE.Quaternion();
@@ -514,6 +515,10 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   wrapper.updateMatrixWorld(true);
   const R = rig(inner, wrapper);
   const L = R.mkArm("L"), Rr = R.mkArm("R");
+  // the gloves' own shape, measured at rest, for grips that touch (grasp.js)
+  const gloves = [];
+  inner.traverse((o) => o.isSkinnedMesh && matName(o) === "Mark_Gloves_1" && gloves.push(o));
+  const shapes = { L: measureHand(inner, L, gloves, wrapper.scale.x), R: measureHand(inner, Rr, gloves, wrapper.scale.x) };
   // the shoulders' rest midpoint, in the wrapper's frame (before any placing)
   const mid = R.restP.get(R.B.upL).clone().add(R.restP.get(R.B.upR)).multiplyScalar(0.5);
   const toInner = new THREE.Matrix4();
@@ -522,12 +527,14 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   const blendPose = (a, b, k) => ({
     ...a,
     fingers: a.fingers.map((f, i) => f.map((v, j) => v + (b.fingers[i][j] - v) * k)),
+    splay: a.splay || b.splay ? [0, 1, 2, 3, 4].map((i) => (a.splay?.[i] || 0) + ((b.splay?.[i] || 0) - (a.splay?.[i] || 0)) * k) : undefined,
     thumb: a.thumb.map((v, j) => v + (b.thumb[j] - v) * k),
   });
   return {
     group,
     poses,
     blendPose,
+    shapes,
     meshes: (() => {
       const out = [];
       inner.traverse((o) => o.isMesh && o.visible && out.push(o));
@@ -553,7 +560,7 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
       group.updateMatrixWorld(true);
       toInner.copy(wrapper.matrix).invert();
       const arm = side === "L" ? L : Rr;
-      solveArm(arm, toInner, R.where(arm.S, V(0, 0, 0)), hand, pole, p, false);
+      return solveArm(arm, toInner, R.where(arm.S, V(0, 0, 0)), hand, pole, p, false);
     },
   };
 }

@@ -110,17 +110,19 @@ export function solveArm(arm, toInner, shoulder, hand, pole, pose, moveShoulder 
     setWorld(H, qH, qW);
   }
   const axis = new THREE.Vector3().crossVectors(arm.f0, arm.n0).normalize();
-  const curlChain = (bones, angles, ax, pQ) => {
+  // a finger closes about the knuckles' axis; it may also turn aside at the knuckle (about the palm's normal)
+  const curlChain = (bones, angles, ax, pQ, splay = 0) => {
     let cum = 0, pq = pQ;
+    const side = new THREE.Quaternion().setFromAxisAngle(arm.n0, splay);
     for (let i = 0; i < bones.length; i++) {
       cum += angles[i] || 0;
-      const wq = Rd.clone().multiply(new THREE.Quaternion().setFromAxisAngle(ax, cum)).multiply(rest.get(bones[i]).q);
+      const wq = Rd.clone().multiply(side).multiply(new THREE.Quaternion().setFromAxisAngle(ax, cum)).multiply(rest.get(bones[i]).q);
       setWorld(bones[i], wq, pq);
       pq = wq;
     }
   };
-  for (let i = 0; i < 4; i++) curlChain(arm.fingers[i], pose.fingers[i], axis, qH);
-  curlChain(arm.thumb, pose.thumb, pose.thumbAxis ? pose.thumbAxis(arm) : axis, qH);
+  for (let i = 0; i < 4; i++) curlChain(arm.fingers[i], pose.fingers[i], axis, qH, pose.splay?.[i] || 0);
+  curlChain(arm.thumb, pose.thumb, pose.thumbAxis ? pose.thumbAxis(arm) : axis, qH, pose.splay?.[4] || 0);
   return { elbow, wrist, reach: d, dd };
 }
 

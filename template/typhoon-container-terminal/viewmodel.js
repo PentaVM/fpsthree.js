@@ -20,6 +20,7 @@
 import * as THREE from "three";
 import { createRifle, createMagazine, RIFLE, rifleModel } from "./rifle.js";
 import { createFirstPersonArms, GRIP, handFrame } from "./soldiermodel.js";
+import { makeCollider, solveGrasp } from "./grasp.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -38,17 +39,17 @@ const EYE_RELIEF = 0.085;
 
 // Carries, in the camera's space: the rifle's origin (the trigger, on the bore) and its turn.
 export const POSE = {
-  hip: { pos: V(0.12, -0.165, -0.31), yaw: 0.22, pitch: 0.02, roll: -0.09 },
+  hip: { pos: V(0.09, -0.08, -0.29), yaw: 0.11, pitch: 0.04, roll: -0.055 },
   aim: { pos: V(-RIFLE.ocular.x, -RIFLE.ocular.y, -EYE_RELIEF - RIFLE.ocular.z), yaw: 0, pitch: 0, roll: 0 },
-  sprint: { pos: V(0.05, -0.2, -0.24), yaw: 0.62, pitch: -0.3, roll: 0.25 },
+  sprint: { pos: V(0.07, -0.12, -0.26), yaw: 0.55, pitch: -0.2, roll: 0.3 },
 };
 // the shoulders' midpoint, under and behind the chest camera; they come
 // forward into the sight picture
-export const SHOULDERS = { hip: V(0.0, -0.15, 0.09), aim: V(0.02, -0.12, 0.03) };
+export const SHOULDERS = { hip: V(0.0, -0.1, 0.1), aim: V(0.02, -0.12, 0.03) };
 const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
 
 // the rifle's turn and shift through a reload
-export const RT = { x: -0.07, y: 0.11, z: -0.02, roll: -0.4, pitch: 0.12, yaw: 0.45 };
+export const RT = { x: -0.06, y: 0.035, z: -0.05, roll: -0.4, pitch: 0.12, yaw: 0.45 };
 // ---- the reload, as times in seconds
 const RELOAD = {
   tac: { T: 2.35, release: 0.42, pouch: 0.78, seat: 1.42, back: 1.62, slap: -1 },
@@ -62,6 +63,27 @@ function spring(x, v, target, dt, freq) {
   const h = dt / n;
   for (let i = 0; i < n; i++) {
     v.addScaledVector(x.clone().sub(target), -w * w * h).addScaledVector(v, -2 * w * h);
+    x.addScaledVector(v, h);
+  }
+}
+
+// The hands' frames on the rifle (its space), found by grasp.js's planGrasp
+// against the rifle's own mesh (the lookdev page, _vm.html, finds them again):
+// the right hand round the pistol grip, the left under the handguard, the left
+// round the magazine. Seated and closed on the metal when the rifle is built.
+const PLANNED = {
+  R: [-0.11476, 0.81764, -0.56418, 0, 0.17996, -0.54142, -0.82127, 0, -0.97696, -0.19577, -0.08501, 0, 0.04501, -0.01426, 0.13707, 1],
+  L: [0.43816, -0.04258, 0.89789, 0, 0.89821, 0.05962, -0.4355, 0, -0.03499, 0.99731, 0.06436, 0, -0.06112, -0.06799, -0.26446, 1],
+  mag: [0.04309, -0.79182, 0.60923, 0, 0.13996, -0.599, -0.78842, 0, 0.98922, 0.11924, 0.08501, 0, -0.06095, -0.12322, -0.07407, 1],
+};
+
+/** A spring that overshoots and settles (per component): the weight of the rifle in the hands. */
+function wobble(x, v, target, dt, freq, damp) {
+  const w = freq * Math.PI * 2;
+  const n = Math.max(1, Math.ceil(dt / 0.008));
+  const h = dt / n;
+  for (let i = 0; i < n; i++) {
+    v.addScaledVector(x.clone().sub(target), -w * w * h).addScaledVector(v, -2 * damp * w * h);
     x.addScaledVector(v, h);
   }
 }
@@ -112,11 +134,14 @@ export function createViewmodel({ camera, mats, fx = null }) {
     sinceShot: 9,
     breath: 0,
     t: 0,
+    draw: 0, // 0: lowered (coming up into the hands), 1: carried
   };
   // springs: the rifle's offset (position) and turn (pitch, yaw, roll) on top of its carry
   const kickP = V(0, 0, 0), kickPV = V(0, 0, 0), kickR = V(0, 0, 0), kickRV = V(0, 0, 0);
   const lagR = V(0, 0, 0), lagRV = V(0, 0, 0), ZERO = V(0, 0, 0);
   const dropV = V(0, 0, 0), dropW = V(0, 0, 0);
+  // the body's motion felt in the hands: offset (x across, y up, z back) and roll, springy
+  const inertP = V(0, 0, 0), inertPV = V(0, 0, 0), inertR = V(0, 0, 0), inertRV = V(0, 0, 0), inW = V(0, 0, 0), inWR = V(0, 0, 0);
   let dropT = -1;
 
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
@@ -147,6 +172,41 @@ export function createViewmodel({ camera, mats, fx = null }) {
   const M = () => new THREE.Matrix4();
   const mA = M(), mB = M(), mC = M(), toRifle = M();
 
+  // ---- the grips, solved against the rifle's own mesh: palms on the metal, fingers closed round it
+  const grip = solveGrips();
+  function solveGrips() {
+    const t0 = performance.now();
+    rifle.position.set(0, 0, 0);
+    rifle.quaternion.identity();
+    rifle.updateMatrixWorld(true);
+    const toR = rifle.matrixWorld.clone().invert();
+    const skip = new Set();
+    flash.traverse((o) => skip.add(o));
+    const meshes = [];
+    rifle.traverse((o) => o.isMesh && !skip.has(o) && !o.material.isShaderMaterial && meshes.push(o));
+    const onMag = M().fromArray(PLANNED.mag);
+    const at = (m) => V(0, 0, 0).setFromMatrixPosition(m);
+    const gR = M().fromArray(PLANNED.R), gL = M().fromArray(PLANNED.L);
+    const col = makeCollider(meshes, toR, [at(gR), at(gL), at(onMag)], 0.17);
+    const sR = arms.shapes.R, sL = arms.shapes.L;
+    // right: the trigger finger laid along the frame, the rest round the grip, the thumb over it
+    // (the model's rest hand is half closed: these angles are from there, so a straight finger is negative)
+    const R = solveGrasp(sR, gR, col, { fingers: [[-0.42, -0.2, -0.1], "close", "close", "close", "close"] });
+    // firing: the trigger finger closes until it meets the trigger
+    const trig = [];
+    rifle.userData.trigger.traverse((o) => o.isMesh && trig.push(o));
+    const colT = makeCollider(trig, toR, [at(gR)], 0.17);
+    const Rf = solveGrasp(sR, R.frame, col, { seat: false, fingers: ["close", ...R.fingers.slice(1), R.thumb], reach: [colT] });
+    const L = solveGrasp(sL, gL, col);
+    const Lm = solveGrasp(sL, onMag, col);
+    const set = (pose, g) => ((pose.fingers = g.fingers), (pose.thumb = g.thumb), (pose.splay = g.splay));
+    set(arms.poses.R, R);
+    set(arms.poses.Rfire, Rf);
+    set(arms.poses.L, L);
+    set(arms.poses.Lmag, Lm);
+    return { R: R.frame, L: L.frame, mag: M().copy(magHome).invert().multiply(Lm.frame), info: { col, onMag, ms: performance.now() - t0, tris: col.count, gaps: [R.gap, L.gap, Lm.gap], R, Rf, L, Lm } };
+  }
+
   /** The left hand's frame (rifle space) and the new magazine's, through a reload at time u. */
   function reloadPose(u, outHand, outMag) {
     const P = st.plan;
@@ -154,12 +214,12 @@ export function createViewmodel({ camera, mats, fx = null }) {
     // 0 .. release: from the handguard to the old magazine
     if (u < P.release) {
       const k = ease(seg(u, 0.05, P.release - 0.04));
-      mA.multiplyMatrices(magHome, HAND_ON_MAG);
-      mix(GRIP.L, mA, k, outHand);
+      mA.multiplyMatrices(magHome, grip.mag);
+      mix(grip.L, mA, k, outHand);
     } else if (u < P.pouch) {
       // the old one goes; the hand dives to the vest
       const k = ease(seg(u, P.release, P.pouch));
-      mA.multiplyMatrices(magHome, HAND_ON_MAG);
+      mA.multiplyMatrices(magHome, grip.mag);
       mB.multiplyMatrices(toRifle, POUCH);
       mix(mA, mB, k, outHand);
     } else if (u < P.seat) {
@@ -168,22 +228,22 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const k1 = ease(seg(u, P.pouch, P.seat - 0.22));
       const k2 = ease(seg(u, P.seat - 0.22, P.seat));
       magAt(0.11, 0.015, 0.22, mA); // lined up under the well
-      mB.multiplyMatrices(toRifle, POUCH).multiply(mC.copy(HAND_ON_MAG).invert()); // the mag in the pouch
+      mB.multiplyMatrices(toRifle, POUCH).multiply(mC.copy(grip.mag).invert()); // the mag in the pouch
       mix(mB, mA, k1, outMag);
       if (k2 > 0) mix(mA, magHome, k2, outMag);
-      outHand.multiplyMatrices(outMag, HAND_ON_MAG);
+      outHand.multiplyMatrices(outMag, grip.mag);
     } else if (P.slap > 0 && u < P.back) {
       // seated; the palm swings to the bolt catch and hits it
       const k = ease(seg(u, P.seat + 0.05, P.slap));
       const k2 = ease(seg(u, P.slap + 0.02, P.back));
-      mA.multiplyMatrices(magHome, HAND_ON_MAG);
+      mA.multiplyMatrices(magHome, grip.mag);
       mix(mA, SLAP, k, outHand);
-      if (k2 > 0) mix(SLAP, GRIP.L, k2, outHand);
+      if (k2 > 0) mix(SLAP, grip.L, k2, outHand);
     } else {
       // back to the handguard
-      const from = P.slap > 0 ? SLAP : mA.multiplyMatrices(magHome, HAND_ON_MAG);
+      const from = P.slap > 0 ? SLAP : mA.multiplyMatrices(magHome, grip.mag);
       const k = ease(seg(u, P.slap > 0 ? P.back - 0.15 : P.seat + 0.04, P.slap > 0 ? P.back + 0.25 : P.back + 0.1));
-      mix(from, GRIP.L, k, outHand);
+      mix(from, grip.L, k, outHand);
     }
     return magVisible;
   }
@@ -193,6 +253,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
     rifle,
     cam,
     arms,
+    grip,
     get muzzle() {
       return rifle.userData.muzzle;
     },
@@ -244,6 +305,10 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.stage = 0;
       return st.plan.T;
     },
+    /** Bring the rifle up from low (a new life, the start). */
+    draw() {
+      st.draw = 0;
+    },
     /** The magazine filled without a reload (a new life, a cleared wave): the bolt goes home. */
     refill() {
       st.reload = -1; // a reload cut short by death ends here too
@@ -255,7 +320,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       return (dry ? RELOAD.dry : RELOAD.tac).T;
     },
     /** Called each frame. events: (name) for "release" | "pouch" | "seat" | "slap" | "done". */
-    update(dt, { aiming, speed, phase, running, strafe = 0, events = null }) {
+    update(dt, { aiming, speed, phase, running, strafe = 0, motion = null, events = null }) {
       st.t += dt;
       st.sinceShot += dt;
       st.breath += dt;
@@ -289,6 +354,20 @@ export function createViewmodel({ camera, mats, fx = null }) {
       spring(kickP, kickPV, ZERO, dt, 4.2);
       spring(kickR, kickRV, ZERO, dt, 3.4);
 
+      // ---- the body's motion in the hands: setting off leaves the rifle behind,
+      // stopping throws it forward, a strafe swings it out and rolls it; it overshoots and settles
+      const aimK = 1 - a * 0.7;
+      if (motion) {
+        inW.set(-motion.side * 0.009, -Math.abs(motion.fwd) * 0.0025 - Math.abs(motion.side) * 0.0015, motion.fwd * 0.005).multiplyScalar(aimK);
+        inW.z += -motion.accel * 0.0016 * aimK;
+        inWR.set(motion.accel * 0.004 * aimK, 0, motion.side * 0.028 * aimK);
+      } else inW.set(0, 0, 0), inWR.set(0, 0, 0);
+      wobble(inertP, inertPV, inW, dt, 2.1, 0.45);
+      wobble(inertR, inertRV, inWR, dt, 1.8, 0.5);
+      // ---- coming up into the hands
+      st.draw = Math.min(1, st.draw + dt / 0.75);
+      const dr = 1 - ease(st.draw);
+
       // ---- the carry: hip to sight, sprint, stride, breath
       const P = POSE.hip, Q = POSE.aim, S = POSE.sprint;
       const pos = V(0, 0, 0).lerpVectors(P.pos, Q.pos, a);
@@ -300,9 +379,12 @@ export function createViewmodel({ camera, mats, fx = null }) {
       roll += (S.roll - roll) * sp;
       const move = Math.min(1, speed / 2.3);
       const amp = move * (1 - a * 0.8) * (1 + sp * 0.8);
-      // a figure of eight: across once a stride, up and down twice
+      // a figure of eight: across once a stride, up and down twice; each footfall lands
       pos.x += Math.sin(phase * 0.5) * 0.009 * amp;
       pos.y += -Math.abs(Math.cos(phase * 0.5)) * 0.011 * amp + 0.004 * amp;
+      const land = Math.pow(Math.max(0, -Math.cos(phase)), 6) * amp;
+      pos.y -= land * 0.005;
+      pitch -= land * 0.012;
       roll += Math.sin(phase * 0.5) * 0.025 * amp;
       yaw += Math.sin(phase * 0.5) * 0.012 * amp;
       // leaning into a strafe
@@ -312,11 +394,27 @@ export function createViewmodel({ camera, mats, fx = null }) {
       pitch += Math.sin(st.breath * 1.3) * 0.006 * br + Math.sin(st.breath * 0.47) * 0.003;
       yaw += Math.sin(st.breath * 0.9 + 1.3) * 0.004 * br;
       pos.y += Math.sin(st.breath * 1.3) * 0.0015 * br;
-      // the kick and the lag
+      // the kick and the lag (the rifle's weight: it turns late and slides aside as it does)
       pos.add(kickP.clone().multiplyScalar(0.075));
       pitch += kickR.x * 0.06 + lagR.x;
       yaw += kickR.y * 0.03 + lagR.y;
       roll += kickR.z * 0.03 + lagR.z;
+      pos.x += lagR.y * 0.09 * (1 - a * 0.8);
+      pos.y += lagR.x * 0.07 * (1 - a * 0.8);
+      // the body's motion
+      pos.add(inertP);
+      pitch += inertR.x;
+      roll += inertR.z;
+      // idle: the hands are never quite still
+      const idle = (1 - move) * (1 - a * 0.8);
+      pos.x += (Math.sin(st.t * 0.61) * 0.6 + Math.sin(st.t * 1.37 + 2) * 0.4) * 0.0018 * idle;
+      roll += Math.sin(st.t * 0.43 + 1) * 0.006 * idle;
+      // drawn: up from below the frame, turned in, then settled
+      pos.y -= dr * 0.2;
+      pos.x += dr * 0.04;
+      pitch -= dr * 0.7;
+      roll += dr * 0.6;
+      yaw += dr * 0.3;
 
       // ---- the reload: the rifle rolls to show the well to the left hand
       let magShow = true, spareShow = false;
@@ -387,7 +485,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
       sh.y += -0.03 * sp;
       arms.place(sh);
       // right hand on the grip, the finger pressing as the shot breaks
-      hand.multiplyMatrices(rm, GRIP.R);
+      hand.multiplyMatrices(rm, grip.R);
       arms.solve("R", hand, POLE_R, arms.blendPose(arms.poses.R, arms.poses.Rfire, st.trigger));
       // left hand: on the handguard, or wherever the reload has it
       if (st.reload >= 0) {
@@ -400,7 +498,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
           tmpM.decompose(spare.position, spare.quaternion, spare.scale);
         }
       } else {
-        left.multiplyMatrices(rm, GRIP.L);
+        left.multiplyMatrices(rm, grip.L);
         arms.solve("L", left, POLE_L, arms.poses.L);
       }
       rifle.userData.mag.visible = magShow;
