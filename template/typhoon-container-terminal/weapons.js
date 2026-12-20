@@ -106,6 +106,25 @@ export const WEAPONS = [
     dmg: [17, 32, 11], pellets: 9, range: 44, spread: [0.06, 0.035], choke: 0.04, recoil: 2.7, sound: { kind: "shotgun", pitch: 0.68, body: 1.9 }, caliber: "12",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.017, -0.08], [0, 0.0165, -0.741]], relief: 0.19, carryZ: 0.1,
   },
+  // ---- OBUR Games: marksman rifles, scoped (the SVD and SR-25 models have none: one is mounted)
+  {
+    id: "svd", name: "SVD Dragunov", slot: "primary", kind: "rifle", fire: "semi", rpm: 300, mag: 10, reserve: 50,
+    dmg: [78, 210, 46], range: 420, spread: [0.05, 0.0007], recoil: 2.0, sound: { kind: "rifle", pitch: 0.78, body: 1.55 }, caliber: "7.62",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.074, 0.062], [0, 0.074, -0.3]], relief: 0.075, carryZ: 0.06,
+    scope: { mag: 4, ocular: [0, 0.074, 0.058], r: 0.0115, tube: { to: -0.31, R: [0.0185, 0.0125, 0.0175], rings: [-0.03, -0.16], base: 0.024 } },
+  },
+  {
+    id: "sr25", name: "SR-25", slot: "primary", kind: "rifle", fire: "semi", rpm: 360, mag: 20, reserve: 80,
+    dmg: [70, 190, 42], range: 400, spread: [0.048, 0.0008], recoil: 1.75, sound: { kind: "rifle", pitch: 0.82, body: 1.45 }, caliber: "7.62",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.07, 0.062], [0, 0.07, -0.27]], relief: 0.075,
+    scope: { mag: 4, ocular: [0, 0.07, 0.058], r: 0.012, tube: { to: -0.275, R: [0.019, 0.0127, 0.0225], rings: [-0.0, -0.13], base: 0.038 } },
+  },
+  {
+    id: "m82", name: "Barrett M82A1", slot: "primary", kind: "rifle", fire: "semi", rpm: 110, mag: 10, reserve: 30,
+    dmg: [150, 420, 110], range: 600, spread: [0.07, 0.0006], recoil: 3.4, sound: { kind: "rifle", pitch: 0.58, body: 2.3 }, caliber: ".50",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.074, 0.064], [0, 0.074, -0.344]], relief: 0.08, carryZ: 0.08,
+    scope: { mag: 6, ocular: [0, 0.074, 0.0625], r: 0.0165 },
+  },
   // ---- OBUR Games: submachine guns (the model's own sights; the trigger found on the metal)
   {
     id: "uzi", name: "Uzi", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 32, reserve: 160,
@@ -354,6 +373,41 @@ export function ironSights(def, P, mats, top = () => null) {
  * trigger, round (the next round; there is none drawn on these models: an
  * empty object), sights, and P (the points).
  */
+/**
+ * A riflescope for a gun whose model has none: eyepiece bell, tube and objective bell turned
+ * about the sight's axis (ocular at the back, toward -z), on two rings down to the gun's top.
+ * tube: { to (the objective's front z), R: [eyepiece, tube, objective] radii, rings: [z, z], base (y) }.
+ */
+function scopeTube(S, mats) {
+  const T = S.tube, [x, y, z0] = S.ocular, L = z0 + 0.004 - T.to, [rE, rT, rO] = T.R;
+  const prof = [
+    [rE * 0.82, 0], [rE, 0.002], [rE, 0.045], [rT * 1.08, 0.075], [rT, 0.085],
+    [rT, L - 0.1], [rO * 0.9, L - 0.07], [rO, L - 0.055], [rO, L - 0.002], [rO * 0.86, L],
+  ].map(([r, t]) => new THREE.Vector2(r, t));
+  const lathe = new THREE.LatheGeometry(prof, 28).rotateX(-Math.PI / 2).translate(x, y, z0 + 0.004);
+  const m = new THREE.MeshStandardMaterial({ name: "scopeBody", color: 0x17181a, roughness: 0.42, metalness: 0.55, side: THREE.DoubleSide });
+  const mat = mats?.adopt ? mats.adopt(m) : m;
+  const out = new THREE.Group();
+  out.name = "scope";
+  out.add(new THREE.Mesh(lathe, mat));
+  // the objective's glass: dark, a little blue
+  const gm = new THREE.MeshStandardMaterial({ name: "scopeGlass", color: 0x0b1420, roughness: 0.08, metalness: 0.9 });
+  const glass = new THREE.Mesh(new THREE.CircleGeometry(rO * 0.86, 24), mats?.adopt ? mats.adopt(gm) : gm);
+  glass.position.set(x, y, T.to + 0.004);
+  glass.rotation.y = Math.PI;
+  out.add(glass);
+  // the rings and their bases
+  for (const rz of T.rings) {
+    const h = y - rT - T.base + 0.002;
+    const ring = new THREE.Mesh(new THREE.CylinderGeometry(rT + 0.0035, rT + 0.0035, 0.014, 20).rotateX(Math.PI / 2), mat);
+    ring.position.set(x, y, rz);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.016, h, 0.018), mat);
+    foot.position.set(x, T.base + h / 2 - 0.002, rz);
+    out.add(ring, foot);
+  }
+  return out;
+}
+
 export function createGun(id, mats, { shadows = false, sights = true } = {}) {
   const def = WEAPON[id], pr = PROTOS.get(id);
   if (!pr) throw new Error("weapon not loaded: " + id);
@@ -398,6 +452,7 @@ export function createGun(id, mats, { shadows = false, sights = true } = {}) {
   g.userData.round = new THREE.Object3D();
   g.userData.P = P;
   g.userData.def = def;
+  if (def.scope?.tube) g.add(scopeTube(def.scope, mats));
   if (def.scope) {
     // a telescopic sight: the eyepiece carries the reticle and, drawn first and writing depth,
     // hides the tube's insides at the sight (the world behind it is zoomed: viewmodel.js)

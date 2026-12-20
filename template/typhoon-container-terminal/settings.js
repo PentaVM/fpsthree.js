@@ -24,8 +24,36 @@ export const SPEC = {
   bloom: { def: 1, sec: "Gráficos", label: "Resplandor de luces", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   scopeBlur: { def: 1, sec: "Gráficos", label: "Desenfoque alrededor de la mira", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   // ---- the arsenal: the guns carried (weapons.js), a primary and a sidearm
-  primary: { def: "ar15", sec: "Arsenal", label: "Arma principal", choices: [["ar15", "AR-15 SPR · mira 3,6× y holográfica, supresor"], ["ak47", "AK-47 · 7,62 mm, mira de hierro"], ["m4a1", "M4A1 · 5,56 mm, mira de asa"], ["scarl", "FN SCAR-L · 5,56 mm, mira de diópter"], ["m14", "M14 EBR · 7,62 mm semiautomático"], ["m1014", "M1014 · escopeta semiautomática"]] },
-  secondary: { def: "g18", sec: "Arsenal", label: "Pistola", choices: [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 9 mm"], ["deagle", "Desert Eagle · .50 AE"]] },
+  // (choices: [value, name, group]; the menu shows the groups)
+  primary: {
+    def: "ar15", sec: "Arsenal", label: "Arma principal",
+    choices: [
+      ["ar15", "AR-15 SPR · mira 3,6× y holográfica, supresor", "Fusiles de asalto"],
+      ["ak47", "AK-47 · 7,62 mm, mira de hierro", "Fusiles de asalto"],
+      ["rifle1", "AK Táctico · 7,62 mm, punto rojo", "Fusiles de asalto"],
+      ["m4a1", "M4A1 · 5,56 mm, mira de asa", "Fusiles de asalto"],
+      ["m16a2", "M16A2 · 5,56 mm, ráfaga de 3", "Fusiles de asalto"],
+      ["scarl", "FN SCAR-L · 5,56 mm, mira de diópter", "Fusiles de asalto"],
+      ["g36c", "HK G36C · 5,56 mm, diópter en el asa", "Fusiles de asalto"],
+      ["aug", "Steyr AUG A3 · bullpup, visor 1,5×", "Fusiles de asalto"],
+      ["sig556", "SIG 556 · 5,56 mm", "Fusiles de asalto"],
+      ["m14", "M14 EBR · 7,62 mm semiautomático", "Tiradores"],
+      ["svd", "SVD Dragunov · 7,62 mm, visor 4×", "Tiradores"],
+      ["sr25", "SR-25 · 7,62 mm, visor 4×", "Tiradores"],
+      ["m82", "Barrett M82A1 · .50 BMG, visor 6×", "Tiradores"],
+      ["uzi", "Uzi · 9 mm", "Subfusiles"],
+      ["mp5", "HK MP5 · 9 mm", "Subfusiles"],
+      ["ump45", "HK UMP45 · .45 ACP", "Subfusiles"],
+      ["vector", "KRISS Vector · .45 ACP, 1100 dpm", "Subfusiles"],
+      ["m1014", "M1014 · escopeta semiautomática", "Escopetas"],
+      ["rem31", "Remington 31 · escopeta de corredera", "Escopetas"],
+      ["r870", "Remington 870 · escopeta de corredera", "Escopetas"],
+    ],
+  },
+  secondary: {
+    def: "g18", sec: "Arsenal", label: "Pistola",
+    choices: [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 9 mm"], ["deagle", "Desert Eagle · .50 AE"], ["b93r", "Beretta 93R · 9 mm, ráfaga de 3"], ["tti", "TTI Combat Master · 9 mm"]],
+  },
   // ---- view and weapon
   view: { def: 1, sec: "Vista y arma", label: "Cámara", choices: [[1, "Tercera persona (dinámica)"], [0, "Primera persona"]] },
   tpDist: { def: 1, sec: "Vista y arma", label: "Distancia de la cámara (3ª persona)", min: 0.7, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },

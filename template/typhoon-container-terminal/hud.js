@@ -400,12 +400,12 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       document.body.classList.add("touch"); // (the buttons show, even with a mouse)
     },
     /** What the stance line and the buttons show. */
-    setStance({ crouch = false, run = false, sight = 0, carry = 0, iron = false } = {}) {
+    setStance({ crouch = false, run = false, sight = 0, carry = 0, iron = false, scope = 0 } = {}) {
       btnCrouch.classList.toggle("on", crouch);
       btnRun.classList.toggle("on", run);
       btnSight.classList.toggle("on", sight === 1);
       stance.querySelector(".st-c").textContent = crouch ? "AGACHADO" : run ? "CORRIENDO" : "DE PIE";
-      stance.querySelector(".st-s").textContent = (iron ? "MIRA DE HIERRO" : sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
+      stance.querySelector(".st-s").textContent = (scope ? "VISOR " + String(scope).replace(".", ",") + "×" : iron ? "MIRA DE HIERRO" : sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
     },
     /** Grenades left: frag and smoke (the buttons' counts). */
     setGrenades(frag, smoke) {

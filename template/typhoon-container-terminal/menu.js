@@ -36,7 +36,11 @@ export function createSettingsMenu(root, { onClose, onBench, onEditLayout } = {}
     const v = settings.get(key);
     if (s.choices) {
       const locked = (val) => s.locks && !progress.unlocked(s.locks, val);
-      r.innerHTML = `<label for="${id}">${s.label}</label><select id="${id}">${s.choices.map(([val, name]) => `<option value="${val}"${val === v ? " selected" : ""}${locked(val) ? " disabled" : ""}>${locked(val) ? "🔒 " : ""}${name}</option>`).join("")}</select>`;
+      const opt = ([val, name]) => `<option value="${val}"${val === v ? " selected" : ""}${locked(val) ? " disabled" : ""}>${locked(val) ? "🔒 " : ""}${name}</option>`;
+      // (choices with a third element, a group, in their groups)
+      const groups = [...new Set(s.choices.map((c) => c[2]).filter(Boolean))];
+      const opts = groups.length ? groups.map((gname) => `<optgroup label="${gname}">${s.choices.filter((c) => c[2] === gname).map(opt).join("")}</optgroup>`).join("") : s.choices.map(opt).join("");
+      r.innerHTML = `<label for="${id}">${s.label}</label><select id="${id}">${opts}</select>`;
       r.querySelector("select").addEventListener("change", (e) => {
         const raw = e.target.value;
         const val = typeof s.def === "number" ? Number(raw) : raw;

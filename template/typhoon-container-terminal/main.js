@@ -327,7 +327,7 @@ async function build() {
     onSwap: (slot) => world?.game.switchWeapon(slot),
     onSight: () => {
       // (only the AR-15 has an optic to change; the others are aimed down their iron sights)
-      if (!vm.hasOptic) return hud.toast("MIRA DE HIERRO · " + vm.def.name.toUpperCase(), 1.2);
+      if (!vm.hasOptic) return hud.toast((vm.def.scope ? "VISOR " + String(vm.def.scope.mag).replace(".", ",") + "×" : "MIRA DE HIERRO") + " · " + vm.def.name.toUpperCase(), 1.2);
       settings.set("sight", vm.sight ? 0 : 1);
       hud.toast(vm.sight ? "MIRA HOLOGRÁFICA · telescópica al costado" : "MIRA TELESCÓPICA 3,6×", 1.4);
     },
@@ -1035,10 +1035,10 @@ function frameHud(dt) {
   was.step = cyc;
   world.minimap.update(dt, { x: pl.position.x, z: pl.position.z, yaw: pl.yawSmooth }, world.game.enemies, pl.dead);
   const run = pl.runLatched || (pl.speed > 3.4 && !pl.aiming);
-  const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}|${vm.hasOptic}`;
+  const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}|${vm.hasOptic}|${vm.def?.id}`;
   if (key !== stanceKey) {
     stanceKey = key;
-    world.hud.setStance({ crouch: pl.crouching, run, sight: vm.sight, carry: vm.carry, iron: !vm.hasOptic });
+    world.hud.setStance({ crouch: pl.crouching, run, sight: vm.sight, carry: vm.carry, iron: !vm.hasOptic, scope: vm.def?.scope?.mag ?? 0 });
   }
 }
 
