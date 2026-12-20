@@ -21,7 +21,7 @@ import * as THREE from "three";
 import { createRifle, createMagazine, RIFLE, rifleModel } from "./rifle.js";
 import { createFirstPersonArms, GRIP, handFrame } from "./soldiermodel.js";
 import { WEAPON, createGun, createGunMagazine, weaponProto } from "./weapons.js";
-import { makeCollider, solveGrasp } from "./grasp.js";
+import { makeCollider, solveGrasp, reachPoint, posedPoints, makePointCollider, bothColliders } from "./grasp.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -296,26 +296,146 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     const meshes = [];
     gun.traverse((o) => o.isMesh && !skip.has(o) && !o.material.isShaderMaterial && meshes.push(o));
     const F = startFrames(kit);
+    // (the frames were placed for the soldier's gloves: these hands' knuckles go where those were)
+    for (const [k, side] of [["R", "R"], ["L", "L"], ["mag", "L"]]) {
+      const d = arms.knuckleShift(side, kit.scale);
+      F[k] = F[k].clone().multiply(M().makeTranslation(d.x, d.y, d.z));
+    }
     const at = (m) => V(0, 0, 0).setFromMatrixPosition(m);
     const col = makeCollider(meshes, toR, [at(F.R), at(F.L), at(F.mag)], 0.17);
-    const sR = arms.shapes.R, sL = arms.shapes.L;
-    // right: the trigger finger laid along the frame, the rest round the grip, the thumb over it
-    // (the model's rest hand is half closed: these angles are from there, so a straight finger is negative)
-    const R = solveGrasp(sR, F.R, col, { fingers: [[-0.42, -0.2, -0.1], "close", "close", "close", "close"] });
-    // firing: the trigger finger closes until it meets the trigger (on these models, the guard's inside)
-    let Rf;
-    if (kit.ar) {
-      const trig = [];
-      gun.userData.trigger.traverse((o) => o.isMesh && trig.push(o));
-      const colT = makeCollider(trig, toR, [at(F.R)], 0.17);
-      Rf = solveGrasp(sR, R.frame, col, { seat: false, fingers: ["close", ...R.fingers.slice(1), R.thumb], reach: [colT] });
-    } else Rf = { ...R, fingers: [[0.35, 0.75, 0.45], ...R.fingers.slice(1)] };
+    // (the hands as large as the gun is drawn: the two in true proportion)
+    const { R: sR, L: sL } = arms.shapesAt(kit.scale);
+    // right: round the grip, thumb over it, the trigger finger through the guard onto the trigger's face
+    const tr = kit.def.trig, sc = kit.scale;
+    const guard = kit.ar ? null : tr ? { face: V(0, tr[0] * sc, tr[1] * sc), under: tr[2] * sc, blade: [(tr[1] - 0.012) * sc, (tr[1] - 0.0075) * sc] } : triggerFace(col, sc);
+    if (!kit.ar) F.R = gripFrame(kit, col, sR, guard);
+    // (on a grip found on the metal, only the palm under the knuckles seats it: its heel and the
+    // thumb's root wrap the backstrap, as a hand's soft palm does, where a flat one would stand off it)
+    const kRow = sR.chains[1].b[0].y - 0.03 * kit.scale;
+    const tf = kit.ar ? arTrigger(gun, toR) : guard.face;
+    // the grip, and the trigger finger onto the trigger: it may turn up toward the thumb at its
+    // knuckle (a rifle's trigger sits high in a tall guard, over the knuckle)
+    const R = solveGrasp(sR, F.R, col, { fingers: ["close", "close", "close", "close", "close"], palm: kit.ar ? undefined : sR.palm.filter((q) => q.y > kRow) });
+    const idx = reachPoint(sR, R.frame, 0, tf, col, { splay: [-0.85, 0.25] });
+    R.fingers[0] = idx.ang;
+    R.splay[0] = idx.splay;
+    R.trigger = { at: tf, miss: idx.miss };
+    // the thumb round the back of the grip to its left side, by the trigger finger's knuckle (a pistol's: on the frame)
+    if (!kit.ar) {
+      const k0 = sR.chains[0].b[0].clone().applyMatrix4(R.frame), gf = gripFrame.last;
+      const pt = V(-(gf.w + 0.009 * kit.scale), k0.y + (kit.kind === "pistol" ? 0.014 : 0.004) * kit.scale, k0.z - 0.004 * kit.scale);
+      const th = reachPoint(sR, R.frame, 4, pt, col);
+      R.thumb = th.ang;
+      R.splay[4] = th.splay;
+      R.thumbMiss = th.miss;
+    }
+    // firing: the same finger pressing back (the trigger goes with it)
+    const Rf = { ...R, fingers: [R.fingers[0].map((a, k) => a + [0.05, 0.12, 0.08][k]), ...R.fingers.slice(1)] };
     // left: under the handguard; a pistol's wraps the right hand (no metal to close on: a fixed clasp)
-    const L = kit.kind === "pistol" ? { frame: F.L, fingers: [[0.95, 1.15, 0.7], [1.05, 1.2, 0.75], [1.1, 1.25, 0.75], [1.15, 1.2, 0.7]], thumb: [0.1, 0.15, 0.1], splay: 0, gap: 0, touch: [] } : solveGrasp(sL, F.L, col);
+    let L;
+    if (kit.kind === "pistol") {
+      // a pistol's support hand closes over the right hand's fingers (they are its metal), the heel of
+      // its palm on the grip's left panel, the thumb forward along the frame under the right one's
+      const both = bothColliders(col, makePointCollider(posedPoints(sR, R), 0.0035 * kit.scale));
+      const gf = gripFrame.last, sc = kit.scale;
+      // its knuckles at the grip's left front, outside the right hand's fingertips, in a row down the
+      // grip; its fingers forward from there, to wrap round in front of the right hand's
+      const fr = handFrame(V(0.2, -0.12, -1).normalize(), V(1, 0.05, 0.25).normalize(), V(0, 0, 0));
+      const kL = sL.chains[1].b[0].clone().applyMatrix4(fr);
+      const dzL = Math.max(...sL.palm.filter((q) => q.y > sL.chains[1].b[0].y - 0.03 * sc).map((q) => q.z));
+      const KL = V(-(gf.w + 0.012 * sc + 0.8 * dzL), gf.yK - 0.004 * sc, (gf.hi ? gf.hi.f : kit.P.grip.z) - 0.004 * sc);
+      fr.setPosition(KL.sub(kL));
+      L = solveGrasp(sL, fr, both, { fingers: ["close", "close", "close", "close", [0.2, 0.2, 0.15]] });
+      const th = reachPoint(sL, L.frame, 4, V(-(gf.w + 0.011 * kit.scale), tf.y + 0.02 * kit.scale, tf.z - 0.03 * kit.scale), both);
+      L.thumb = th.ang;
+      L.splay[4] = th.splay;
+    } else L = solveGrasp(sL, F.L, col);
     const Lm = solveGrasp(sL, F.mag, col);
     const pose = (base, g) => ({ ...base, fingers: g.fingers, thumb: g.thumb, splay: g.splay ?? base.splay });
     kit.poses = { R: pose(arms.poses.R, R), Rfire: pose(arms.poses.Rfire, Rf), L: pose(arms.poses.L, L), Lmag: pose(arms.poses.Lmag, Lm) };
-    return { R: R.frame, L: L.frame, mag: M().copy(kit.magHome).invert().multiply(Lm.frame), info: { col, onMag: F.mag, ms: performance.now() - t0, tris: col.count, gaps: [R.gap, L.gap, Lm.gap], R, Rf, L, Lm } };
+    return { R: R.frame, L: L.frame, mag: M().copy(kit.magHome).invert().multiply(Lm.frame), info: { col, F, gf: gripFrame.last, onMag: F.mag, ms: performance.now() - t0, tris: col.count, gaps: [R.gap, L.gap, Lm.gap], R, Rf, L, Lm } };
+  }
+  /**
+   * The trigger and its guard, found on the gun's own metal. Weapon space puts
+   * the trigger at z 0 under the bore. The collider knows surfaces, not insides
+   * (a part is its faces), so: looking down the gun's middle a little in front
+   * of the trigger, the first surface under the bore is the frame's underside
+   * (the guard's opening starts there), the next the guard bar's inside, the
+   * next its underside. Across the opening at mid height, from the front, the
+   * first faces met are the trigger blade's; its back face is where the pad goes.
+   */
+  function triggerFace(col, sc) {
+    const p = V(0, 0, -0.01 * sc);
+    const hits = [];
+    let on = false;
+    for (let y = -0.004; y > -0.14 * sc && hits.length < 6; y -= 0.0005) {
+      p.y = y;
+      const s = col.dist(p) < 0.0012;
+      if (s && !on) hits.push(y);
+      on = s;
+    }
+    // (past the bore and the slide's faces: the opening is the tallest gap among the first few)
+    let top = -0.02 * sc, bottom = -0.05 * sc, under = bottom - 0.006 * sc, best = 0;
+    for (let i = 0; i + 1 < hits.length; i++) {
+      const gap = hits[i] - hits[i + 1];
+      if (gap > best && gap > 0.012 * sc) (best = gap), (top = hits[i]), (bottom = hits[i + 1]), (under = hits[i + 2] !== undefined && bottom - hits[i + 2] < 0.014 * sc ? hits[i + 2] : bottom - 0.006 * sc);
+    }
+    const y = top + (bottom - top) * 0.55;
+    let front = null, back = null;
+    p.set(0, y, -0.006 * sc);
+    for (let z = -0.006 * sc; z < 0.04 * sc; z += 0.0004) {
+      p.z = z;
+      const s = col.dist(p) < 0.0012;
+      if (s) (front ??= z), (back = z);
+      else if (front !== null) break;
+    }
+    if (front === null) (front = 0), (back = 0.004 * sc);
+    // (the pad's middle a finger's half-width behind the blade)
+    return { face: V(0, y, back + 0.0075 * sc), top, bottom, under, blade: [front, back] };
+  }
+  /**
+   * The right hand on the grip, found on the gun's own metal: the knuckles in
+   * a row up the grip's slant (the grip in the hand as a handle is, across the
+   * palm), the middle finger's knuckle at the front strap's right corner just
+   * under the guard, the palm against the right side. solveGrasp seats it.
+   */
+  function gripFrame(kit, col, shape, guard) {
+    const sc = kit.scale, G = kit.P.grip;
+    const p = V(0, 0, 0);
+    // the grip's section at a height: its front and back (down the middle)
+    // (the collider knows surfaces, not insides: a section's ends are its outermost surfaces)
+    const section = (y) => {
+      p.set(0, y, G.z);
+      let f = null, b = null;
+      for (let z = guard.blade[1] + 0.006 * sc; z < G.z + 0.07 * sc; z += 0.0007) if (((p.z = z), col.dist(p) < 0.0012)) (f ??= z), (b = z);
+      return f === null ? null : { f, b, c: (f + b) / 2 };
+    };
+    const yK = guard.under - (kit.kind === "pistol" ? 0.01 : 0.016) * sc; // (the middle finger's knuckle a finger's half-width under the guard)
+    const hi = section(yK), lo = section(yK - 0.035 * sc);
+    const g = hi && lo ? V(0, -0.035 * sc, lo.c - hi.c).normalize() : V(0, -0.94, 0.34);
+    // the grip's half width, at the knuckles' height
+    let w = 0.014 * sc;
+    if (hi) {
+      p.set(0, yK, hi.c);
+      for (let x = 0.05 * sc; x > 0; x -= 0.0005) if (((p.x = x), col.dist(p) < 0.0012)) { w = x; break; }
+    }
+    // the metacarpals in line with the forearm (the wrist straight): toward the target more than
+    // square to the grip, so the grip lies across the palm on the slant, as a hand holds one
+    const fingers = V(1, 0, 0).cross(g).normalize().lerp(V(0, -0.08, -1).normalize(), kit.kind === "pistol" ? 0.8 : 0.35).normalize();
+    const fr = handFrame(fingers, V(-1, 0, 0), V(0, 0, 0));
+    // (the knuckles stand off the grip's side by the palm's thickness under them)
+    const kRow = shape.chains[1].b[0].y - 0.03 * sc;
+    const dz = Math.max(...shape.palm.filter((q) => q.y > kRow).map((q) => q.z));
+    const K = V(w + 0.6 * dz, yK, (hi ? hi.f : G.z - 0.02 * sc) + 0.006 * sc);
+    const k0 = shape.chains[1].b[0].clone().applyMatrix4(fr);
+    gripFrame.last = { yK, hi, lo, w, K: K.clone(), g, guard };
+    return fr.setPosition(K.sub(k0));
+  }
+  /** The AR-15's: its own trigger part, the pad on its back face. */
+  function arTrigger(gun, toR) {
+    const box = new THREE.Box3();
+    gun.userData.trigger.traverse((o) => o.isMesh && box.union(new THREE.Box3().setFromObject(o).applyMatrix4(toR)));
+    return V(0.003, box.max.y + (box.min.y - box.max.y) * 0.55, box.max.z + 0.003);
   }
   /** Where the hands start before they are seated: the AR-15's planned grips, carried to the gun's own grip and handguard. */
   function startFrames(kit) {
@@ -448,6 +568,7 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     grip = kit.grip;
     magHome = kit.magHome;
     rifle.visible = true;
+    arms.setHandScale(K.scale);
     setLayer();
     api.rifle = rifle;
     api.grip = grip;
@@ -1043,7 +1164,7 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
       // right hand on the grip, the finger pressing as the shot breaks
       hand.multiplyMatrices(rm, grip.R);
       const KP = K.poses;
-      arms.solve("R", hand, POLE_R, arms.blendPose(KP.R, KP.Rfire, st.trigger));
+      api.reachR = arms.solve("R", hand, POLE_R, arms.blendPose(KP.R, KP.Rfire, st.trigger));
       // left hand: on the handguard, or wherever the reload has it
       st.rack = 0;
       if (st.reload >= 0) {

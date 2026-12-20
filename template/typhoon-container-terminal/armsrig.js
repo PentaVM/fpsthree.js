@@ -121,8 +121,10 @@ export function solveArm(arm, toInner, shoulder, hand, pole, pose, moveShoulder 
       pq = wq;
     }
   };
-  for (let i = 0; i < 4; i++) curlChain(arm.fingers[i], pose.fingers[i], axis, qH, pose.splay?.[i] || 0);
-  curlChain(arm.thumb, pose.thumb, pose.thumbAxis ? pose.thumbAxis(arm) : axis, qH, pose.splay?.[4] || 0);
+  // (a hand whose fingers hang off metacarpals: each chain turns on its own parent, set with the hand)
+  const parentOf = (i) => (arm.fparents ? Rd.clone().multiply(rest.get(arm.fparents[i]).q) : qH);
+  for (let i = 0; i < 4; i++) curlChain(arm.fingers[i], pose.fingers[i], axis, parentOf(i), pose.splay?.[i] || 0);
+  curlChain(arm.thumb, pose.thumb, pose.thumbAxis ? pose.thumbAxis(arm) : arm.thumbAx || axis, parentOf(4), pose.splay?.[4] || 0);
   return { elbow, wrist, reach: d, dd };
 }
 

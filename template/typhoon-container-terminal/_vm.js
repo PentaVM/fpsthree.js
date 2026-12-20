@@ -103,5 +103,9 @@ if (p.has("axes")) {
   }
 }
 if (p.has("aimfov")) vm.cam.fov = Number(p.get("aimfov"));
+// &noL=1 / &noR=1: one hand hidden (to see the other's grip)
+for (const k of ["L", "R"]) if (p.has("no" + k)) vm.arms.hands[k].mesh.visible = false;
+// &ghost=1: the gun see-through (the hands' grip on it)
+if (p.has("ghost")) vm.rifle.traverse((o) => o.isMesh && (o.material = Object.assign(o.material.clone(), { transparent: true, opacity: 0.25, depthWrite: false })));
 renderer.render(scene, cam);
 window.__done = fxlog;

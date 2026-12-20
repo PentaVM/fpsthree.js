@@ -27,10 +27,21 @@ let PROTO = null;
 let ARM_GEO = null; // the jacket cut down to its sleeves (createFirstPersonArms)
 
 export async function loadSoldierModel(url = SOLDIER.url) {
-  const gltf = await gltfLoader.loadAsync(url);
+  const [gltf] = await Promise.all([gltfLoader.loadAsync(url), loadHandModels()]);
   PROTO = gltf.scene;
   PROTO.updateMatrixWorld(true);
   return true;
+}
+// The player's own hands: an anatomical hand with every joint of a real one
+// (wrist, metacarpals, three phalanges a finger, the thumb's three), from the
+// WebXR Input Profiles (assets/hands, MIT). The soldier's gloves are a few
+// blocks for the fingers, fine at a soldier's distance and not in front of the
+// eyes: in first person his gloves give way to these, gloved in code.
+let HANDS = null;
+export async function loadHandModels(base = "./assets/hands/") {
+  if (HANDS) return;
+  const [l, r] = await Promise.all(["left", "right"].map((s) => gltfLoader.loadAsync(base + s + ".glb")));
+  HANDS = { L: l.scene, R: r.scene };
 }
 export const soldierModel = () => !!PROTO;
 
@@ -573,6 +584,107 @@ function sleevesOf(mesh) {
 /** The player's arms: sleeves and gloves of the soldier model. Its group's
  *  space is the space the hands are given in (the viewmodel's); `place` sets
  *  where the shoulders are. */
+/**
+ * Puts an anatomical hand (HANDS) on an arm's hand bone: its wrist on the
+ * wrist, its palm and fingers turned to the arm's own hand frame, life size.
+ * The arm's fingers become its phalanges (armsrig.js curls them), each
+ * finger's first joint turning on its metacarpal and the thumb's on the wrist.
+ */
+function attachHand(inner, arm, side, mat) {
+  const scene = cloneSkinned(HANDS[side]);
+  const bones = new Map();
+  let mesh = null;
+  scene.traverse((o) => {
+    if (o.isBone) bones.set(o.name, o);
+    if (o.isSkinnedMesh) mesh = o;
+  });
+  const F = ["index-finger", "middle-finger", "ring-finger", "pinky-finger"];
+  const wrist = bones.get("wrist");
+  // (the joints come side by side, as WebXR tracks them: chained here, each to the one before, where it stands)
+  scene.updateMatrixWorld(true);
+  for (const f of F) ["metacarpal", "phalanx-proximal", "phalanx-intermediate", "phalanx-distal", "tip"].reduce((par, k) => (par.attach(bones.get(f + "-" + k)), bones.get(f + "-" + k)), wrist);
+  ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal", "thumb-tip"].reduce((par, k) => (par.attach(bones.get(k)), bones.get(k)), wrist);
+  const meta = F.map((f) => bones.get(f + "-metacarpal"));
+  const chains = F.map((f) => ["phalanx-proximal", "phalanx-intermediate", "phalanx-distal"].map((k) => bones.get(f + "-" + k)));
+  const thumb = ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal"].map((k) => bones.get(k));
+  scene.updateMatrixWorld(true);
+  const wp = (b) => b.getWorldPosition(V(0, 0, 0));
+  // its own frame, as the arm's is found (rig.mkArm): fingers to the middle knuckle, the thumb's
+  // side along the row of knuckles (the palm's plane holds both: its normal is the palm's)
+  const W = wp(wrist), Mk = wp(chains[1][0]);
+  const f = Mk.clone().sub(W).normalize();
+  const t = wp(chains[0][0]).sub(wp(chains[3][0]));
+  t.addScaledVector(f, -t.dot(f)).normalize();
+  const n = new THREE.Vector3().crossVectors(side === "L" ? t.clone().negate() : t, f);
+  const Rw = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(f, n), f, n));
+  // in the model's frame: turned to the arm's hand frame, the wrist on the hand bone, metres to model units
+  inner.updateMatrixWorld(true);
+  const innerInv = inner.matrixWorld.clone().invert();
+  const s = 1 / new THREE.Vector3().setFromMatrixScale(inner.matrixWorld).x;
+  const q = arm.frame0.clone().multiply(Rw.clone().invert());
+  const D = new THREE.Matrix4().compose(arm.rest.get(arm.H).p, q, V(s, s, s));
+  const fromH = new THREE.Matrix4().multiplyMatrices(innerInv, arm.H.matrixWorld);
+  const X = fromH.invert().multiply(D);
+  // a pivot at the wrist (the hand grows about it), the hand's wrist at its origin
+  const pivot = new THREE.Group();
+  pivot.name = "hand-" + side;
+  X.decompose(pivot.position, pivot.quaternion, pivot.scale);
+  const sLocal = pivot.scale.x;
+  scene.position.copy(W).negate();
+  pivot.add(scene);
+  arm.H.add(pivot);
+  // the glove's cuff: the hand ends at the wrist, the sleeve a hand's width up the forearm. A tube
+  // of the wrist's own section (measured off the hand) runs from the wrist into the sleeve, on the
+  // forearm (the hand bends at the wrist, the cuff stays with the arm)
+  let cuff;
+  {
+    const pos = mesh.geometry.attributes.position, v = V(0, 0, 0), nn = n.clone().normalize();
+    let a0 = Infinity, a1 = -Infinity, b0 = Infinity, b1 = -Infinity;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).sub(W);
+      const d = v.dot(f);
+      if (d < -0.004 || d > 0.012) continue;
+      const a = v.dot(t), b = v.dot(nn);
+      (a0 = Math.min(a0, a)), (a1 = Math.max(a1, a)), (b0 = Math.min(b0, b)), (b1 = Math.max(b1, b));
+    }
+    const len = 0.16;
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.12, 1, 20, 1, true).translate(0, -0.5, 0), mat);
+    tube.name = "cuff";
+    tube.scale.set((a1 - a0) / 2, len, (b1 - b0) / 2);
+    tube.frustumCulled = false;
+    // at the wrist, along the forearm, turned as the hand is at rest
+    const Wp = arm.rest.get(arm.H).p, Ep = arm.rest.get(arm.E).p;
+    const fa = Wp.clone().sub(Ep).normalize();
+    const xa = V(1, 0, 0).applyQuaternion(arm.frame0);
+    xa.addScaledVector(fa, -xa.dot(fa)).normalize();
+    const za = new THREE.Vector3().crossVectors(xa, fa);
+    const D = new THREE.Matrix4().makeBasis(xa, fa, za).scale(V(s, s, s)).setPosition(Wp.clone().addScaledVector(fa, 0.006 * s));
+    const fromE = new THREE.Matrix4().multiplyMatrices(innerInv, arm.E.matrixWorld);
+    cuff = new THREE.Group();
+    cuff.name = "cuff-" + side;
+    fromE.invert().multiply(D).decompose(cuff.position, cuff.quaternion, cuff.scale);
+    cuff.add(tube);
+    arm.E.add(cuff);
+  }
+  mesh.material = mat;
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  // the phalanges become the arm's fingers, with their rest in the model's frame
+  inner.updateMatrixWorld(true);
+  const wp2 = V(0, 0, 0), wq = Qn(), ws = V(1, 1, 1), m = new THREE.Matrix4();
+  for (const b of [wrist, ...meta, ...chains.flat(), ...thumb]) {
+    m.multiplyMatrices(innerInv, b.matrixWorld).decompose(wp2, wq, ws);
+    arm.rest.set(b, { p: wp2.clone(), q: wq.clone() });
+  }
+  arm.fingers = chains;
+  arm.thumb = thumb;
+  arm.fparents = [...meta, wrist];
+  arm.palmBones = new Set([wrist, ...meta]);
+  // the thumb closes toward the palm, about the line across it (its length x the palm's normal)
+  arm.thumbAx = arm.rest.get(thumb[2]).p.clone().sub(arm.rest.get(thumb[0]).p).cross(arm.n0).normalize();
+  return { pivot, scene, mesh, s: sLocal, cuff, cs: cuff.scale.x };
+}
+
 export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   const group = new THREE.Group();
   group.name = "fp-arms";
@@ -592,10 +704,17 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   wrapper.updateMatrixWorld(true);
   const R = rig(inner, wrapper);
   const L = R.mkArm("L"), Rr = R.mkArm("R");
-  // the gloves' own shape, measured at rest, for grips that touch (grasp.js)
+  // where his gloves' knuckles were (the grips were placed for them): the new hands' knuckles go there
   const gloves = [];
   inner.traverse((o) => o.isSkinnedMesh && matName(o) === "Mark_Gloves_1" && gloves.push(o));
-  const shapes = { L: measureHand(inner, L, gloves, wrapper.scale.x), R: measureHand(inner, Rr, gloves, wrapper.scale.x) };
+  const knuckle0 = { L: measureHand(inner, L, gloves, wrapper.scale.x).chains[1].b[0], R: measureHand(inner, Rr, gloves, wrapper.scale.x).chains[1].b[0] };
+  // the hands: the anatomical ones on the soldier's wrists, his gloves hidden
+  const gloveMat = mats.adopt(new THREE.MeshStandardMaterial({ name: "fpGlove", color: 0x3b3d33, roughness: 0.86, metalness: 0 }));
+  inner.traverse((o) => o.isMesh && matName(o) === "Mark_Gloves_1" && (o.visible = false));
+  const hands = { L: attachHand(inner, L, "L", gloveMat), R: attachHand(inner, Rr, "R", gloveMat) };
+  // each hand's shape, measured at rest at life size, for grips that touch (grasp.js)
+  const shapes = { L: measureHand(inner, L, [hands.L.mesh], wrapper.scale.x), R: measureHand(inner, Rr, [hands.R.mesh], wrapper.scale.x) };
+  for (const k of ["L", "R"]) (shapes[k].open = [-0.08, -0.04, 0]), (shapes[k].openThumb = [-0.1, -0.05, 0]);
   // the shoulders' rest midpoint, in the wrapper's frame (before any placing)
   const mid = R.restP.get(R.B.upL).clone().add(R.restP.get(R.B.upR)).multiplyScalar(0.5);
   const toInner = new THREE.Matrix4();
@@ -607,11 +726,32 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
     splay: a.splay || b.splay ? [0, 1, 2, 3, 4].map((i) => (a.splay?.[i] || 0) + ((b.splay?.[i] || 0) - (a.splay?.[i] || 0)) * k) : undefined,
     thumb: a.thumb.map((v, j) => v + (b.thumb[j] - v) * k),
   });
+  // a gun drawn larger than life gets hands as much larger (the two in true proportion)
+  const scaled = new Map();
+  const shapeAt = (sh, k) => ({
+    ...sh,
+    chains: sh.chains.map((c) => ({ ...c, b: c.b.map((v) => v.clone().multiplyScalar(k)), pts: c.pts.map((l) => l.map((v) => v.clone().multiplyScalar(k))) })),
+    palm: sh.palm.map((v) => v.clone().multiplyScalar(k)),
+  });
   return {
     group,
     poses,
     blendPose,
     shapes,
+    hands,
+    /** The hands' size: k times life (the gun's own scale in the hands). */
+    setHandScale(k) {
+      for (const h of Object.values(hands)) h.pivot.scale.setScalar(h.s * k), h.cuff.scale.setScalar(h.cs * k);
+    },
+    /** How far a hand frame placed for the gloves moves (in its own axes) to put these hands' knuckles where theirs were, at k times life. */
+    knuckleShift(side, k) {
+      return knuckle0[side].clone().sub(shapes[side].chains[1].b[0].clone().multiplyScalar(k));
+    },
+    /** The hands' shapes at k times life. */
+    shapesAt(k) {
+      if (!scaled.has(k)) scaled.set(k, { L: shapeAt(shapes.L, k), R: shapeAt(shapes.R, k) });
+      return scaled.get(k);
+    },
     meshes: (() => {
       const out = [];
       inner.traverse((o) => o.isMesh && o.visible && out.push(o));

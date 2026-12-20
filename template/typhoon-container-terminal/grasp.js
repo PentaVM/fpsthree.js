@@ -50,7 +50,7 @@ export function measureHand(inner, arm, gloves, scale) {
       for (let c = 0; c < 4; c++) if (sw.getComponent(i, c) > bw) (bw = sw.getComponent(i, c)), (best = si.getComponent(i, c));
       const bone = bones[best];
       const hit = which.get(bone);
-      if (!hit && bone !== arm.H) continue;
+      if (!hit && !(arm.palmBones ? arm.palmBones.has(bone) : bone === arm.H)) continue;
       mesh.getVertexPosition(i, v);
       const p = loc(v.applyMatrix4(mesh.matrixWorld).applyMatrix4(innerInv));
       if (hit) chains[hit[0]].pts[hit[1]].push(p);
@@ -67,7 +67,8 @@ export function measureHand(inner, arm, gloves, scale) {
   for (const c of chains) c.pts = c.pts.map((l, k) => thin(l, 30).map((p) => p.sub(c.b[k])));
   // the hand's own glove: the palm and the heel, the sides (the back never meets the rifle)
   palm = thin(palm.filter((p) => p.z > -0.004), 80);
-  return { chains, palm };
+  // (a thumb that closes about its own axis, across the palm: armFromBones' thumbAx, here in the hand's frame)
+  return { chains, palm, thumbAx: arm.thumbAx ? arm.thumbAx.clone().applyQuaternion(fi).normalize() : null };
 }
 
 /**
@@ -156,7 +157,7 @@ export function solveGrasp(shape, frame, col, opts = {}) {
     const place = (s) => F.copy(frame).premultiply(new THREE.Matrix4().makeTranslation(zAx.x * s, zAx.y * s, zAx.z * s));
     const blocked = (s) => {
       place(s);
-      for (const p of shape.palm) if (col.dist(at(p)) < skin) return true;
+      for (const p of opts.palm || shape.palm) if (col.dist(at(p)) < skin) return true;
       return false;
     };
     let s = -range;
@@ -168,18 +169,19 @@ export function solveGrasp(shape, frame, col, opts = {}) {
     place(gap);
   }
   // ---- the fingers: from open, closing
-  const OPEN = opts.open || [-0.55, -0.25, -0.15], OPEN_T = opts.openThumb || [-0.35, -0.15, -0.1];
+  const OPEN = opts.open || shape.open || [-0.55, -0.25, -0.15], OPEN_T = opts.openThumb || shape.openThumb || [-0.35, -0.15, -0.1];
   const MAX = [1.55, 1.75, 1.3], MAX_T = [0.9, 1.0, 0.9];
   const WT = [1, 1.2, 0.9];
   // the glove from joint `from` to the tip touches anything?
   const ZX = V(0, 0, 1), side = new THREE.Quaternion();
   const touches = (c, ang, from, splay = 0, test = col) => {
     const P = c.b[0].clone();
+    const ax = c === shape.chains[4] && shape.thumbAx ? shape.thumbAx : AX;
     let cum = 0;
     side.setFromAxisAngle(ZX, splay);
     for (let k = 0; k < 3; k++) {
       cum += ang[k];
-      q.setFromAxisAngle(AX, cum).premultiply(side);
+      q.setFromAxisAngle(ax, cum).premultiply(side);
       if (k >= from) for (const d of c.pts[k]) if (test.dist(at(o.copy(d).applyQuaternion(q).add(P))) < skin) return true;
       P.add(o.copy(c.b[k + 1]).sub(c.b[k]).applyQuaternion(q));
     }
@@ -231,6 +233,98 @@ export function solveGrasp(shape, frame, col, opts = {}) {
   });
   return { frame: F, fingers: result.slice(0, 4), thumb: result[4], splay, gap, touch, seated, inside };
 }
+
+/**
+ * One finger to a point: the joint angles (and the turn aside at the knuckle)
+ * that put its pad (the middle of its last joint) on `target` (the collider's
+ * space), its first two joints clear of the metal. The trigger finger onto the
+ * trigger. frame: the hand frame (a solved grip's).
+ */
+export function reachPoint(shape, frame, ci, target, col, { skin = 0.0012, splay = [-0.45, 0.45] } = {}) {
+  const c = shape.chains[ci];
+  const ax = ci === 4 && shape.thumbAx ? shape.thumbAx : AX;
+  const ZX = V(0, 0, 1), side = new THREE.Quaternion(), q = new THREE.Quaternion();
+  const P = V(0, 0, 0), o = V(0, 0, 0), w = V(0, 0, 0), pad = V(0, 0, 0);
+  const cost = (a0, a1, sp) => {
+    const ang = [a0, a1, a1 * 0.65];
+    P.copy(c.b[0]);
+    side.setFromAxisAngle(ZX, sp);
+    let cum = 0, hits = 0;
+    for (let k = 0; k < 3; k++) {
+      cum += ang[k];
+      q.setFromAxisAngle(ax, cum).premultiply(side);
+      if (k < 2) for (const d of c.pts[k]) if (col.dist(w.copy(o.copy(d).applyQuaternion(q).add(P)).applyMatrix4(frame)) < skin) hits++;
+      if (k === 2) pad.copy(o.copy(c.b[3]).sub(c.b[2]).multiplyScalar(0.55).applyQuaternion(q)).add(P).applyMatrix4(frame);
+      P.add(o.copy(c.b[k + 1]).sub(c.b[k]).applyQuaternion(q));
+    }
+    return pad.distanceTo(target) + hits * 0.004;
+  };
+  let best = { e: Infinity };
+  for (let a0 = -0.3; a0 <= 1.4; a0 += 0.1)
+    for (let a1 = 0; a1 <= 2.0; a1 += 0.1)
+      for (let sp = splay[0]; sp <= splay[1] + 1e-6; sp += 0.075) {
+        const e = cost(a0, a1, sp);
+        if (e < best.e) best = { e, a0, a1, sp };
+      }
+  // finer, round the best
+  for (let step = 0.04; step > 0.004; step *= 0.5)
+    for (const [d0, d1, ds] of [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]]) {
+      const t = { a0: best.a0 + d0 * step, a1: Math.max(0, best.a1 + d1 * step), sp: Math.min(splay[1], Math.max(splay[0], best.sp + ds * step)) };
+      const e = cost(t.a0, t.a1, t.sp);
+      if (e < best.e) best = { e, ...t };
+    }
+  return { ang: [best.a0, best.a1, best.a1 * 0.65], splay: best.sp, miss: best.e };
+}
+
+/**
+ * A hand as solveGrasp left it, as points in the collider's space: every
+ * finger's glove, posed, and the palm's. (The other hand holds onto these.)
+ */
+export function posedPoints(shape, g) {
+  const out = [], q = new THREE.Quaternion(), side = new THREE.Quaternion(), o = V(0, 0, 0), ZX = V(0, 0, 1);
+  shape.chains.forEach((c, ci) => {
+    const ang = ci < 4 ? g.fingers[ci] : g.thumb;
+    const ax = ci === 4 && shape.thumbAx ? shape.thumbAx : AX;
+    const P = c.b[0].clone();
+    side.setFromAxisAngle(ZX, g.splay?.[ci] || 0);
+    let cum = 0;
+    for (let k = 0; k < 3; k++) {
+      cum += ang[k];
+      q.setFromAxisAngle(ax, cum).premultiply(side);
+      for (const d of c.pts[k]) out.push(o.copy(d).applyQuaternion(q).add(P).applyMatrix4(g.frame).clone());
+      P.add(o.copy(c.b[k + 1]).sub(c.b[k]).applyQuaternion(q));
+    }
+  });
+  for (const p of shape.palm) out.push(p.clone().applyMatrix4(g.frame));
+  return out;
+}
+
+/** A collider of points (a posed hand's): dist is to the nearest, less `radius`. */
+export function makePointCollider(points, radius = 0.004, cell = 0.01) {
+  const grid = new Map();
+  const key = (i, j, k) => (i * 73856093) ^ (j * 19349663) ^ (k * 83492791);
+  for (const p of points) {
+    const i = Math.floor(p.x / cell), j = Math.floor(p.y / cell), k = Math.floor(p.z / cell);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+      const kk = key(i + a, j + b, k + c);
+      let l = grid.get(kk);
+      if (!l) grid.set(kk, (l = []));
+      l.push(p);
+    }
+  }
+  return {
+    count: points.length,
+    dist(p) {
+      const l = grid.get(key(Math.floor(p.x / cell), Math.floor(p.y / cell), Math.floor(p.z / cell)));
+      if (!l) return Infinity;
+      let best = Infinity;
+      for (const q of l) best = Math.min(best, q.distanceToSquared(p));
+      return Math.sqrt(best) - radius;
+    },
+  };
+}
+/** Two colliders as one. */
+export const bothColliders = (a, b) => ({ count: a.count + b.count, dist: (p) => Math.min(a.dist(p), b.dist(p)) });
 
 /** How good a grip is: fingers on the metal and wrapped, the palm on it, nothing through it. */
 export function gripScore(g, weights = [1, 1, 1, 1, 0.8]) {

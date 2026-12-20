@@ -25,6 +25,8 @@ const V = (x, y, z) => new THREE.Vector3(x, y, z);
  * has a real aperture to look through), sightLine: [rear, front] through those;
  * relief: the eye behind the rear sight; fpScale: its size in the hands (viewmodel.js).
  */
+// trig: [y, z, under] (weapon space): where the trigger finger's pad goes (its middle, behind the
+// blade, half way down it) and the guard bar's underside (the middle finger goes under it).
 export const WEAPONS = [
   {
     id: "ar15", name: "AR-15 SPR", slot: "primary", kind: "rifle", fire: "auto", rpm: 630, mag: 30, reserve: 150,
@@ -34,41 +36,49 @@ export const WEAPONS = [
     id: "ak47", name: "AK-47", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 30, reserve: 150,
     dmg: [40, 110, 24], range: 150, spread: [0.036, 0.006], recoil: 1.45, sound: { kind: "rifle", pitch: 0.82, body: 1.25 }, caliber: "7.62",
     sights: { rear: "notch", front: "hooded" },
+    trig: [-0.072, 0.0175, -0.094],
   },
   {
     id: "m4a1", name: "M4A1", slot: "primary", kind: "rifle", fire: "auto", rpm: 800, mag: 30, reserve: 180,
     dmg: [32, 96, 19], range: 150, spread: [0.032, 0.0045], recoil: 1.05, sound: { kind: "rifle", pitch: 1.05, body: 1 }, caliber: "5.56",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.124, 0.036], [0, 0.1, -0.369]],
+    trig: [-0.072, 0.0115, -0.098],
   },
   {
     id: "scarl", name: "FN SCAR-L", slot: "primary", kind: "rifle", fire: "auto", rpm: 625, mag: 30, reserve: 150,
     dmg: [35, 100, 21], range: 160, spread: [0.03, 0.0042], recoil: 1.0, sound: { kind: "rifle", pitch: 1.0, body: 1.05 }, caliber: "5.56",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.1226, 0.07], [0, 0.1167, -0.333]],
+    trig: [-0.089, 0.0115, -0.112],
   },
   {
     id: "m14", name: "M14 EBR", slot: "primary", kind: "rifle", fire: "semi", rpm: 700, mag: 20, reserve: 100,
     dmg: [58, 150, 36], range: 220, spread: [0.034, 0.0025], recoil: 1.9, sound: { kind: "rifle", pitch: 0.78, body: 1.45 }, caliber: "7.62",
     sights: { rear: "aperture", front: "post-ears" },
+    trig: [-0.068, 0.01, -0.091],
   },
   {
     id: "m1014", name: "M1014", slot: "primary", kind: "shotgun", fire: "semi", rpm: 240, mag: 7, reserve: 42,
     dmg: [16, 30, 10], pellets: 9, range: 45, spread: [0.06, 0.04], choke: 0.045, recoil: 2.6, sound: { kind: "shotgun", pitch: 0.7, body: 1.8 }, caliber: "12",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0345, 0.023], [0, 0.037, -0.58]], relief: 0.16,
+    trig: [-0.08, 0.0085, -0.102],
   },
   {
     id: "g18", name: "Glock 18", slot: "secondary", kind: "pistol", fire: "auto", rpm: 1100, mag: 19, reserve: 95,
     dmg: [24, 70, 15], range: 70, spread: [0.04, 0.007], recoil: 0.7, sound: { kind: "pistol", pitch: 1.15, body: 0.8 }, magSlant: 17, caliber: "9",
     sights: { rear: "glock", front: "dot" },
+    trig: [-0.055, 0.0145, -0.073],
   },
   {
     id: "m9", name: "Beretta M9", slot: "secondary", kind: "pistol", fire: "semi", rpm: 450, mag: 15, reserve: 90,
     dmg: [30, 90, 18], range: 70, spread: [0.035, 0.005], recoil: 0.75, sound: { kind: "pistol", pitch: 1.05, body: 0.9 }, magSlant: 15, caliber: "9",
     sights: { rear: "3dot", front: "dot" },
+    trig: [-0.045, 0.011, -0.064],
   },
   {
     id: "deagle", name: "Desert Eagle", slot: "secondary", kind: "pistol", fire: "semi", rpm: 200, mag: 7, reserve: 42,
     dmg: [62, 160, 38], range: 90, spread: [0.045, 0.006], recoil: 2.2, sound: { kind: "pistol", pitch: 0.7, body: 1.6 }, magSlant: 8, caliber: "50",
     sights: { rear: "square", front: "post" },
+    trig: [-0.066, 0.0145, -0.089],
   },
 ];
 export const WEAPON = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
