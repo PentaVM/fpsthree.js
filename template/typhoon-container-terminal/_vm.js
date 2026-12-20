@@ -1,5 +1,6 @@
 // lookdev: the viewmodel alone, from the eye and from outside.
 // ?view=eye|side|top|front|back  &aim=0..1  &reload=seconds &dry=1 &sprint=1 &m=ar15 (raw model)
+// &w=<weapon id> (weapons.js) &shells=n (a shotgun's reload)
 import * as THREE from "three";
 import * as GRASP from "./grasp.js";
 import { GRIP, handFrame } from "./soldiermodel.js";
@@ -18,7 +19,9 @@ const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 
 scene.environment = env;
 const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(1, 2, 1.5); scene.add(dl);
 dl.layers.enableAll();
-await Promise.all([loadRifleModel(), loadSoldierModel()]);
+const W = p.get("w") || "ar15";
+const { loadWeapons } = await import("./weapons.js");
+await Promise.all([loadRifleModel(), loadSoldierModel(), W === "ar15" ? null : loadWeapons([W])]);
 const { createActorMaterials } = await import("./actors.js");
 const mats = createActorMaterials({ renderer, env, uniforms: {}, plain: true });
 const camera = new THREE.PerspectiveCamera(104, innerWidth / innerHeight, 0.06, 100);
@@ -37,7 +40,7 @@ if (p.has("hp")) {
 if (p.has("rt")) { const v = p.get("rt").split(",").map(Number); Object.assign(RT, { x: v[0], y: v[1], z: v[2], roll: v[3], pitch: v[4], yaw: v[5] }); }
 if (p.has("sh")) CARRIES[0].sh.set(...p.get("sh").split(",").map(Number));
 if (p.has("fovh")) camera.userData.vmFov = Number(p.get("fovh"));
-const vm = createViewmodel({ camera, mats, fx: { dropMagazine: () => fxlog.push("drop") } });
+const vm = createViewmodel({ camera, mats, weapon: W, fx: { dropMagazine: () => fxlog.push("drop") } });
 window.__vm = vm;
 // &sight=1: the holographic sight (the scope flipped aside); &carry=0..3
 if (p.has("sight")) vm.sight = Number(p.get("sight"));
@@ -53,7 +56,7 @@ const events = (n) => fxlog.push(n);
 for (let i = 0; i < 60; i++) vm.update(1 / 60, { aiming: aim > 0.5, speed: p.has("sprint") ? 4.4 : 0, phase: Number(p.get("ph") || 0), running: p.has("sprint"), events, crouch: p.has("crouch") ? 1 : 0 });
 if (rl >= 0) {
   if (p.has("dry")) for (let i = 0; i < 1; i++) vm.fire(true);
-  vm.startReload(p.has("dry"));
+  vm.startReload(p.has("dry"), Number(p.get("shells") || 3));
   for (let t = 0; t < rl; t += 1 / 60) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
 }
 if (p.has("insp")) {

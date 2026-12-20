@@ -28,7 +28,8 @@
 import * as THREE from "three";
 import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { createRifle, createMagazine, gltfLoader, rifleModel, RIFLE } from "./rifle.js";
-import { rig, VALVE, GRIP, CURL, pose, handFrame } from "./soldiermodel.js";
+import { rig, VALVE, GRIP, CURL, pose, handFrame, muzzleFlash } from "./soldiermodel.js";
+import { WEAPON, createGun, weaponProto } from "./weapons.js";
 import { solveArm } from "./armsrig.js";
 import { suppressedFlash } from "./viewmodel.js";
 import { makeGrenade } from "./grenades.js";
@@ -132,10 +133,35 @@ export function createCharacter(mats) {
   }
 
   // the player's rifle: the riflescope and the suppressor, as in the hands
-  const rifle = createRifle(mats, { scope: true, suppressor: true, ocular: false, shadows: true, camo: true });
+  let rifle = createRifle(mats, { scope: true, suppressor: true, ocular: false, shadows: true, camo: true });
   root.add(rifle);
-  const flash = suppressedFlash(mats);
+  let flash = suppressedFlash(mats);
   rifle.userData.muzzle.add(flash);
+  // ---- the other guns (weapons.js), each in a holder in the AR-15's space with
+  // its grip where the AR-15's is: the hands, the shouldered stance and the
+  // reload all carry over. A pistol has a stance of its own (below).
+  const guns = new Map([["ar15", { group: rifle, flash, magC: rifleModel().magCenter.clone(), def: WEAPON.ar15 }]]);
+  let held0 = guns.get("ar15");
+  function gunFor(id) {
+    if (guns.has(id)) return guns.get(id);
+    const def = WEAPON[id], g = createGun(id, mats, { shadows: true });
+    const off = RIFLE.grip.clone().sub(g.userData.P.grip);
+    g.position.copy(off);
+    const outer = new THREE.Group();
+    outer.name = id;
+    outer.add(g);
+    outer.userData = { muzzle: g.userData.muzzle, eject: g.userData.eject, mag: g.userData.mag };
+    const fl = muzzleFlash(mats, def.kind === "pistol" ? 0.55 : def.kind === "shotgun" ? 1.2 : 0.9);
+    g.userData.muzzle.add(fl);
+    outer.visible = false;
+    root.add(outer);
+    const h = { group: outer, flash: fl, magC: weaponProto(id).magCenter.clone().add(off), def };
+    guns.set(id, h);
+    return h;
+  }
+  // a pistol's support hand, in the AR-15's space (the pistol's grip at RIFLE.grip): thumbs forward,
+  // the heel of the palm on the left grip panel, the fingers over the firing hand's
+  const PISTOL_L = handFrame(V(0.15, -0.28, -0.95), V(0.95, 0.15, 0.1), RIFLE.grip.clone().add(V(-0.037, 0.035, 0.047)));
   // the magazine in the left hand during a reload
   const loose = createMagazine(mats);
   loose.visible = false;
@@ -262,7 +288,23 @@ export function createCharacter(mats) {
 
   const api = {
     root,
-    rifle,
+    get rifle() {
+      return rifle;
+    },
+    /** The gun carried (weapons.js id). */
+    setWeapon(id) {
+      const h = gunFor(id);
+      if (h === held0) return;
+      const was = rifle;
+      h.group.position.copy(was.position);
+      h.group.quaternion.copy(was.quaternion);
+      was.visible = false;
+      flash.update(0);
+      held0 = h;
+      rifle = h.group;
+      flash = h.flash;
+      rifle.visible = true;
+    },
     get muzzle() {
       return rifle.userData.muzzle;
     },
@@ -419,6 +461,14 @@ export function createCharacter(mats) {
       // the low ready: turned down about the butt, the muzzle low ahead
       const qLow = qAim.clone().multiply(qa.setFromEuler(eul.set(-STANCE.lowReady, 0.06, 0.04)));
       const posLow = pocket.clone().add(V(0.01, -0.03, 0.02).applyQuaternion(chestQ)).sub(RIFLE.butt.clone().applyQuaternion(qLow));
+      const pistol = held0.def.kind === "pistol";
+      if (pistol) {
+        // a pistol: both arms out (isosceles), the sights on the line from the eye,
+        // the grip at arm's length; at the ready, pulled in to the chest, the muzzle down ahead
+        posAim.copy(eyeP).addScaledVector(tmp, 0.5).add(V(0, -0.075, 0).applyQuaternion(chestQ)).sub(RIFLE.grip.clone().applyQuaternion(qAim));
+        posAim.addScaledVector(tmp, -S.recoil * 0.02);
+        posLow.copy(inChest(0.03, -0.12, -0.3)).sub(RIFLE.grip.clone().applyQuaternion(qLow));
+      }
       // running: across the chest, the muzzle down and to the left
       const posPort = inChest(STANCE.port.x, STANCE.port.y, STANCE.port.z);
       const qPort = chestQ.clone().multiply(qa.setFromEuler(eul.set(-STANCE.portAng.x, STANCE.portAng.y, STANCE.portAng.z)));
@@ -454,11 +504,12 @@ export function createCharacter(mats) {
       // ---- the hands
       hmR.multiplyMatrices(rm, GRIP.R);
       // the support hand along the handguard: further out shouldered
-      mixM(tM.multiplyMatrices(rm, GRIP.Lnear), magM.multiplyMatrices(rm, GRIP.L), sh1 * 0.55, hmL);
+      if (held0.def.kind === "pistol") hmL.multiplyMatrices(rm, PISTOL_L);
+      else mixM(tM.multiplyMatrices(rm, GRIP.Lnear), magM.multiplyMatrices(rm, GRIP.L), sh1 * 0.55, hmL);
       let leftPose = PL, rightPose = S.lastFire < 0.12 ? PRfire : PR, magOut = false;
       if (reloading) {
         // the magazine's place through the reload, in the root's frame
-        const c = rifleModel().magCenter;
+        const c = held0.magC;
         const home = tM.multiplyMatrices(rm, new THREE.Matrix4().makeTranslation(c.x, c.y, c.z)).clone();
         const low = tM.multiplyMatrices(rm, new THREE.Matrix4().makeTranslation(c.x, c.y - 0.14, c.z + 0.02)).clone();
         const pouch = new THREE.Matrix4().compose(inChest(-0.11, 0, 0).add(V(0, -0.36, -0.12)), chestQ.clone().multiply(qa.setFromEuler(eul.set(0.35, 0.2, 0.3))), V(1, 1, 1));
@@ -511,7 +562,7 @@ export function createCharacter(mats) {
         leftPose = PLmag;
       }
       handW.setFromMatrixPosition(hmR);
-      loose.visible = magOut;
+      loose.visible = magOut && held0.def.id === "ar15";
       rifle.userData.mag.visible = !magOut;
       toInner.multiplyMatrices(tilt.matrix, wrapper.matrix).invert();
       const shoulder = (arm) => R.where(arm.S, sh).applyMatrix4(tilt.matrix).clone();

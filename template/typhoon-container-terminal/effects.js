@@ -12,6 +12,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import { rifleModel, createMagazine } from "./rifle.js";
+import { createGunMagazine } from "./weapons.js";
 import { lensDistort } from "./engine.js";
 import { withHeightShadow } from "./hmshadow.js";
 import { withHeadset } from "./structures.js";
@@ -298,9 +299,28 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
     const g = createMagazine(mats);
     g.visible = false;
     scene.add(g);
-    mags.push({ g, v: V(), w: V(), t: -1, rest: false });
+    mags.push({ g, v: V(), w: V(), t: -1, rest: false, id: "ar15" });
   }
   let magI = 0;
+  // the other guns' magazines: a few of each, made the first time one drops
+  const gunMags = new Map();
+  const magOf = (id) => {
+    if (id === "ar15") return mags[magI++ % 5];
+    let pool = gunMags.get(id);
+    if (!pool) {
+      pool = { i: 0, list: [] };
+      for (let i = 0; i < 3; i++) {
+        const g = createGunMagazine(id, mats);
+        g.visible = false;
+        scene.add(g);
+        const m = { g, v: V(), w: V(), t: -1, rest: false, id };
+        pool.list.push(m);
+        mags.push(m);
+      }
+      gunMags.set(id, pool);
+    }
+    return pool.list[pool.i++ % pool.list.length];
+  };
 
   // ============================================================ helpers
   /** Where in the world a point of the hands' picture is: the same spot on
@@ -351,8 +371,8 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
       cases.push({ p: V().setFromMatrixPosition(eject.matrixWorld), q: q.multiply(Q.setFromEuler(E.set(0, 0, -Math.PI / 2))), v, w, rest: false, bounces: 0 });
     },
     /** The magazine let go in a reload: its world matrix and velocity; loaded: rounds still in it. */
-    dropMagazine(matrixWorld, vel, loaded = false) {
-      const m = mags[magI++ % mags.length];
+    dropMagazine(matrixWorld, vel, loaded = false, id = "ar15") {
+      const m = magOf(id);
       matrixWorld.decompose(m.g.position, m.g.quaternion, m.g.scale);
       m.g.scale.set(1, 1, 1);
       m.v.copy(vel);

@@ -19,7 +19,7 @@ const el = (tag, cls, html = "") => {
   return e;
 };
 
-export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry, onInspect, onView, onFrag, onSmoke, onLean, onShoulder, onUse }) {
+export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry, onInspect, onView, onFrag, onSmoke, onLean, onShoulder, onUse, onSwap }) {
   root.innerHTML = "";
   const coarse = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 
@@ -28,7 +28,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const health = el("div", "hud-health", `<div class="bar"><i></i></div><b>100</b>`);
   const wave = el("div", "hud-wave", `<span class="w">OLEADA 1</span><span class="k">Hostiles: 0</span>`);
   top.append(health, wave);
-  const ammo = el("div", "hud-ammo", `<b class="mag">30</b><span class="res">/ 180</span><em class="state"></em>`);
+  const ammo = el("div", "hud-ammo", `<i class="gun">AR-15 SPR</i><b class="mag">30</b><span class="res">/ 180</span><em class="state"></em>`);
   const reticle = el("div", "hud-reticle", `<i></i><i></i><i></i><i></i>`);
   const marker = el("div", "hud-marker", `<i></i><i></i><i></i><i></i>`);
   // under the marker: what the round did (a kill, in the head, kills in a row)
@@ -41,7 +41,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const toast = el("div", "hud-toast");
   const death = el("div", "hud-death", `<div><h2>ABATIDO</h2><div class="stats"></div><button type="button">Reintentar</button></div>`);
   death.hidden = true;
-  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse (corriendo: deslizarse) · botón derecho apuntar · Q/E asomarse · G granada · H humo · T 1ª/3ª persona · X cambiar hombro · V mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa");
+  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse (corriendo: deslizarse) · botón derecho apuntar · Q/E asomarse · G granada · H humo · T 1ª/3ª persona · X cambiar hombro · V mira · B posición del arma · F revisar el arma · R recargar · 1/2 o rueda cambiar de arma · Esc/P pausa");
   lock.hidden = coarse;
   // the stance and the sight in use, under the ammunition
   const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
@@ -53,7 +53,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
 
   // ---- touch controls
   let stickEl = null, stickKnob = null;
-  const state = { aim: false, firing: false };
+  // pulls: trigger presses counted, so a tap shorter than a frame still fires a semi-automatic
+  const state = { aim: false, firing: false, pulls: 0 };
   const touch = { move: null, look: null, fire: null };
   const zoneL = el("div", "zone zone-l"), zoneR = el("div", "zone zone-r");
   const btnFire = el("button", "btn btn-fire", `<span>FUEGO</span>`);
@@ -64,6 +65,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const btnCrouch = el("button", "btn btn-crouch", `<span>AGACHAR</span>`);
   const btnSight = el("button", "btn btn-sight", `<span>MIRA</span>`);
   const btnCarry = el("button", "btn btn-carry", `<span>ARMA</span>`);
+  // the other gun (primary ⇄ sidearm)
+  const btnSwap = el("button", "btn btn-swap", `<span>⇄</span><small class="n">PISTOLA</small>`);
   const btnView = el("button", "btn btn-view", `<span>3ª</span>`);
   const btnFrag = el("button", "btn btn-frag", `<span>GRANADA</span><small class="n">2</small>`);
   const btnSmoke = el("button", "btn btn-smoke", `<span>HUMO</span><small class="n">2</small>`);
@@ -74,11 +77,11 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   btnUse.hidden = true;
   const useEl = el("div", "hud-use", "");
   useEl.hidden = true;
-  for (const b of [btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse]) b.type = "button";
+  for (const b of [btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnSwap, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse]) b.type = "button";
   stickEl = el("div", "stick", `<i></i>`);
   stickKnob = stickEl.firstChild;
   stickEl.hidden = true;
-  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse, useEl);
+  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnSwap, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse, useEl);
   document.body.classList.toggle("touch", coarse);
 
   const R = 64; // stick radius in px
@@ -195,6 +198,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     const t = e.changedTouches[0];
     touch.fire = { ...point(t), x0: t.clientX, y0: t.clientY, look: false };
     state.firing = true;
+    state.pulls++;
     btnFire.classList.add("on");
   }, { passive: false });
   const aimToggle = () => {
@@ -209,6 +213,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   tap(btnCrouch, onCrouch);
   tap(btnSight, onSight);
   tap(btnCarry, onCarry);
+  tap(btnSwap, () => onSwap?.());
   tap(btnView, onView);
   tap(btnFrag, onFrag);
   tap(btnSmoke, onSmoke);
@@ -229,7 +234,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   // ---- the touch layout, editable (Ajustes → Interfaz): each button can be
   // dragged anywhere and made bigger or smaller; kept on the device
   const LAYOUT_KEY = "tifon.touchLayout.v1";
-  const BTNS = { fire: btnFire, aim: btnAim, reload: btnReload, run: btnRun, crouch: btnCrouch, sight: btnSight, carry: btnCarry, pause: btnPause, view: btnView, frag: btnFrag, smoke: btnSmoke, leanL: btnLeanL, leanR: btnLeanR, use: btnUse };
+  const BTNS = { fire: btnFire, aim: btnAim, reload: btnReload, run: btnRun, crouch: btnCrouch, sight: btnSight, carry: btnCarry, swap: btnSwap, pause: btnPause, view: btnView, frag: btnFrag, smoke: btnSmoke, leanL: btnLeanL, leanR: btnLeanR, use: btnUse };
   let layout = {};
   try {
     layout = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
@@ -306,7 +311,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const canvas = document.getElementById("scene");
   addEventListener("keydown", (e) => {
     if (e.repeat) return;
-    if (e.code === "Space") (e.preventDefault(), (state.firing = true));
+    if (e.code === "Space") (e.preventDefault(), (state.firing = true), state.pulls++);
     if (e.code === "KeyR") onReload?.();
     if (e.code === "KeyZ") aimToggle();
     if (e.code === "KeyQ") onLean?.(-1, true);
@@ -318,6 +323,9 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     if (e.code === "KeyP" || e.code === "Escape") onPause?.();
     if (e.code === "KeyV") onSight?.();
     if (e.code === "KeyB") onCarry?.();
+    // 1 the primary, 2 the sidearm
+    if (e.code === "Digit1") onSwap?.(0);
+    if (e.code === "Digit2") onSwap?.(1);
     // F: a door within reach, or else a look over the rifle
     if (e.code === "KeyF") (onUse?.() || onInspect?.());
   });
@@ -333,7 +341,7 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       canvas.requestPointerLock?.();
       return;
     }
-    if (e.button === 0) state.firing = true;
+    if (e.button === 0) (state.firing = true), state.pulls++;
     if (e.button === 2) {
       state.aim = true;
       onAim?.(true);
@@ -358,11 +366,20 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   // ---- what the game tells the screen
   const q = (s) => root.querySelector(s);
   const hpBar = q(".hud-health .bar i"), hpNum = q(".hud-health b");
+  const gunEl = q(".hud-ammo .gun");
+  // the mouse wheel: the other gun (once a notch, not a stream of them)
+  let wheelAt = 0;
+  canvas.addEventListener("wheel", (e) => {
+    if (performance.now() - wheelAt < 250 || Math.abs(e.deltaY) < 1) return;
+    wheelAt = performance.now();
+    onSwap?.();
+  }, { passive: true });
   const magEl = q(".hud-ammo .mag"), resEl = q(".hud-ammo .res"), stateEl = q(".hud-ammo .state");
   const waveEl = q(".hud-wave .w"), hostileEl = q(".hud-wave .k");
   let bannerT = 0, toastT = 0, markT = 0, markLen = 0.22, vigT = 0, tagT = 0, streak = 0, lastKillT = -9, hudT = 0;
   const arcPool = [];
   let fpsN = 0, fpsT = 0, supT = 0;
+  let lowAt = 8;
   return {
     state,
     /** The interface settings: { crosshair, scale, opacity, fps }. */
@@ -383,12 +400,12 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       document.body.classList.add("touch"); // (the buttons show, even with a mouse)
     },
     /** What the stance line and the buttons show. */
-    setStance({ crouch = false, run = false, sight = 0, carry = 0 } = {}) {
+    setStance({ crouch = false, run = false, sight = 0, carry = 0, iron = false } = {}) {
       btnCrouch.classList.toggle("on", crouch);
       btnRun.classList.toggle("on", run);
       btnSight.classList.toggle("on", sight === 1);
       stance.querySelector(".st-c").textContent = crouch ? "AGACHADO" : run ? "CORRIENDO" : "DE PIE";
-      stance.querySelector(".st-s").textContent = (sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
+      stance.querySelector(".st-s").textContent = (iron ? "MIRA DE HIERRO" : sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
     },
     /** Grenades left: frag and smoke (the buttons' counts). */
     setGrenades(frag, smoke) {
@@ -427,10 +444,17 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       hpBar.style.background = f > 0.5 ? "#9bd16b" : f > 0.25 ? "#e0b24a" : "#e0503a";
       hpNum.textContent = String(Math.ceil(Math.max(0, hp)));
     },
+    /** The gun in the hands (weapons.js def) and the other one carried (for the swap button). */
+    setWeapon(def, other = null) {
+      gunEl.textContent = def.name.toUpperCase();
+      // "low" is a quarter of the magazine or so: 8 of an AR's 30, 2 of a shotgun's 7
+      lowAt = Math.max(1, Math.round(def.mag * 0.27));
+      if (other) btnSwap.querySelector(".n").textContent = other.slot === "secondary" ? "PISTOLA" : "PRINCIPAL";
+    },
     setAmmo(mag, reserve, reloading) {
       magEl.textContent = String(mag);
       resEl.textContent = "/ " + reserve;
-      magEl.classList.toggle("low", mag <= 8);
+      magEl.classList.toggle("low", mag <= lowAt);
       stateEl.textContent = reloading ? "RECARGANDO" : mag === 0 ? "SIN BALAS · RECARGA" : "";
     },
     setWave(n, hostiles) {

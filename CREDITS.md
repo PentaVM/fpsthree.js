@@ -14,6 +14,7 @@ y se quitaron el paseo automático, la tarjeta de título, el modo captura y las
 | `character.glb` | [CODMW2 - Custom Velikan gmod/garry's mod](https://sketchfab.com/3d-models/codmw2-custom-velikan-gmodgarrys-mod-26055dbe945549d5afdd4c421a73cc82) | [Someone](https://sketchfab.com/phamnguyenduyhieu9680) | CC BY 4.0 (según la página del modelo) |
 | `frag.glb` | [Grenade](https://sketchfab.com/3d-models/grenade-0d3ae94a74b747c7b725479acdd4fea2) | [DJMaesen](https://sketchfab.com/bumstrum) | CC BY 4.0 |
 | `smoke.glb` | [M18 Smoke Grenade](https://sketchfab.com/3d-models/m18-smoke-grenade-46343925ad0e47cf927e66da7953c372) | [Vanillatography](https://sketchfab.com/vanillatography) | CC BY 4.0 |
+| `weapons/*.glb` (AK-47, M4A1, SCAR-L, M14, M1014, Glock 18, Beretta M9, Desert Eagle) | [Weapons Pack Lowpoly Pro](https://sketchfab.com/3d-models/weapons-pack-lowpoly-pro-094a428a5dc54bb1a7a06eabae6b7f87) | [00amza](https://sketchfab.com/00amza) | CC BY 4.0 |
 
 Cambios hechos a los modelos:
 
@@ -37,6 +38,19 @@ Cambios hechos a los modelos:
   la licencia CC BY de la página puede no ser válida. Si vas a publicar el juego, conviene cambiarlo.
 - **Granadas (`frag.glb`, `smoke.glb`):** texturas a WebP 1024 px; la de fragmentación pasó de material
   especular/brillo a metal/rugosidad; de la de humo (tres granadas en el original) se dejó una.
+
+- **Armas (`weapons/*.glb`, del pack Lowpoly Pro):** cada arma se sacó del pack, se llevó a metros y a un
+  mismo sistema de ejes (cañón en −z, origen en el gatillo) y se partió en piezas animables (corredera o
+  cerrojo, cargador, gatillo). **No se quitó ningún triángulo:** se recalcularon las normales con bordes vivos
+  para que el modelo low-poly no se vea facetado, y se generaron mapas de normales y de metal/rugosidad a
+  partir de su textura de color. A las armas que no traen mira en el modelo se les añadió la mira de hierro
+  de la real (muesca y poste con capuchón de la AK, dioptría y poste con orejas de la M14, miras de tres
+  puntos o de punto en caja de las pistolas); el M4A1, la SCAR-L y la M1014 usan las del propio modelo.
+  Comprimidas con meshoptimizer. Script: `scripts/weapons/bake.mjs`.
+- **Modelos recibidos y no usados en esta versión:** *FPS Guns 4K – Rifle 1* (Heart State Games, **CC BY-ND 4.0**:
+  solo puede usarse sin modificar, y el juego necesita partirlo en piezas para animarlo), *Shotgun Remington
+  Model 31* (Black vizual, CC BY 4.0) y *Weapon Pack of 10/100* partes 1, 2 y 8 (OBUR Games, CC BY 4.0). Si se
+  incorporan, hay que añadirlos a esta tabla.
 
 ## Animaciones (`template/typhoon-container-terminal/assets/locomotion.json`)
 

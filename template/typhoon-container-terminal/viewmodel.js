@@ -20,6 +20,7 @@
 import * as THREE from "three";
 import { createRifle, createMagazine, RIFLE, rifleModel } from "./rifle.js";
 import { createFirstPersonArms, GRIP, handFrame } from "./soldiermodel.js";
+import { WEAPON, createGun, createGunMagazine, weaponProto } from "./weapons.js";
 import { makeCollider, solveGrasp } from "./grasp.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -110,6 +111,28 @@ const RELOAD = {
   tac: { T: 2.35, release: 0.42, pouch: 0.78, seat: 1.42, back: 1.62, slap: -1 },
   dry: { T: 2.75, release: 0.42, pouch: 0.78, seat: 1.42, back: 1.95, slap: 1.72 },
 };
+// a pistol: the magazine drops out of the grip, a new one comes up from the
+// belt and is thumbed home with the heel of the hand; empty, the slide is racked overhand
+const RELOAD_P = {
+  tac: { T: 1.55, release: 0.22, pouch: 0.5, seat: 1.02, back: 1.2, slap: -1 },
+  dry: { T: 1.95, release: 0.22, pouch: 0.5, seat: 1.02, back: 1.62, slap: 1.32 },
+};
+// a shotgun: shell by shell into the loading port, each one pushed up the tube
+// with the thumb; empty, the bolt handle is pulled back and let go
+const SHELL = { first: 0.38, each: 0.52, rack: 0.55, out: 0.3 };
+// the gun's turn and shift in a pistol's and a shotgun's reload (as RT)
+const RT_P = { x: -0.025, y: 0.04, z: 0.06, roll: -0.25, pitch: 0.3, yaw: 0.25 };
+const RT_S = { x: -0.04, y: 0.05, z: -0.02, roll: -0.75, pitch: 0.12, yaw: 0.3 };
+// The carries of a pistol: held out in both hands below the line of sight,
+// and at a run close in to the chest, muzzle down
+const PISTOL = {
+  hip: { pos: V(0.075, -0.085, -0.41), yaw: 0.07, pitch: 0.06, roll: -0.05, sh: V(0.0, -0.11, 0.06) },
+  // at the sight the arms push out (isosceles): the shoulders come forward
+  aimSh: V(0.0, -0.12, -0.03),
+  sprint: { pos: V(0.05, -0.17, -0.25), yaw: 0.3, pitch: -0.85, roll: 0.25 },
+};
+// how far the eye sits behind the rear sight, by sight
+const RELIEF = { aperture: 0.075, ghost: 0.1, notch: 0.3, glock: 0.47, "3dot": 0.47, square: 0.47 };
 
 /** A critically damped spring toward a target (per component of a vector). */
 const dX = new THREE.Vector3(); // (no allocation in a frame: a phone's garbage collector stutters)
@@ -133,6 +156,13 @@ const PLANNED = {
   mag: [0.04309, -0.79182, 0.60923, 0, 0.13996, -0.599, -0.78842, 0, 0.98922, 0.11924, 0.08501, 0, -0.06095, -0.12322, -0.07407, 1],
 };
 
+// the AR-15's grip and handguard, where PLANNED's hands are: another gun's hands start
+// from them, carried to its own grip and handguard
+const AR_GRIP = RIFLE.grip, AR_SUPPORT = V(0, -0.045, -0.264);
+// the sight picture through iron sights: a small zoom, as the eye leans into the stock
+const IRON_MAG = { rifle: 1.3, shotgun: 1.22, pistol: 1.15 };
+const vmFovFor = (mag) => THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(VM_FOV_HIP / 2)) / mag));
+
 /** A spring that overshoots and settles (per component): the weight of the rifle in the hands. */
 function wobble(x, v, target, dt, freq, damp) {
   const w = freq * Math.PI * 2;
@@ -144,7 +174,7 @@ function wobble(x, v, target, dt, freq, damp) {
   }
 }
 
-export function createViewmodel({ camera, mats, fx = null }) {
+export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
   const cam = new THREE.PerspectiveCamera(VM_FOV_HIP, camera.aspect, 0.02, 20);
   cam.layers.set(VM_LAYER);
   camera.add(cam);
@@ -152,23 +182,15 @@ export function createViewmodel({ camera, mats, fx = null }) {
   root.name = "viewmodel";
   camera.add(root);
 
-  const rifle = createRifle(mats, { scope: true, suppressor: true, camo: true });
-  root.add(rifle);
   const arms = createFirstPersonArms(mats);
   root.add(arms.group);
-  // the magazine the left hand brings from the vest
-  const spare = createMagazine(mats);
-  spare.visible = false;
-  root.add(spare);
-  // a dropped magazine falls here (the rifle's camera) until it is out of sight, then joins the world
-  const falling = createMagazine(mats);
-  falling.visible = false;
-  root.add(falling);
-  const flash = suppressedFlash(mats);
-  rifle.userData.muzzle.add(flash);
-
+  // ---- the guns the hands can hold (weapons.js), one kit each, built when first
+  // drawn: the gun, the magazine the left hand brings (spare), the one that
+  // drops (falling), the muzzle's flash, and the grips solved on its mesh.
+  // K is the one in the hands; rifle, spare, falling, flash, grip and magHome are its.
+  const kits = new Map();
+  let K = null, rifle = null, spare = null, falling = null, flash = null, grip = null, magHome = null;
   const setLayer = () => root.traverse((o) => o.layers.set(VM_LAYER));
-  setLayer();
 
   const st = {
     aim: 0,
@@ -200,6 +222,13 @@ export function createViewmodel({ camera, mats, fx = null }) {
     crouch: 0,
     sway: 1, // the player's share of the sway and the stride (settings.js)
     runPh: 0,
+    rack: 0, // a pistol's slide or a bolt handle pulled by hand, 0..1
+    tip: 0, // how far the gun is turned for the reload
+    cancel: -1, // s since a reload was cut short, -1 when not
+    cancelTip: 0,
+    outFrom: new THREE.Matrix4(),
+    pending: null, // the gun coming next (a switch), null when not
+    holster: 0,
   };
   const carry = { pos: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, sh: V(0, 0, 0) };
   {
@@ -224,18 +253,19 @@ export function createViewmodel({ camera, mats, fx = null }) {
   const shoulder = V(0, 0, 0);
 
   // ---- the magazine's path and the hand on it, in the rifle's space
-  const magHome = new THREE.Matrix4().makeTranslation(rifleModel().magCenter.x, rifleModel().magCenter.y, rifleModel().magCenter.z);
   const magAt = (dy, dz, tilt, out) => {
-    // dy, dz: down and forward of home; tilt: rocked forward about the mag's centre
-    const c = rifleModel().magCenter;
-    return out.compose(V(c.x, c.y - dy, c.z - dz), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0.0)), V(1, 1, 1));
+    // dy, dz: down and forward of home (along the well's slant); tilt: rocked forward about the mag's centre
+    const c = K.magCenter, a = K.magAxis;
+    return out.compose(V(c.x, c.y - dy * a.y - dz * 0, c.z - dy * a.z - dz), new THREE.Quaternion().setFromEuler(new THREE.Euler(tilt, 0, 0.0)), V(1, 1, 1));
   };
   // the left hand round a magazine: palm on its left side, index along its front, thumb on its back
   const HAND_ON_MAG = handFrame(V(0.15, -0.35, -0.92), V(1, 0.05, 0.15), V(-0.046, 0.02, 0.05));
   // where a new magazine comes from: the vest, low and left, out of sight
   const POUCH = new THREE.Matrix4().compose(V(-0.16, -0.36, 0.12), new THREE.Quaternion().setFromEuler(new THREE.Euler(0.5, 0.3, 0.4)), V(1, 1, 1));
-  // the palm that hits the bolt catch on the left of the receiver
+  // the palm that hits the bolt catch on the left of the receiver (each gun's, kit.slap)
   const SLAP = handFrame(V(0.15, 0.25, -0.95), V(1, 0.1, 0), V(-0.062, -0.03, 0.09));
+  // a pistol's slide racked overhand: the palm over its top, fingers down its right side
+  const RACK = (P) => handFrame(V(0.55, -0.35, -0.2), V(0.15, -1, 0.1), V(-0.045, P.rear.y + 0.05, P.rear.z - 0.015));
   const mix = (a, b, k, out) => {
     a.decompose(pA, qA, sA);
     b.decompose(pB, qB, sB);
@@ -252,39 +282,181 @@ export function createViewmodel({ camera, mats, fx = null }) {
     return out;
   };
 
-  // ---- the grips, solved against the rifle's own mesh: palms on the metal, fingers closed round it
-  const grip = solveGrips();
-  function solveGrips() {
+  // ---- the grips, solved against the gun's own mesh: palms on the metal, fingers closed round it
+  function solveGrips(kit) {
     const t0 = performance.now();
-    rifle.position.set(0, 0, 0);
-    rifle.quaternion.identity();
-    rifle.updateMatrixWorld(true);
-    const toR = rifle.matrixWorld.clone().invert();
+    const gun = kit.gun;
+    gun.position.set(0, 0, 0);
+    gun.quaternion.identity();
+    gun.updateMatrixWorld(true);
+    const toR = gun.matrixWorld.clone().invert();
     const skip = new Set();
-    flash.traverse((o) => skip.add(o));
+    kit.flash.traverse((o) => skip.add(o));
+    kit.gun.userData.sights?.traverse((o) => skip.add(o));
     const meshes = [];
-    rifle.traverse((o) => o.isMesh && !skip.has(o) && !o.material.isShaderMaterial && meshes.push(o));
-    const onMag = M().fromArray(PLANNED.mag);
+    gun.traverse((o) => o.isMesh && !skip.has(o) && !o.material.isShaderMaterial && meshes.push(o));
+    const F = startFrames(kit);
     const at = (m) => V(0, 0, 0).setFromMatrixPosition(m);
-    const gR = M().fromArray(PLANNED.R), gL = M().fromArray(PLANNED.L);
-    const col = makeCollider(meshes, toR, [at(gR), at(gL), at(onMag)], 0.17);
+    const col = makeCollider(meshes, toR, [at(F.R), at(F.L), at(F.mag)], 0.17);
     const sR = arms.shapes.R, sL = arms.shapes.L;
     // right: the trigger finger laid along the frame, the rest round the grip, the thumb over it
     // (the model's rest hand is half closed: these angles are from there, so a straight finger is negative)
-    const R = solveGrasp(sR, gR, col, { fingers: [[-0.42, -0.2, -0.1], "close", "close", "close", "close"] });
-    // firing: the trigger finger closes until it meets the trigger
-    const trig = [];
-    rifle.userData.trigger.traverse((o) => o.isMesh && trig.push(o));
-    const colT = makeCollider(trig, toR, [at(gR)], 0.17);
-    const Rf = solveGrasp(sR, R.frame, col, { seat: false, fingers: ["close", ...R.fingers.slice(1), R.thumb], reach: [colT] });
-    const L = solveGrasp(sL, gL, col);
-    const Lm = solveGrasp(sL, onMag, col);
-    const set = (pose, g) => ((pose.fingers = g.fingers), (pose.thumb = g.thumb), (pose.splay = g.splay));
-    set(arms.poses.R, R);
-    set(arms.poses.Rfire, Rf);
-    set(arms.poses.L, L);
-    set(arms.poses.Lmag, Lm);
-    return { R: R.frame, L: L.frame, mag: M().copy(magHome).invert().multiply(Lm.frame), info: { col, onMag, ms: performance.now() - t0, tris: col.count, gaps: [R.gap, L.gap, Lm.gap], R, Rf, L, Lm } };
+    const R = solveGrasp(sR, F.R, col, { fingers: [[-0.42, -0.2, -0.1], "close", "close", "close", "close"] });
+    // firing: the trigger finger closes until it meets the trigger (on these models, the guard's inside)
+    let Rf;
+    if (kit.ar) {
+      const trig = [];
+      gun.userData.trigger.traverse((o) => o.isMesh && trig.push(o));
+      const colT = makeCollider(trig, toR, [at(F.R)], 0.17);
+      Rf = solveGrasp(sR, R.frame, col, { seat: false, fingers: ["close", ...R.fingers.slice(1), R.thumb], reach: [colT] });
+    } else Rf = { ...R, fingers: [[0.35, 0.75, 0.45], ...R.fingers.slice(1)] };
+    // left: under the handguard; a pistol's wraps the right hand (no metal to close on: a fixed clasp)
+    const L = kit.kind === "pistol" ? { frame: F.L, fingers: [[0.95, 1.15, 0.7], [1.05, 1.2, 0.75], [1.1, 1.25, 0.75], [1.15, 1.2, 0.7]], thumb: [0.1, 0.15, 0.1], splay: 0, gap: 0, touch: [] } : solveGrasp(sL, F.L, col);
+    const Lm = solveGrasp(sL, F.mag, col);
+    const pose = (base, g) => ({ ...base, fingers: g.fingers, thumb: g.thumb, splay: g.splay ?? base.splay });
+    kit.poses = { R: pose(arms.poses.R, R), Rfire: pose(arms.poses.Rfire, Rf), L: pose(arms.poses.L, L), Lmag: pose(arms.poses.Lmag, Lm) };
+    return { R: R.frame, L: L.frame, mag: M().copy(kit.magHome).invert().multiply(Lm.frame), info: { col, onMag: F.mag, ms: performance.now() - t0, tris: col.count, gaps: [R.gap, L.gap, Lm.gap], R, Rf, L, Lm } };
+  }
+  /** Where the hands start before they are seated: the AR-15's planned grips, carried to the gun's own grip and handguard. */
+  function startFrames(kit) {
+    const R0 = M().fromArray(PLANNED.R), L0 = M().fromArray(PLANNED.L), mag0 = M().fromArray(PLANNED.mag);
+    if (kit.ar) return { R: R0, L: L0, mag: mag0 };
+    const P = kit.P, adj = kit.def.hands || {};
+    const shift = (m, d) => (m.elements[12] += d.x, m.elements[13] += d.y, m.elements[14] += d.z, m);
+    const o = (v, a) => (a ? v.add(V(...a)) : v);
+    let R, L;
+    if (kit.kind === "pistol") {
+      // a pistol's: high on the grip, the backstrap in the web of the hand, the
+      // forearm in line with the bore behind it (the wrist a hand's width back),
+      // the knuckles round the front strap
+      R = handFrame(V(-0.12, -0.5, -0.86), V(-0.9, -0.05, -0.42), o(P.grip.clone().add(V(0.018, 0.05, 0.08)), adj.R));
+      // the support hand: the heel of its palm in the gap the right hand leaves on
+      // the left of the grip, its fingers over the right hand's, thumb forward along the frame
+      // (thumbs forward: the support hand's metacarpals nearly level, pointing at
+      // the target, its knuckles at the front strap under the trigger guard; its
+      // wrist cocked down behind the left grip panel, the forearm rising to it)
+      L = handFrame(V(0.15, -0.28, -0.95), V(0.95, 0.15, 0.1), o(P.grip.clone().add(V(-0.047, 0.045, 0.06)), adj.L));
+    } else R = shift(R0.clone(), P.grip.clone().sub(AR_GRIP).add(V(...(adj.R || [0, 0, 0]))));
+    if (kit.kind === "pistol") {
+    } else L = shift(L0.clone(), P.support.clone().sub(AR_SUPPORT).add(V(...(adj.L || [0, 0, 0]))));
+    // the hand round the magazine: as on the AR-15's, carried to this magazine
+    const arMag = rifleModel().magCenter;
+    const mag = shift(mag0.clone(), kit.magCenter.clone().sub(arMag));
+    return { R, L, mag };
+  }
+
+  // ---- a kit: everything the hands need of one gun
+  const shellMat = (() => {
+    const red = new THREE.MeshStandardMaterial({ color: 0x8a1712, roughness: 0.5, metalness: 0 });
+    const brass = new THREE.MeshStandardMaterial({ color: 0xb08a3e, roughness: 0.3, metalness: 1 });
+    return { red: mats.adopt ? mats.adopt(red) : red, brass: mats.adopt ? mats.adopt(brass) : brass };
+  })();
+  /** A 12-gauge shell, along y, the brass base at the bottom (in the left hand's fingers). */
+  function shellMesh() {
+    const g = new THREE.Group();
+    const hull = new THREE.Mesh(new THREE.CylinderGeometry(0.0103, 0.0103, 0.054, 16).translate(0, 0.031, 0), shellMat.red);
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.0108, 0.0108, 0.012, 16).translate(0, 0.002, 0), shellMat.brass);
+    g.add(hull, base);
+    return g;
+  }
+  function buildKit(id) {
+    if (kits.has(id)) return kits.get(id);
+    const def = WEAPON[id], ar = id === "ar15";
+    const kit = { id, def, ar, kind: def.kind };
+    if (ar) {
+      kit.gun = createRifle(mats, { scope: true, suppressor: true, camo: true });
+      kit.spare = createMagazine(mats);
+      kit.falling = createMagazine(mats);
+      kit.flash = suppressedFlash(mats);
+      kit.P = { grip: RIFLE.grip, support: AR_SUPPORT, muzzle: RIFLE.muzzle };
+      kit.magCenter = rifleModel().magCenter.clone();
+      kit.magAxis = V(0, 1, 0);
+      kit.slap = SLAP;
+      kit.travel = 0.068;
+      kit.scale = 1;
+    } else {
+      const pr = weaponProto(id);
+      // In the hands the gun is drawn at the arms' own scale: the arms are a
+      // body's a quarter larger than life (a camera on the chest sees them
+      // further off than eyes would), so a gun at its true size would look a
+      // toy in those hands (the gloves are 0.14 m wrist to knuckles, a hand's
+      // 0.10). kit space: metres at that scale.
+      const sc = (kit.scale = def.fpScale ?? (def.kind === "pistol" ? 1.4 : 1.18));
+      const inner = createGun(id, mats);
+      inner.scale.setScalar(sc);
+      kit.gun = new THREE.Group();
+      kit.gun.name = id;
+      kit.gun.add(inner);
+      kit.gun.userData = inner.userData;
+      kit.P = Object.fromEntries(Object.entries(pr.P).map(([k, v]) => [k, v.isVector3 ? v.clone().multiplyScalar(sc) : v]));
+      kit.magCenter = pr.magCenter.clone().multiplyScalar(sc);
+      const sl = THREE.MathUtils.degToRad(def.magSlant || 0);
+      kit.magAxis = V(0, Math.cos(sl), -Math.sin(sl));
+      const shotgun = def.kind === "shotgun";
+      kit.spare = shotgun ? shellMesh() : createGunMagazine(id, mats);
+      kit.spare.scale.setScalar(sc);
+      kit.falling = shotgun ? null : createGunMagazine(id, mats);
+      kit.flash = openFlash(mats, def.flash ?? (def.kind === "pistol" ? 0.75 : shotgun ? 1.5 : 1.15));
+      // (in the gun's own units: the slide is a part of it)
+      kit.travel = def.kind === "pistol" ? def.slideTravel ?? 0.026 : pr.P.boltTravel?.z ?? 0.06;
+      // what the left hand works when the gun ran dry
+      if (def.kind === "pistol") kit.slap = RACK(kit.P);
+      else if (id === "m4a1") kit.slap = SLAP.clone().setPosition(V(-0.062, -0.03, 0.09).add(V(0, 0, kit.magCenter.z - rifleModel().magCenter.z)));
+      else {
+        // the bolt handle (the bolt's part, or by the ejection port), pulled with the hand over the top
+        const box = new THREE.Box3().setFromObject(kit.gun.userData.slide);
+        const hd = box.isEmpty() ? kit.P.eject.clone().add(V(0.02, -0.005, -0.03)) : box.getCenter(V(0, 0, 0));
+        kit.handle = hd;
+        kit.slap = handFrame(V(0.75, -0.45, -0.3), V(0.25, -1, 0.1), V(hd.x - 0.075, hd.y + 0.07, hd.z + 0.065));
+      }
+    }
+    kit.gun.userData.muzzle.add(kit.flash);
+    if (def.kind === "shotgun") kit.portHand = handFrame(V(0.1, 0.15, -1), V(0.05, 1, 0.05), kit.P.loadPort.clone().add(V(-0.005, -0.03, 0.075)));
+    kit.magHome = new THREE.Matrix4().makeTranslation(kit.magCenter.x, kit.magCenter.y, kit.magCenter.z);
+    kit.grip = solveGrips(kit);
+    // ---- at the sight: the eye on the sight line, the line straight ahead
+    if (!ar) {
+      const P = kit.P, d = P.front.clone().sub(P.rear).normalize();
+      const relief = def.relief ?? RELIEF[def.sights?.rear] ?? 0.1;
+      const qa = new THREE.Quaternion().setFromUnitVectors(d, V(0, 0, -1));
+      const e = new THREE.Euler().setFromQuaternion(qa, "YXZ");
+      const eye = P.rear.clone().addScaledVector(d, -relief);
+      kit.aim = { pos: eye.applyQuaternion(qa).negate(), pitch: e.x, yaw: 0, roll: 0 };
+      kit.ironMag = def.ironMag ?? IRON_MAG[def.kind];
+      kit.fovAim = vmFovFor(kit.ironMag);
+    }
+    kit.plans = def.kind === "pistol" ? RELOAD_P : RELOAD;
+    kit.rt = def.kind === "pistol" ? RT_P : def.kind === "shotgun" ? RT_S : RT;
+    kit.drawT = def.kind === "pistol" ? 0.45 : 0.75;
+    kit.recoil = def.recoil ?? 1;
+    for (const o of [kit.gun, kit.spare, kit.falling]) if (o) (o.visible = false), root.add(o);
+    kit.gun.traverse((o) => o.layers.set(VM_LAYER));
+    kit.spare.traverse((o) => o.layers.set(VM_LAYER));
+    kit.falling?.traverse((o) => o.layers.set(VM_LAYER));
+    kits.set(id, kit);
+    return kit;
+  }
+  /** The gun in the hands now: its kit's parts become the hands'. */
+  function useKit(id) {
+    const kit = buildKit(id);
+    if (K) (K.gun.visible = false), (K.spare.visible = false), K.falling && (K.falling.visible = false);
+    K = kit;
+    rifle = kit.gun;
+    spare = kit.spare;
+    falling = kit.falling;
+    flash = kit.flash;
+    grip = kit.grip;
+    magHome = kit.magHome;
+    rifle.visible = true;
+    setLayer();
+    api.rifle = rifle;
+    api.grip = grip;
+    st.reload = -1;
+    st.empty = false;
+    st.bolt = st.rack = 0;
+    dropT = -1;
+    st.plan = K.plans.tac;
+    if (rifle.userData.round) rifle.userData.round.visible = true;
   }
 
   /** The left hand's frame (rifle space) and the new magazine's, through a reload at time u. */
@@ -308,7 +480,8 @@ export function createViewmodel({ camera, mats, fx = null }) {
       magVisible = true;
       const k1 = ease(seg(u, P.pouch, P.seat - 0.22));
       const k2 = ease(seg(u, P.seat - 0.22, P.seat));
-      magAt(0.11, 0.015, 0.22, mA); // lined up under the well
+      if (K.kind === "pistol") magAt(0.1, 0, 0, mA); // lined up under the grip, along it
+      else magAt(0.11, 0.015, 0.22, mA); // lined up under the well
       mB.multiplyMatrices(toRifle, POUCH).multiply(mC.copy(grip.mag).invert()); // the mag in the pouch
       mix(mB, mA, k1, outMag);
       // up from the vest wide of the rifle, then in under the well
@@ -320,12 +493,18 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const k = ease(seg(u, P.seat + 0.05, P.slap));
       const k2 = ease(seg(u, P.slap + 0.02, P.back));
       mA.multiplyMatrices(magHome, grip.mag);
-      mix(mA, SLAP, k, outHand);
+      mix(mA, K.slap, k, outHand);
       bow(outHand, k, -0.02, 0.012, 0);
-      if (k2 > 0) mix(SLAP, grip.L, k2, outHand), bow(outHand, k2, -0.03, -0.02, 0);
+      // a pistol's slide comes back with the hand and goes home as it lets go
+      if (K.kind === "pistol") {
+        const pull = Math.sin(Math.PI * seg(u, P.slap, P.slap + 0.2));
+        outHand.elements[14] += K.travel * K.scale * pull;
+        st.rack = pull;
+      }
+      if (k2 > 0) mix(K.slap, grip.L, k2, outHand), bow(outHand, k2, -0.03, -0.02, 0);
     } else {
       // back to the handguard
-      const from = P.slap > 0 ? SLAP : mA.multiplyMatrices(magHome, grip.mag);
+      const from = P.slap > 0 ? K.slap : mA.multiplyMatrices(magHome, grip.mag);
       // a tactical reload: the seated magazine gets a tug, to be sure it caught
       if (P.slap < 0) {
         const tug = Math.sin(Math.PI * seg(u, P.seat + 0.03, P.seat + 0.17));
@@ -337,13 +516,94 @@ export function createViewmodel({ camera, mats, fx = null }) {
     }
     return magVisible;
   }
+  // a shotgun's: the left hand from the vest to the loading port with a shell, again and again
+  const SHELL_IN_HAND = new THREE.Matrix4().compose(V(0.004, 0.083, 0.018), new THREE.Quaternion(), V(1, 1, 1));
+  function shellPose(u, outHand, outShell) {
+    const P = st.plan, port = K.portHand, vest = mA.multiplyMatrices(toRifle, POUCH);
+    let show = false;
+    if (u < P.ins[0] - SHELL.each * 0.6) {
+      // off the forend, down to the vest
+      mix(grip.L, vest, ease(seg(u, 0.03, P.ins[0] - SHELL.each * 0.6)), outHand);
+    } else if (u < P.last + 0.12) {
+      // each shell: up from the vest to the port, pushed in, back down for the next
+      let i = 0;
+      while (i < P.ins.length - 1 && u > P.ins[i] + 0.12) i++;
+      const t = P.ins[i], up0 = t - SHELL.each * 0.6;
+      if (u < t) {
+        const k = ease(seg(u, up0, t));
+        mix(vest, port, k, outHand);
+        bow(outHand, k, -0.04, -0.01, 0.01);
+        show = true;
+      } else {
+        // the thumb pushes it home: the hand rides up into the port, then away
+        const k = seg(u, t, t + 0.12);
+        outHand.copy(port);
+        outHand.elements[13] += 0.018 * Math.sin(Math.PI * Math.min(1, k * 1.6));
+        outHand.elements[14] -= 0.01 * k;
+        show = k < 0.35;
+        if (i < P.ins.length - 1) {
+          // and down for the next one
+          const k2 = ease(seg(u, t + 0.12, P.ins[i + 1] - SHELL.each * 0.6));
+          if (k2 > 0) mix(port, vest, k2, outHand), (show = false);
+        }
+      }
+    } else if (P.rack > 0 && u < P.rack + 0.3) {
+      // empty: the bolt handle back and let go
+      const k = ease(seg(u, P.last + 0.12, P.rack));
+      mix(port, K.slap, k, outHand);
+      bow(outHand, k, 0.02, 0.03, 0);
+      const pull = Math.sin(Math.PI * seg(u, P.rack - 0.02, P.rack + 0.16));
+      outHand.elements[14] += K.travel * K.scale * pull;
+      st.rack = Math.max(st.rack, pull);
+    } else {
+      const from = P.rack > 0 ? K.slap : port;
+      const k = ease(seg(u, P.rack > 0 ? P.rack + 0.3 : P.last + 0.12, P.T));
+      mix(from, grip.L, k, outHand);
+      bow(outHand, k, -0.02, -0.02, 0);
+    }
+    if (show) outShell.multiplyMatrices(outHand, SHELL_IN_HAND);
+    return show;
+  }
 
   const api = {
     root,
-    rifle,
+    rifle: null,
     cam,
     arms,
-    grip,
+    grip: null,
+    /** The gun in the hands (its id, weapons.js), and its def. */
+    get weapon() {
+      return st.pending || K.id;
+    },
+    get def() {
+      return K.def;
+    },
+    /** Whether it has an optic (the AR-15's riflescope and holographic sight) or is aimed down iron sights. */
+    get hasOptic() {
+      return K.ar;
+    },
+    /** Make the kits of these guns now (grips solved), so a switch later does not stall. */
+    prepare(ids) {
+      for (const id of ids) buildKit(id);
+    },
+    /** Change guns: the one in the hands goes down, the other comes up (instant: at once). Returns the time it takes. */
+    setWeapon(id, instant = false) {
+      if (K && K.id === id && !st.pending) return 0;
+      if (!K || instant) {
+        st.pending = null;
+        useKit(id);
+        if (instant) st.draw = 1;
+        return 0;
+      }
+      buildKit(id);
+      st.pending = id;
+      st.reload = -1;
+      st.inspect = -1;
+      return 0.22 + kits.get(id).drawT;
+    },
+    get switching() {
+      return !!st.pending || st.draw < 1;
+    },
     get muzzle() {
       return rifle.userData.muzzle;
     },
@@ -372,15 +632,17 @@ export function createViewmodel({ camera, mats, fx = null }) {
       const a = st.aim;
       st.shotsInRow = st.sinceShot < 0.25 ? st.shotsInRow + 1 : 0;
       st.sinceShot = 0;
-      const h = 1 - a * 0.55;
+      // the kick: each gun's share of the AR-15's; a pistol's flips up more than it shoves back
+      const r = K.recoil, pist = K.kind === "pistol";
+      const h = (1 - a * 0.55) * Math.sqrt(r) * (pist ? 0.75 : 1), hr = (1 - a * 0.55) * r * (pist ? 1.25 : 1);
       // back into the shoulder, up at the muzzle, a wobble sideways that grows through a burst
       kickPV.z += (0.55 + Math.random() * 0.15) * h;
       kickPV.y += (0.12 + Math.random() * 0.05) * h;
       kickPV.x += (Math.random() - 0.5) * 0.1 * h;
       const climb = Math.min(1, st.shotsInRow / 6);
-      kickRV.x += (1.4 + Math.random() * 0.6) * h;
-      kickRV.y += (Math.random() - 0.5) * (0.5 + climb * 0.9) * h;
-      kickRV.z += (Math.random() - 0.5) * 1.6 * h;
+      kickRV.x += (1.4 + Math.random() * 0.6) * hr;
+      kickRV.y += (Math.random() - 0.5) * (0.5 + climb * 0.9) * hr;
+      kickRV.z += (Math.random() - 0.5) * 1.6 * hr;
       st.boltT = 0;
       st.dustOpen = Math.max(st.dustOpen, 0.0001);
       st.trigger = 1;
@@ -409,12 +671,27 @@ export function createViewmodel({ camera, mats, fx = null }) {
       kickRV.x += 0.25;
       st.inspect = -1;
     },
-    startReload(dry = false) {
-      if (st.reload >= 0) return;
+    /** A reload; a shotgun's loads `shells` one by one ("shell" each), and racks the bolt if it ran dry. Returns its length. */
+    startReload(dry = false, shells = 1) {
+      if (st.reload >= 0 || st.pending) return;
       st.reload = 0;
-      st.plan = dry || st.empty ? RELOAD.dry : RELOAD.tac;
       st.stage = 0;
+      st.cancel = -1;
+      if (K.kind === "shotgun") {
+        const n = Math.max(1, shells), ins = [];
+        for (let i = 0; i < n; i++) ins.push(SHELL.first + i * SHELL.each);
+        const last = ins[n - 1], rack = dry || st.empty ? last + SHELL.rack : -1;
+        st.plan = { shotgun: true, ins, last, rack, slap: rack, release: -1, seat: -1, T: (rack > 0 ? rack + 0.3 : last + 0.12) + SHELL.out };
+      } else st.plan = dry || st.empty ? K.plans.dry : K.plans.tac;
       return st.plan.T;
+    },
+    /** A shotgun's reload cut short (the trigger): the hand goes back to the forend. */
+    cancelReload() {
+      if (st.reload < 0) return;
+      st.outFrom.copy(mC);
+      st.cancelTip = st.tip;
+      st.cancel = 0;
+      st.reload = -1;
     },
     /** The sight in use: 0 the riflescope, 1 the holographic sight (the scope flips aside). */
     get sight() {
@@ -433,12 +710,13 @@ export function createViewmodel({ camera, mats, fx = null }) {
     },
     /** The world's magnification at the sight now (main.js zooms the scene by it). */
     get magnification() {
+      if (!K.ar) return K.ironMag;
       const k = ease(st.sightK);
       return SCOPE_MAG + (HOLO_MAG - SCOPE_MAG) * k;
     },
-    /** Whether the riflescope's picture is the one at the eye (vs. the holographic sight). */
+    /** Whether the riflescope's picture is the one at the eye (vs. the holographic sight or iron sights). */
     get scopeShare() {
-      return 1 - ease(st.sightK);
+      return K.ar ? 1 - ease(st.sightK) : 0;
     },
     /** The carry (CARRIES index), eased into. */
     get carry() {
@@ -466,8 +744,9 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.bolt = 0;
       rifle.userData.round.visible = true;
     },
-    reloadTime(dry) {
-      return (dry ? RELOAD.dry : RELOAD.tac).T;
+    reloadTime(dry, shells = 1) {
+      if (K.kind === "shotgun") return SHELL.first + (Math.max(1, shells) - 1) * SHELL.each + (dry ? SHELL.rack + 0.3 : 0.12) + SHELL.out;
+      return (dry ? K.plans.dry : K.plans.tac).T;
     },
     /** Called each frame. events: (name) for "release" | "pouch" | "seat" | "slap" | "done". */
     update(dt, { aiming, speed, phase, running, strafe = 0, motion = null, events = null, crouch = 0 }) {
@@ -484,8 +763,8 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.sprint += (run - st.sprint) * (1 - Math.exp(-dt / 0.14));
       // ---- the flip mount: the scope swings out of (or back into) the line of sight
       st.sightK = clamp01(st.sightK + Math.sign(st.sight - st.sightK) * dt / 0.32);
-      const fk = ease(st.sightK);
-      {
+      const fk = K.ar ? ease(st.sightK) : 0;
+      if (K.ar) {
         const sc = rifle.userData.scope;
         // a quick swing with a small bounce as it latches
         const ang = FLIP_ANGLE * (fk + Math.sin(fk * Math.PI) * 0.06);
@@ -493,14 +772,14 @@ export function createViewmodel({ camera, mats, fx = null }) {
         sc.quaternion.copy(flipQ);
         sc.position.copy(FLIP_HINGE).sub(dX.copy(FLIP_HINGE).applyQuaternion(flipQ));
       }
-      const aimFov = VM_FOV_AIM + (VM_FOV_HOLO - VM_FOV_AIM) * fk;
+      const aimFov = K.ar ? VM_FOV_AIM + (VM_FOV_HOLO - VM_FOV_AIM) * fk : K.fovAim;
       cam.fov = VM_FOV_HIP + (aimFov - VM_FOV_HIP) * a;
       // the eyepiece: coated glass from aside, the reticle at the sight
       if (rifle.userData.lens) rifle.userData.lens.uniforms.uAim.value = THREE.MathUtils.smoothstep(st.aim, 0.5, 1) * (1 - fk);
       if (rifle.userData.holo) rifle.userData.holo.uniforms.uOn.value = THREE.MathUtils.smoothstep(st.aim, 0.45, 1) * fk;
       // ---- the carry: eased toward the one chosen, and lower and closer crouched
       {
-        const c = CARRIES[st.carry], k = 1 - Math.exp(-dt / 0.16);
+        const c = K.kind === "pistol" ? PISTOL.hip : CARRIES[st.carry], k = 1 - Math.exp(-dt / 0.16);
         carry.pos.lerp(c.pos, k);
         carry.yaw += (c.yaw - carry.yaw) * k;
         carry.pitch += (c.pitch - carry.pitch) * k;
@@ -538,13 +817,24 @@ export function createViewmodel({ camera, mats, fx = null }) {
       wobble(inertP, inertPV, inW, dt, 2.1, 0.45);
       wobble(inertR, inertRV, inWR, dt, 1.8, 0.5);
       // ---- coming up into the hands
-      st.draw = Math.min(1, st.draw + dt / 0.75);
-      const dr = 1 - ease(st.draw);
+      // (and a switch: the gun in the hands goes down first)
+      if (st.pending) {
+        st.holster = Math.min(1, (st.holster || 0) + dt / 0.22);
+        if (st.holster >= 1) {
+          useKit(st.pending);
+          st.pending = null;
+          st.holster = 0;
+          st.draw = 0;
+        }
+      }
+      st.draw = Math.min(1, st.draw + dt / K.drawT);
+      const dr = Math.max(1 - ease(st.draw), st.pending ? ease(st.holster) : 0);
 
       // ---- the carry: hip to sight, sprint, stride, breath
-      const P = carry, S = POSE.sprint;
+      const P = carry, S = K.kind === "pistol" ? PISTOL.sprint : POSE.sprint;
       const Q = aimQ;
-      Q.pos.lerpVectors(POSE.aim.pos, POSE.holo.pos, fk);
+      if (K.ar) Q.pos.lerpVectors(POSE.aim.pos, POSE.holo.pos, fk), (Q.pitch = 0);
+      else Q.pos.copy(K.aim.pos), (Q.pitch = K.aim.pitch);
       const pos = posT.lerpVectors(P.pos, Q.pos, a);
       let pitch = P.pitch + (Q.pitch - P.pitch) * a, yaw = P.yaw + (Q.yaw - P.yaw) * a, roll = P.roll + (Q.roll - P.roll) * a;
       const sp = ease(st.sprint);
@@ -620,14 +910,15 @@ export function createViewmodel({ camera, mats, fx = null }) {
         // in with a small overshoot (the wrists roll it past and back), out eased
         const ti = seg(u, 0, 0.34);
         const tipIn = ti < 1 ? 1 - Math.pow(1 - ti, 3) * (1 + 2.2 * ti) + Math.sin(Math.PI * ti) * 0.06 : 1;
-        const tip = Math.min(1.08, tipIn) * (1 - ease(seg(u, R.T - 0.5, R.T)));
+        const tip = (st.tip = Math.min(1.08, tipIn) * (1 - ease(seg(u, R.T - 0.5, R.T))));
         // up into view, rolled onto its right side, muzzle high: the well and the left hand in sight
-        pos.x += RT.x * tip;
-        pos.y += RT.y * tip;
-        pos.z += RT.z * tip;
-        roll += RT.roll * tip;
-        pitch += RT.pitch * tip;
-        yaw += RT.yaw * tip;
+        const rt = K.rt;
+        pos.x += rt.x * tip;
+        pos.y += rt.y * tip;
+        pos.z += rt.z * tip;
+        roll += rt.roll * tip;
+        pitch += rt.pitch * tip;
+        yaw += rt.yaw * tip;
         // the seat: a shove up the well, the rifle answers
         const shove = Math.max(0, 1 - Math.abs(u - R.seat) / 0.06);
         pos.y += 0.006 * shove;
@@ -649,15 +940,45 @@ export function createViewmodel({ camera, mats, fx = null }) {
             if (name === "slap") (st.empty = false), (st.bolt = 0);
           }
         };
-        fire("release", { i: 1, t: R.release });
-        fire("pouch", { i: 2, t: R.pouch });
-        fire("seat", { i: 3, t: R.seat });
-        if (R.slap > 0) fire("slap", { i: 4, t: R.slap });
-        magShow = u >= R.seat || u < R.release;
+        if (R.shotgun) {
+          // each shell pushed home; then, if it ran dry, the bolt let go
+          while (st.stage < R.ins.length && u >= R.ins[st.stage] + 0.04) {
+            st.stage++;
+            events?.("shell");
+            kickPV.y += 0.3;
+            kickRV.x += 0.4;
+          }
+          if (R.rack > 0 && st.stage === R.ins.length && u >= R.rack + 0.12) {
+            st.stage++;
+            events?.("slap");
+            kickPV.z += 0.4;
+            kickRV.z -= 0.6;
+            st.empty = false;
+            st.bolt = 0;
+          }
+        } else {
+          fire("release", { i: 1, t: R.release });
+          fire("pouch", { i: 2, t: R.pouch });
+          fire("seat", { i: 3, t: R.seat });
+          if (R.slap > 0) fire("slap", { i: 4, t: R.slap });
+          magShow = u >= R.seat || u < R.release;
+        }
         if (u >= R.T) {
           st.reload = -1;
           events?.("done");
         }
+      }
+      // a reload cut short: the gun comes back from wherever it had got to
+      if (st.cancel >= 0) {
+        st.cancel += dt;
+        const k = st.cancelTip * (1 - ease(seg(st.cancel, 0, 0.22))), rt = K.rt;
+        pos.x += rt.x * k;
+        pos.y += rt.y * k;
+        pos.z += rt.z * k;
+        roll += rt.roll * k;
+        pitch += rt.pitch * k;
+        yaw += rt.yaw * k;
+        if (st.cancel > 0.22) st.cancel = -1;
       }
 
       // ---- a look at the rifle (cut short by the sight, a run, a reload)
@@ -700,36 +1021,48 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.boltT = Math.min(1, st.boltT + dt / 0.075);
       const cyc = st.boltT < 0.4 ? st.boltT / 0.4 : st.boltT < 1 ? 1 - (st.boltT - 0.4) / 0.6 : 0;
       st.bolt = st.empty && st.boltT >= 0.4 ? 1 : cyc;
-      rifle.userData.bolt.position.z = 0.068 * st.bolt;
       st.trigger = Math.max(0, st.trigger - dt / 0.06);
-      rifle.userData.trigger.rotation.x = -0.25 * st.trigger;
-      if (st.dustOpen > 0) st.dustOpen = Math.min(1, st.dustOpen + dt / 0.05);
-      rifle.userData.dust.rotation.z = -1.9 * ease(st.dustOpen);
+      if (K.ar) {
+        rifle.userData.bolt.position.z = 0.068 * st.bolt;
+        rifle.userData.trigger.rotation.x = -0.25 * st.trigger;
+        if (st.dustOpen > 0) st.dustOpen = Math.min(1, st.dustOpen + dt / 0.05);
+        rifle.userData.dust.rotation.z = -1.9 * ease(st.dustOpen);
+      } else {
+        // a pistol's slide, a rifle's bolt handle: back with each shot, locked back on empty, racked by hand
+        rifle.userData.slide.position.z = K.travel * Math.max(st.bolt, st.rack);
+      }
       // (shown for at least the frame it was fired in, however long that frame)
       flash.update(st.flashT);
       st.flashShown = st.flashT;
       st.flashT = Math.max(0, st.flashT - dt);
 
       // ---- the arms
-      const sh = shoulder.lerpVectors(carry.sh, SHOULDERS.aim, a);
+      const sh = shoulder.lerpVectors(carry.sh, K.kind === "pistol" ? PISTOL.aimSh : SHOULDERS.aim, a);
       sh.y += -0.03 * sp;
       arms.place(sh);
       // right hand on the grip, the finger pressing as the shot breaks
       hand.multiplyMatrices(rm, grip.R);
-      arms.solve("R", hand, POLE_R, arms.blendPose(arms.poses.R, arms.poses.Rfire, st.trigger));
+      const KP = K.poses;
+      arms.solve("R", hand, POLE_R, arms.blendPose(KP.R, KP.Rfire, st.trigger));
       // left hand: on the handguard, or wherever the reload has it
+      st.rack = 0;
       if (st.reload >= 0) {
-        spareShow = reloadPose(st.reload, mC, magM);
+        spareShow = st.plan.shotgun ? shellPose(st.reload, mC, magM) : reloadPose(st.reload, mC, magM);
         left.multiplyMatrices(rm, mC);
-        const onMag = st.reload > st.plan.release - 0.1 && st.reload < st.plan.seat + 0.05;
-        arms.solve("L", left, POLE_L, onMag ? arms.poses.Lmag : arms.poses.L);
+        const onMag = st.plan.shotgun ? spareShow || st.reload < st.plan.last : st.reload > st.plan.release - 0.1 && st.reload < st.plan.seat + 0.05;
+        arms.solve("L", left, POLE_L, onMag ? KP.Lmag : KP.L);
         if (spareShow) {
           tmpM.multiplyMatrices(rm, magM);
           tmpM.decompose(spare.position, spare.quaternion, spare.scale);
+          spare.scale.setScalar(K.scale);
         }
+      } else if (st.cancel >= 0) {
+        mix(st.outFrom, grip.L, ease(seg(st.cancel, 0, 0.22)), mC);
+        left.multiplyMatrices(rm, mC);
+        arms.solve("L", left, POLE_L, KP.L);
       } else {
         left.multiplyMatrices(rm, grip.L);
-        arms.solve("L", left, POLE_L, arms.poses.L);
+        arms.solve("L", left, POLE_L, KP.L);
       }
       rifle.userData.mag.visible = magShow;
       spare.visible = spareShow;
@@ -745,7 +1078,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
           falling.visible = false;
           dropT = -1;
           falling.updateMatrixWorld(true);
-          fx?.dropMagazine(falling.matrixWorld, dropV.clone().transformDirection(camera.matrixWorld).multiplyScalar(dropV.length()), falling.userData.round.visible);
+          fx?.dropMagazine(falling.matrixWorld, dropV.clone().transformDirection(camera.matrixWorld).multiplyScalar(dropV.length()), falling.userData.round.visible, K.id);
         }
       }
     },
@@ -764,7 +1097,39 @@ export function createViewmodel({ camera, mats, fx = null }) {
     dropW.set(2 + Math.random(), (Math.random() - 0.5) * 2, 1.5);
     dropT = 0;
   }
+  useKit(weapon);
   return api;
+}
+
+// ---------------------------------------------------------------- an open muzzle's flash
+// No suppressor: a bright star and a cone of fire out of the muzzle, bigger the
+// bigger the round (size), different every shot.
+export function openFlash(mats, size = 1) {
+  const g = new THREE.Group();
+  const star = new THREE.Mesh(new THREE.PlaneGeometry(0.13, 0.13), mats.flashStar);
+  const star2 = star.clone();
+  star2.rotation.z = 0.8;
+  const side = new THREE.PlaneGeometry(0.07, 0.2).rotateX(-Math.PI / 2).translate(0, 0, -0.09);
+  const s1 = new THREE.Mesh(side, mats.flashSide), s2 = new THREE.Mesh(side, mats.flashSide), s3 = new THREE.Mesh(side, mats.flashSide);
+  s2.rotation.z = Math.PI / 3;
+  s3.rotation.z = -Math.PI / 3;
+  g.add(star, star2, s1, s2, s3);
+  for (const c of g.children) c.frustumCulled = false;
+  g.visible = false;
+  let pop = 1;
+  return Object.assign(g, {
+    shot(first) {
+      pop = size * (first ? 1.25 : 0.85 + Math.random() * 0.4);
+      g.rotation.z = Math.random() * 6.28;
+    },
+    update(t) {
+      g.visible = t > 0;
+      if (t > 0) {
+        const k = t / 0.05;
+        g.scale.set(pop * (0.7 + 0.3 * k), pop * (0.7 + 0.3 * k), pop * (0.5 + 0.8 * k));
+      }
+    },
+  });
 }
 
 // ---------------------------------------------------------------- the suppressor's flash

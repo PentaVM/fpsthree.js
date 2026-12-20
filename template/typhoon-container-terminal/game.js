@@ -8,6 +8,7 @@
 // Shooting is hit-scan: a ray from the camera against the soldiers' bodies and
 // against the yard's solids (the same upright boxes the walkers collide with).
 // Soldiers move on a grid of the yard's free ground, found by A*.
+import { WEAPON } from "./weapons.js";
 import * as THREE from "three";
 import { createModelSoldier } from "./soldiermodel.js";
 import { gapTo } from "./engine.js";
@@ -21,15 +22,8 @@ const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 const rnd = (a, b) => a + Math.random() * (b - a);
 
 // ---- tuning
+// (each gun's own numbers: weapons.js; the reload takes as long as the hands do: viewmodel.js)
 export const TUNE = {
-  mag: 30,
-  reserve: 150,
-  fireInterval: 0.095, // s, 630 rounds a minute
-  // (the reload takes as long as the hands do: viewmodel.js RELOAD)
-  range: 160,
-  dmgTorso: 34,
-  dmgHead: 100,
-  dmgLimb: 20,
   playerHP: 100,
   regenAfter: 6, // s without being hit
   regenRate: 7, // hp/s
@@ -40,7 +34,13 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null, hero = null, lamps = null, doors = null }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null, hero = null, lamps = null, doors = null, loadout = ["ar15", "g18"] }) {
+  // ---- the guns carried: a primary and a sidearm; GUN is the one in the hands.
+  // Each keeps its own rounds (S.mag and S.reserve are the one in the hands').
+  const kit = { guns: loadout.slice(), slot: 0, ammo: {} };
+  let GUN = WEAPON[kit.guns[0]];
+  const full = (id) => ({ mag: WEAPON[id].mag, reserve: WEAPON[id].reserve });
+  for (const id of kit.guns) kit.ammo[id] = full(id);
   // the lightning's flash right now, 0..1 (main.js sets it each frame)
   let stormFlash = 0, stormK = 1;
   const solids = player.solids;
@@ -240,8 +240,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   // ------------------------------------------------------------ state
   const S = {
     hp: TUNE.playerHP,
-    mag: TUNE.mag,
-    reserve: TUNE.reserve,
+    mag: GUN.mag,
+    reserve: GUN.reserve,
     reloadT: -1,
     reloadLen: 0,
     cooldown: 0,
@@ -848,13 +848,14 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   function fireRound() {
     S.mag--;
     S.shots++;
-    S.cooldown = TUNE.fireInterval;
+    S.cooldown = 60 / GUN.rpm;
     lastShotAt = S.time;
     const aimK = vm.aimAmount;
     const moving = clamp(player.speed / 2.3, 0, 1);
     // crouched, the shots group tighter (a braced body)
-    const cone = ((0.032 * (1 - aimK) + 0.0045 * aimK) * (1 + moving * 0.9) + S.spread * (0.014 - aimK * 0.009)) * (1 - 0.22 * (player.crouch ?? 0));
-    S.spread = Math.min(1, S.spread + 0.11);
+    const sp = GUN.spread;
+    const cone = ((sp[0] * (1 - aimK) + sp[1] * aimK) * (1 + moving * 0.9) + S.spread * (0.014 - aimK * 0.009)) * (1 - 0.22 * (player.crouch ?? 0));
+    S.spread = Math.min(1, S.spread + 0.11 * Math.sqrt(GUN.recoil));
     cam.getWorldPosition(rayOrigin);
     camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
     const third = hero && player.thirdPerson;
@@ -864,16 +865,22 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       const t0 = (player.position.x - rayOrigin.x) * camDir.x + (player.eyeHeight - rayOrigin.y) * camDir.y + (player.position.z - rayOrigin.z) * camDir.z;
       if (t0 > 0) rayOrigin.addScaledVector(camDir, t0);
     }
+    // a shotgun's charge: its pellets spread by the choke round the aim's wander
+    const pellets = GUN.pellets || 1;
+    const cx = (Math.random() - 0.5) * (pellets > 1 ? cone * 0.6 : 0), cy = (Math.random() - 0.5) * (pellets > 1 ? cone * 0.6 : 0);
+    for (let i = 0; i < pellets; i++) shootRay(pellets > 1 ? GUN.choke : cone, i);
+    function shootRay(cone, i) {
     // a random point in the cone
     const r = Math.sqrt(Math.random()) * cone, a = Math.random() * Math.PI * 2;
     const right = V(1, 0, 0).applyQuaternion(cam.quaternion), up = V(0, 1, 0).applyQuaternion(cam.quaternion);
-    rayDir.copy(camDir).addScaledVector(right, Math.cos(a) * r).addScaledVector(up, Math.sin(a) * r).normalize();
+    rayDir.copy(camDir).addScaledVector(right, Math.cos(a) * r + cx).addScaledVector(up, Math.sin(a) * r + cy).normalize();
+    const range = GUN.range * (pellets > 1 ? 1 : 1);
     // what it hits: the nearest of the yard, the ground and a soldier
-    let tBest = TUNE.range, surface = null;
+    let tBest = range, surface = null;
     // (the yard's solids have no height of their own: a shot that climbs above the stacks passes over them)
-    const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, TUNE.range);
+    const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, range);
     let pierce = -1; // where a round that went through a box came out of it
-    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) {
+    if (tw < range && rayOrigin.y + rayDir.y * tw < 9) {
       (tBest = tw), (surface = "metal"), wallNrm.set(wallN.x, 0, wallN.z);
       // a box is two skins of 2 mm corrugated steel with air between: a rifle
       // round goes through both across its width, not along its length
@@ -884,12 +891,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         if (tw < 40) fx.impact(tmpV, wallNrm, "metal", rayDir);
         const ex = rayOrigin.x + rayDir.x * exit, ez = rayOrigin.z + rayDir.z * exit;
         if (exit < 40) fx.impact(tmpV.copy(rayOrigin).addScaledVector(rayDir, exit), rayDir, "metal", rayDir);
-        const t2 = rayWall(ex, ez, rayDir.x, rayDir.z, TUNE.range - exit, b);
+        const t2 = rayWall(ex, ez, rayDir.x, rayDir.z, range - exit, b);
         pierce = exit;
         tBest = exit + t2;
-        surface = tBest < TUNE.range && rayOrigin.y + rayDir.y * tBest < 9 ? "metal" : null;
+        surface = tBest < range && rayOrigin.y + rayDir.y * tBest < 9 ? "metal" : null;
         if (surface) wallNrm.set(wallN.x, 0, wallN.z);
-        else tBest = Math.min(tBest, TUNE.range);
+        else tBest = Math.min(tBest, range);
       }
     }
     if (rayDir.y < -1e-4 && -rayOrigin.y / rayDir.y < tBest) (tBest = -rayOrigin.y / rayDir.y), (surface = "ground");
@@ -917,19 +924,21 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     if (third) hero.muzzle.getWorldPosition(muzzleW);
     else fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
     // every fourth round in the magazine is a tracer
-    if (tBest > 4 && S.shots % 4 === 0) fx.tracer(muzzleW, hitP, { speed: 520 });
+    if (i === 0 && pellets === 1 && tBest > 4 && S.shots % 4 === 0) fx.tracer(muzzleW, hitP, { speed: 520 });
     // effects and damage
     if (target) {
       S.hits++;
-      let dmg = part === "head" ? TUNE.dmgHead : part === "torso" ? TUNE.dmgTorso : TUNE.dmgLimb;
+      let dmg = part === "head" ? GUN.dmg[1] : part === "torso" ? GUN.dmg[0] : GUN.dmg[2];
       dmg *= rnd(0.9, 1.1);
+      // a shotgun's pellets lose their punch with the distance
+      if (pellets > 1) dmg *= clamp(1.3 - tBest / GUN.range, 0.2, 1);
       // through steel the round arrives slowed and tumbling
       const through = pierce > 0 && tBest > pierce;
       if (through) dmg *= 0.55;
       if (target.hp - dmg <= 0) (through && S.wallbangs++), (player.slideAmount > 0.2 && S.slideKills++);
       target.hp -= dmg;
       fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
-      sound.impact(tBest, panFor(target.x, target.z), "body");
+      if (i < 3) sound.impact(tBest, panFor(target.x, target.z), "body");
       const kill = target.hp <= 0;
       hud.hitMarker(kill, part === "head");
       sound.hitConfirm(kill, part === "head");
@@ -957,14 +966,15 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       sound.impact(tBest, 0, kind);
     } else if (surface) {
       fx.impact(hitP, surface === "ground" ? UPN : wallNrm, surface, rayDir);
-      sound.impact(tBest, 0, surface);
+      if (i < 2) sound.impact(tBest, 0, surface);
       // a glancing round off steel whines away
       if (surface === "metal" && Math.abs(rayDir.x * wallNrm.x + rayDir.z * wallNrm.z) < 0.5 && Math.random() < 0.5) sound.ricochet(0, tBest);
     }
+    }
     // the kick: up, a little sideways, less at the sight
-    const k = 1 - aimK * 0.35;
+    const k = (1 - aimK * 0.35) * GUN.recoil;
     player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
-    player.shake?.(0.35 * k);
+    player.shake?.(0.35 * Math.min(2, k));
     vm.fire(S.mag === 0);
     hero?.fire();
     haptics?.fire();
@@ -972,10 +982,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     else fx.casing(vm.eject);
     S.inRow = S.time - lastRoundAt < 0.2 ? S.inRow + 1 : 1;
     lastRoundAt = S.time;
-    sound.shot(0, 0, true);
+    if (GUN.sound.kind === "suppressed") sound.shot(0, 0, true);
+    else sound.ownShot(GUN.sound);
     lightT = 0.04;
-    // a suppressor lets out a fraction of the flash: the first round's pop more
-    muzzleLight.intensity = S.inRow === 1 ? 900 : 420;
+    // a suppressor lets out a fraction of the flash: the first round's pop more; an open muzzle all of it
+    muzzleLight.intensity = GUN.sound.kind !== "suppressed" ? 2400 * Math.sqrt(GUN.recoil) : S.inRow === 1 ? 900 : 420;
     muzzleLight.position.copy(muzzleW);
     // soldiers who hear it come looking
     for (const e of enemies) if (e.alive && !e.sees && Math.hypot(e.x - player.position.x, e.z - player.position.z) < 90) (e.lastSeen.set(player.position.x, 0, player.position.z), (e.repath = Math.min(e.repath, 0.5)));
@@ -1015,18 +1026,22 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   const corpses = [];
 
   function startReload() {
-    if (S.dead || S.reloadT >= 0 || S.throwT >= 0 || S.mag >= TUNE.mag + 1 || S.reserve <= 0 || vm.reloading) return;
+    if (S.dead || S.reloadT >= 0 || S.throwT >= 0 || S.mag >= GUN.mag + 1 || S.reserve <= 0 || vm.reloading || S.switchT > 0) return;
     // with a round still in the chamber it is a quick change; empty, the bolt has to be sent home too
     const dry = S.mag === 0;
+    // a shotgun is loaded a shell at a time ("shell", vmEvent), as many as fit or are left
+    const shells = Math.min(GUN.mag - S.mag + (dry ? 0 : 0), S.reserve);
+    if (GUN.kind === "shotgun" && shells <= 0) return;
     S.reloadT = 0;
-    S.reloadLen = vm.startReload(dry) ?? vm.reloadTime(dry);
+    S.reloadLen = vm.startReload(dry, shells) ?? vm.reloadTime(dry, shells);
     S.reloadDry = dry;
     player.aiming = false;
     hud.setAimButton(false);
   }
   /** The hands' reload, step by step (viewmodel.js calls this through main.js). */
   function vmEvent(name) {
-    if (name === "release" || name === "pouch" || name === "seat" || name === "slap") sound.reload(name);
+    if (name === "release" || name === "pouch" || name === "seat" || name === "slap" || name === "shell") sound.reload(name);
+    if (name === "shell" && S.reloadT >= 0 && S.reserve > 0) (S.mag++, S.reserve--);
     if (name === "seat" || name === "slap") haptics?.reload();
     // the head follows the hands a little: a nod as the magazine seats, a flinch at the bolt catch
     if (name === "seat") player.jolt?.(-0.006, 0.002, 0.004, 0);
@@ -1046,17 +1061,25 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.between = 8;
     hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2);
     S.hp = Math.min(TUNE.playerHP, S.hp + 40);
-    S.reserve = TUNE.reserve;
+    S.reserve = GUN.reserve;
+    for (const id of kit.guns) if (id !== GUN.id) (kit.ammo[id].reserve = WEAPON[id].reserve), (kit.ammo[id].mag = Math.max(kit.ammo[id].mag, WEAPON[id].mag));
     S.frag = Math.min(3, S.frag + 1);
     S.smoke = Math.min(3, S.smoke + 1);
-    if (S.reloadT < 0) (S.mag = Math.max(S.mag, TUNE.mag)), vm.refill?.();
+    if (S.reloadT < 0) (S.mag = Math.max(S.mag, GUN.mag)), vm.refill?.();
   }
 
   function restart() {
     S.hp = TUNE.playerHP;
-    S.mag = TUNE.mag;
-    S.reserve = TUNE.reserve;
+    for (const id of kit.guns) kit.ammo[id] = full(id);
+    kit.slot = 0;
+    GUN = WEAPON[kit.guns[0]];
+    vm.setWeapon(GUN.id, true);
+    hud.setWeapon?.(GUN, WEAPON[kit.guns[1]]);
+    hero?.setWeapon?.(GUN.id);
+    S.mag = GUN.mag;
+    S.reserve = GUN.reserve;
     S.reloadT = -1;
+    S.switchT = 0;
     vm.refill?.();
     vm.draw?.();
     props?.reset();
@@ -1094,6 +1117,42 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     restart,
     reload: startReload,
     vmEvent,
+    /** The gun in the hands (weapons.js def) and the two carried. */
+    get weapon() {
+      return GUN;
+    },
+    get loadout() {
+      return kit.guns.slice();
+    },
+    /** To the other gun (slot 0 primary, 1 sidearm; none: the other one). */
+    switchWeapon(slot = 1 - kit.slot) {
+      if (S.dead || slot === kit.slot || S.throwT >= 0 || !kit.guns[slot]) return false;
+      kit.ammo[GUN.id] = { mag: S.mag, reserve: S.reserve };
+      S.reloadT = -1;
+      kit.slot = slot;
+      GUN = WEAPON[kit.guns[slot]];
+      S.mag = kit.ammo[GUN.id].mag;
+      S.reserve = kit.ammo[GUN.id].reserve;
+      S.switchT = vm.setWeapon(GUN.id);
+      S.spread = 0;
+      sound.reload("draw");
+      hud.setWeapon?.(GUN, WEAPON[kit.guns[1 - kit.slot]]);
+      hero?.setWeapon?.(GUN.id);
+      return true;
+    },
+    /** A new choice of guns (the Arsenal): taken up at once, full. */
+    setLoadout(guns) {
+      kit.guns = guns.slice();
+      for (const id of kit.guns) kit.ammo[id] = full(id);
+      kit.slot = 0;
+      GUN = WEAPON[kit.guns[0]];
+      S.mag = GUN.mag;
+      S.reserve = GUN.reserve;
+      S.reloadT = -1;
+      S.switchT = vm.setWeapon(GUN.id);
+      hud.setWeapon?.(GUN, WEAPON[kit.guns[1 - kit.slot]]);
+      hero?.setWeapon?.(GUN.id);
+    },
     /** The weather now (main.js): the lightning's flash 0..1 and the storm's swell. */
     weather(flash, k) {
       stormFlash = flash;
@@ -1151,10 +1210,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         S.reloadT += dt;
         if (S.reloadT >= S.reloadLen) {
           // a fresh magazine, and the round left in the chamber if there was one
-          const full = TUNE.mag + (S.reloadDry ? 0 : 1);
-          const need = full - S.mag, take = Math.min(need, S.reserve);
-          S.mag += take;
-          S.reserve -= take;
+          // (a shotgun's shells went in one by one as the hand pushed them: vmEvent)
+          if (GUN.kind !== "shotgun") {
+            const full = GUN.mag + (S.reloadDry ? 0 : 1);
+            const need = full - S.mag, take = Math.min(need, S.reserve);
+            S.mag += take;
+            S.reserve -= take;
+          }
           S.reloadT = -1;
         }
       }
@@ -1167,7 +1229,17 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       lamps?.update(dt);
       tellProgress();
       doors?.update(dt, player.position);
-      if (!S.dead && hud.state.firing && S.reloadT < 0 && S.cooldown <= 0 && S.throwT < 0) {
+      S.switchT = Math.max(0, (S.switchT || 0) - dt);
+      // a semi-automatic fires once a pull: the trigger has to be let go between
+      // (a press since the last frame counts as a pull, however short)
+      const pulled = (hud.state.pulls ?? 0) !== S.pulls;
+      S.pulls = hud.state.pulls ?? 0;
+      if (!hud.state.firing || pulled) S.semiHeld = false;
+      const trigger = hud.state.firing || pulled;
+      // a shotgun's loading is cut short by the trigger, if there is a shell to fire
+      if (trigger && S.reloadT >= 0 && GUN.kind === "shotgun" && S.mag > 0 && !S.semiHeld) (vm.cancelReload(), (S.reloadT = -1));
+      if (!S.dead && trigger && S.reloadT < 0 && S.cooldown <= 0 && S.throwT < 0 && S.switchT <= 0 && !S.semiHeld) {
+        if (GUN.fire !== "auto") S.semiHeld = true;
         if (S.mag > 0) fireRound();
         else {
           sound.empty();
@@ -1180,7 +1252,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
           startReload();
         }
       }
-      if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing) startReload();
+      if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing && S.switchT <= 0) startReload();
       vm.lowered = (!S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0) || S.throwT >= 0;
       if (S.frag !== shownNades[0] || S.smoke !== shownNades[1]) (shownNades[0] = S.frag), (shownNades[1] = S.smoke), hud.setGrenades?.(S.frag, S.smoke);
       // ---- the player

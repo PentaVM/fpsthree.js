@@ -230,3 +230,8 @@ body:not(.touch) .btn-use { display: none; }
 .hud-use b { display: inline-block; min-width: 20px; padding: 3px 5px; margin-right: 6px; border: 1px solid rgba(255,255,255,.7); border-radius: 4px; }
 body.touch .hud-use { display: none; }
 .hud-use[hidden] { display: none; }
+
+/* ---- the gun in the hands, and the button that swaps to the other */
+.hud-ammo .gun { display: block; font: 700 10px/1.2 "Inter Variable", sans-serif; font-style: normal; letter-spacing: .14em; opacity: .75; }
+.btn-swap { width: 50px; height: 50px; right: calc(var(--sr) + 66px); bottom: calc(var(--sb) + 214px); font-size: 16px; }
+.btn-swap small { font-size: 7px; letter-spacing: .08em; }

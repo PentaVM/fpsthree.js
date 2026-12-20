@@ -23,6 +23,9 @@ export const SPEC = {
   vignette: { def: 0.8, sec: "Gráficos", label: "Viñeta", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   bloom: { def: 1, sec: "Gráficos", label: "Resplandor de luces", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   scopeBlur: { def: 1, sec: "Gráficos", label: "Desenfoque alrededor de la mira", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  // ---- the arsenal: the guns carried (weapons.js), a primary and a sidearm
+  primary: { def: "ar15", sec: "Arsenal", label: "Arma principal", choices: [["ar15", "AR-15 SPR · mira 3,6× y holográfica, supresor"], ["ak47", "AK-47 · 7,62 mm, mira de hierro"], ["m4a1", "M4A1 · 5,56 mm, mira de asa"], ["scarl", "FN SCAR-L · 5,56 mm, mira de diópter"], ["m14", "M14 EBR · 7,62 mm semiautomático"], ["m1014", "M1014 · escopeta semiautomática"]] },
+  secondary: { def: "g18", sec: "Arsenal", label: "Pistola", choices: [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 9 mm"], ["deagle", "Desert Eagle · .50 AE"]] },
   // ---- view and weapon
   view: { def: 1, sec: "Vista y arma", label: "Cámara", choices: [[1, "Tercera persona (dinámica)"], [0, "Primera persona"]] },
   tpDist: { def: 1, sec: "Vista y arma", label: "Distancia de la cámara (3ª persona)", min: 0.7, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },

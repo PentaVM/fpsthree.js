@@ -29,6 +29,7 @@ import { loadCharacterModel, createCharacter, characterModel } from "./character
 import { loadLocomotion } from "./locomotion.js";
 import { loadGrenadeModels } from "./grenades.js";
 import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
+import { loadWeapons, WEAPON } from "./weapons.js";
 import { createEffects } from "./effects.js";
 import { createPhysProps } from "./physprops.js";
 import { createGame } from "./game.js";
@@ -294,19 +295,24 @@ async function build() {
   const sound = createSound({ storm, rand: seeded(hashSeed(BRIEF.storm + " sound")) });
   // the game: the rifle and arms the camera carries, the soldiers, the screen
   setStep("Loading the rifle, the arms and the soldiers");
-  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadLocomotion(), loadGrenadeModels()]);
+  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadLocomotion(), loadGrenadeModels(), loadWeapons()]);
+  // the guns carried (Ajustes → Arsenal)
+  const loadout = [WEAPON[settings.get("primary")] ? settings.get("primary") : "ar15", WEAPON[settings.get("secondary")] ? settings.get("secondary") : "g18"];
   setStep("Equipping");
   const mats = createActorMaterials({ renderer, env, uniforms });
   scene.add(camera); // the viewmodel is the camera's child
   const gun = createGunSound();
   const fx = createEffects({ scene, camera, mats, sound: gun, uniforms });
-  const vm = createViewmodel({ camera, mats, fx });
+  const vm = createViewmodel({ camera, mats, fx, weapon: loadout[0] });
+  // (both kits made now: the grips are solved once, not at the first swap)
+  vm.prepare(loadout);
   // the player's own body, under the chest camera: the legs and the vest you see looking down
   const body = createPlayerBody(mats);
   scene.add(body.root);
   // the player's own character, for the third-person view (character.js)
   const hero = characterModel() ? createCharacter(mats) : null;
   if (hero) (scene.add(hero.root), (hero.root.visible = false));
+  hero?.setWeapon(loadout[0]);
   const hud = createHud({
     root: ui,
     player,
@@ -318,7 +324,10 @@ async function build() {
     onPause: () => togglePause(),
     onCrouch: () => player.toggleCrouch(),
     onRun: () => (player.runLatched = !player.runLatched),
+    onSwap: (slot) => world?.game.switchWeapon(slot),
     onSight: () => {
+      // (only the AR-15 has an optic to change; the others are aimed down their iron sights)
+      if (!vm.hasOptic) return hud.toast("MIRA DE HIERRO · " + vm.def.name.toUpperCase(), 1.2);
       settings.set("sight", vm.sight ? 0 : 1);
       hud.toast(vm.sight ? "MIRA HOLOGRÁFICA · telescópica al costado" : "MIRA TELESCÓPICA 3,6×", 1.4);
     },
@@ -365,7 +374,8 @@ async function build() {
   // the mast heads can be shot out (lamps.js)
   const lamps = createLamps({ scene, list, lightU, lights, air, fx, sound: gun, onOut: () => (renderer.shadowMap.needsUpdate = true) });
   doors.bind(player.solids, gun);
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics, hero, lamps, doors });
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics, hero, lamps, doors, loadout });
+  hud.setWeapon(WEAPON[loadout[0]], WEAPON[loadout[1]]);
   player.onSlide = () => gun.gear(1, 0);
   // the radar in the corner: the yard's walls from the soldiers' own path grid
   const minimap = createMinimap(ui, { nav: game.nav });
@@ -987,6 +997,14 @@ function applySettings() {
   world.vm.sway = S.weaponSway;
   world.vm.sight = S.sight;
   world.vm.carry = S.carry;
+  // a new arsenal: taken up at once (between lives it is all the same)
+  const lo = [WEAPON[S.primary] ? S.primary : "ar15", WEAPON[S.secondary] ? S.secondary : "g18"];
+  const was = world.game.loadout;
+  if (lo[0] !== was[0] || lo[1] !== was[1]) {
+    world.vm.prepare(lo);
+    world.game.setLoadout(lo);
+    world.hud.setWeapon(WEAPON[lo[0]], WEAPON[lo[1]]);
+  }
   // what the challenges unlocked, if it is still won on this device
   world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps, curve: S.touchCurve, reticleStyle: progress.unlocked("reticle", S.reticle) ? S.reticle : "cross" });
   setCamo(progress.unlocked("camo", S.camo) ? CAMOS[S.camo] : null);
@@ -1017,10 +1035,10 @@ function frameHud(dt) {
   was.step = cyc;
   world.minimap.update(dt, { x: pl.position.x, z: pl.position.z, yaw: pl.yawSmooth }, world.game.enemies, pl.dead);
   const run = pl.runLatched || (pl.speed > 3.4 && !pl.aiming);
-  const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}`;
+  const key = `${pl.crouching}|${run}|${vm.sight}|${vm.carry}|${vm.hasOptic}`;
   if (key !== stanceKey) {
     stanceKey = key;
-    world.hud.setStance({ crouch: pl.crouching, run, sight: vm.sight, carry: vm.carry });
+    world.hud.setStance({ crouch: pl.crouching, run, sight: vm.sight, carry: vm.carry, iron: !vm.hasOptic });
   }
 }
 

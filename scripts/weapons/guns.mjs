@@ -1,0 +1,156 @@
+// The guns: where each comes from, how it sits in weapon space (lib.mjs) and
+// what moves. Coordinates are metres in weapon space unless said otherwise:
+// origin at the trigger on the bore's height, muzzle toward -z, +y up, +x the
+// ejection side. Found against the ruler of the lookdev page (_guns.html).
+//
+// cfg.flip / rot / origin: the frame (lib.mjs weaponFrame; origin is in the
+// frame before the shift). parts: per moving part, boxes its triangles'
+// centres fall in. points: named spots the game uses. add: procedural pieces.
+export const PACKS = {
+  lpp: process.env.LPP || "template/_rawguns/lowpolypro.glb", // "Weapons Pack Lowpoly Pro" by 00amza, CC BY 4.0
+  obur2: process.env.OBUR2 || "template/_rawguns/obur2.glb", // "Weapon Pack of 10/100 Part 2" by OBUR Games, CC BY 4.0
+  rifle1: process.env.RIFLE1 || "template/_rawguns/rifle1.glb", // "FPS Guns 4K - Rifle 1" by Heart State Games, CC BY-ND 4.0
+  rem31: process.env.REM31 || "template/_rawguns/remington31.glb", // "Shotgun Remington Model 31 in 3 types (Rigged)" by Black vizual, CC BY 4.0
+};
+
+const D2R = Math.PI / 180;
+/** A box as an indexed primitive, centred at c, sides s (x, y, z), turned by q (THREE.Quaternion), all faces one uv. */
+export function boxPrim(THREE, c, s, q, uv, mat) {
+  const g = new THREE.BoxGeometry(s[0], s[1], s[2]);
+  g.applyQuaternion(q);
+  g.translate(c[0], c[1], c[2]);
+  const n = g.attributes.position.count;
+  const u = new Float32Array(n * 2);
+  for (let i = 0; i < n; i++) (u[i * 2] = uv[0]), (u[i * 2 + 1] = uv[1]);
+  return { pos: Float32Array.from(g.attributes.position.array), nrm: Float32Array.from(g.attributes.normal.array), uv: u, idx: Array.from(g.index.array), mat };
+}
+/** A flat disc facing +z (toward the shooter's eye when z is the bore), radius r, at c. */
+export function discPrim(THREE, c, r, mat, facing = [0, 0, 1]) {
+  const g = new THREE.CircleGeometry(r, 12);
+  g.lookAt(new THREE.Vector3(...facing));
+  g.translate(c[0], c[1], c[2]);
+  const n = g.attributes.position.count;
+  return { pos: Float32Array.from(g.attributes.position.array), nrm: Float32Array.from(g.attributes.normal.array), uv: new Float32Array(n * 2), idx: Array.from(g.index.array), mat };
+}
+export const SPECIAL = {
+  white: { __special: { name: "sightWhite", color: [0.92, 0.92, 0.9, 1], metal: 0, rough: 0.45 } },
+  tritium: { __special: { name: "sightTritium", color: [0.55, 1, 0.45, 1], metal: 0, rough: 0.4, emissive: [0.25, 0.9, 0.2] } },
+};
+
+/** A pistol magazine: the baseplate the model shows plus the body hidden in the grip, along the grip's slant. */
+function pistolMag({ THREE, uvOf }, base, slant, len, w, depth) {
+  const up = new THREE.Vector3(0, Math.cos(slant * D2R), -Math.sin(slant * D2R));
+  const c = new THREE.Vector3(...base).addScaledVector(up, len / 2);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), up);
+  const { uv, mat } = uvOf(base);
+  return { part: "mag", prim: boxPrim(THREE, c.toArray(), [w, len, depth], q, uv, mat) };
+}
+
+const tan = { classify: (h, s, v) => (s > 0.12 && h > 20 && h < 60 && v > 0.25 ? "polymer" : null) };
+const box = (...b) => ({ box: b });
+
+export const GUNS = [
+  // ---------------------------------------------------------------- pistols
+  {
+    id: "g18",
+    oldSights: [[[-0.02, 0.0165, 0.055], [0.02, 0.035, 0.075]], [[-0.02, 0.0165, -0.1], [0.02, 0.035, -0.085]]],
+    pack: "lpp",
+    node: "ThirdPersonG18",
+    flip: [1, 0],
+    rot: [0.14, 0, 0],
+    origin: [0.002, 0.0247, -0.005],
+    parts: {
+      mag: box([[-0.05, -0.17, 0.04], [0.05, -0.148, 0.09]]),
+      slide: box([[-0.05, -0.0105, -0.2], [0.05, 0.1, 0.081]]),
+    },
+    add: (k) => [pistolMag(k, [0, -0.151, 0.0648], 17, 0.13, 0.021, 0.03)],
+    points: { muzzle: [0, 0, -0.104], eject: [0.01, 0.0113, -0.0037], rear: [0, 0.0213, 0.0648], front: [0, 0.019, -0.0934], grip: [0, -0.0893, 0.0516] },
+  },
+  {
+    id: "m9",
+    oldSights: [[[-0.02, 0.0135, 0.035], [0.02, 0.035, 0.056]], [[-0.02, 0.0085, -0.122], [0.02, 0.035, -0.105]]],
+    pack: "lpp",
+    node: "ThirdPersonM9",
+    rot: [0.2, 0, 0],
+    origin: [0.001, 0.0231, -0.0137],
+    parts: {
+      mag: box([[-0.05, -0.13, 0.035], [0.05, -0.11, 0.08]]),
+      slide: box([[-0.05, -0.0085, -0.2], [0.05, 0.1, 0.075]]),
+    },
+    add: (k) => [pistolMag(k, [0, -0.113, 0.058], 15, 0.12, 0.021, 0.032)],
+    points: { muzzle: [0, 0, -0.13], eject: [0.01, 0.0087, -0.0193], rear: [0, 0.0185, 0.0457], front: [0, 0.0126, -0.1143], grip: [0, -0.0654, 0.058] },
+  },
+  {
+    id: "deagle",
+    oldSights: [[[-0.02, 0.0205, 0.058], [0.02, 0.045, 0.08]], [[-0.02, 0.0205, -0.162], [0.02, 0.045, -0.145]]],
+    pack: "lpp",
+    node: "ThirdPersonDesertEagle",
+    flip: [1, 1],
+    rot: [0.34, 0, 0],
+    origin: [0, 0.0331, -0.006],
+    tex: { classes: { bright: { metal: 0.95, rough: 0.27 } } },
+    parts: {
+      mag: box([[-0.05, -0.18, 0.015], [0.05, -0.155, 0.1]]),
+      slide: box([[-0.05, -0.033, -0.25], [0.05, 0.1, 0.11]]),
+    },
+    add: (k) => [pistolMag(k, [0, -0.158, 0.058], 8, 0.135, 0.024, 0.04)],
+    points: { muzzle: [0, 0, -0.164], eject: [0.012, 0.0097, -0.036], rear: [0, 0.023, 0.068], front: [0, 0.0258, -0.153], grip: [0, -0.0966, 0.0448] },
+  },
+  // ---------------------------------------------------------------- rifles
+  {
+    id: "ak47",
+    pack: "lpp",
+    node: "ThirdPersonAK47",
+    flip: [0, 1],
+    rot: [0.16, 0, 0],
+    origin: [0.0008, 0.0102, 0.136],
+    parts: { mag: box([[-0.045, -0.32, -0.2], [0.045, -0.045, -0.02]]) },
+    points: { muzzle: [0, 0, -0.518], eject: [0.025, 0.007, -0.089], rear: [0, 0.0626, -0.163], front: [0, 0.0737, -0.491], grip: [0, -0.111, 0.0956], support: [0, -0.035, -0.229], butt: [0, -0.075, 0.345] },
+  },
+  {
+    id: "m4a1",
+    pack: "lpp",
+    node: "ThirdPersonM4A1",
+    flip: [1, 0],
+    origin: [0.0029, -0.0171, 0.065],
+    parts: { mag: box([[-0.035, -0.33, -0.13], [0.035, -0.095, -0.03]]) },
+    points: { muzzle: [0, 0, -0.559], eject: [0.02, 0.0274, -0.0675], rear: [0, 0.112, 0.036], front: [0, 0.1, -0.369], grip: [0, -0.126, 0.0825], support: [0, -0.03, -0.2325], butt: [0, -0.02, 0.27] },
+  },
+  {
+    id: "scarl",
+    pack: "lpp",
+    node: "ThirdPersonSCARL",
+    rot: [0.055, 0, 0],
+    origin: [0.0006, -0.012, 0.091],
+    tex: tan,
+    parts: {
+      mag: box([[-0.035, -0.33, -0.135], [0.035, -0.086, -0.03]]),
+      bolt: box([[0.015, -0.01, -0.172], [0.06, 0.02, -0.115]]),
+    },
+    points: { muzzle: [0, 0, -0.523], eject: [0.03, 0.0093, -0.07], rear: [0, 0.1137, 0.07], front: [0, 0.112, -0.333], grip: [0, -0.138, 0.07], support: [0, -0.035, -0.27], butt: [0, -0.05, 0.356], boltTravel: [0, 0, 0.075] },
+  },
+  {
+    id: "m14",
+    pack: "lpp",
+    node: "ThirdPersonM14",
+    flip: [1, 0],
+    origin: [-0.0006, -0.009, 0.2034],
+    tex: tan,
+    parts: {
+      mag: box([[-0.04, -0.21, -0.185], [0.04, -0.04, -0.09]]),
+      bolt: box([[0.008, 0.017, -0.104], [0.06, 0.053, -0.072]]),
+    },
+    points: { muzzle: [0, 0, -0.7665], eject: [0.015, 0.045, -0.135], rear: [0, 0.0937, -0.0376], front: [0, 0.048, -0.677], grip: [0, -0.102, 0.0744], support: [0, -0.055, -0.31], butt: [0, -0.032, 0.356], boltTravel: [0, 0, 0.09] },
+  },
+  // ---------------------------------------------------------------- shotguns
+  {
+    id: "m1014",
+    pack: "lpp",
+    node: "ThirdPersonM1014",
+    flip: [1, 0],
+    rot: [0.092, 0, 0],
+    origin: [0, 0.023, 0.1004],
+    parts: { bolt: box([[0.015, -0.014, -0.128], [0.06, 0.01, -0.097]]) },
+    points: { muzzle: [0, 0, -0.6245], eject: [0.03, 0, -0.0967], rear: [0, 0.034, 0.023], front: [0, 0.042, -0.58], grip: [0, -0.1396, 0.093], support: [0, -0.0465, -0.2504], butt: [0, -0.14, 0.394], loadPort: [0, -0.065, -0.072], boltTravel: [0, 0, 0.07] },
+  },
+];

@@ -1,0 +1,319 @@
+// The arsenal. The AR-15 (rifle.js) is the rifle the game began with; the
+// rest come from assets/weapons/<id>.glb, made by scripts/weapons/bake.mjs
+// from the packs in CREDITS.md: each one already in weapon space (metres, the
+// bore on the z axis, the muzzle toward -z, +y up, +x the ejection side, the
+// origin at the trigger on the bore's height), split into its moving parts
+// (body, mag, slide or bolt) with its points in the scene's extras.
+//
+// Iron sights. A gun without an optic is aimed down its own iron sights, and
+// they are drawn here as the real gun's are (the models' own are a block of a
+// few triangles with no notch or hole to look through): the rear aperture or
+// notch and the front post, each where the model has its sight's base, the
+// sight line through them parallel to the bore. Dots and tritium where the
+// real sights have them.
+import * as THREE from "three";
+import { gltfLoader } from "./rifle.js";
+
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+
+/**
+ * Each weapon. kind: rifle | pistol | shotgun. fire: auto | semi | burst.
+ * rpm: rounds a minute; dmg: torso, head, limb; pellets: a shotgun's shot.
+ * spread: the cone at the hip and at the sight (radians), recoil: the kick
+ * (a share of the AR-15's), reload: seconds (tactical, from empty).
+ * sights: the iron sights (see ironSights below; "model": the model's own, where it
+ * has a real aperture to look through), sightLine: [rear, front] through those;
+ * relief: the eye behind the rear sight; fpScale: its size in the hands (viewmodel.js).
+ */
+export const WEAPONS = [
+  {
+    id: "ar15", name: "AR-15 SPR", slot: "primary", kind: "rifle", fire: "auto", rpm: 630, mag: 30, reserve: 150,
+    dmg: [34, 100, 20], range: 160, spread: [0.032, 0.0045], recoil: 1, sound: { kind: "suppressed" }, caliber: "5.56",
+  },
+  {
+    id: "ak47", name: "AK-47", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 30, reserve: 150,
+    dmg: [40, 110, 24], range: 150, spread: [0.036, 0.006], recoil: 1.45, sound: { kind: "rifle", pitch: 0.82, body: 1.25 }, caliber: "7.62",
+    sights: { rear: "notch", front: "hooded" },
+  },
+  {
+    id: "m4a1", name: "M4A1", slot: "primary", kind: "rifle", fire: "auto", rpm: 800, mag: 30, reserve: 180,
+    dmg: [32, 96, 19], range: 150, spread: [0.032, 0.0045], recoil: 1.05, sound: { kind: "rifle", pitch: 1.05, body: 1 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.124, 0.036], [0, 0.1, -0.369]],
+  },
+  {
+    id: "scarl", name: "FN SCAR-L", slot: "primary", kind: "rifle", fire: "auto", rpm: 625, mag: 30, reserve: 150,
+    dmg: [35, 100, 21], range: 160, spread: [0.03, 0.0042], recoil: 1.0, sound: { kind: "rifle", pitch: 1.0, body: 1.05 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.1226, 0.07], [0, 0.1167, -0.333]],
+  },
+  {
+    id: "m14", name: "M14 EBR", slot: "primary", kind: "rifle", fire: "semi", rpm: 700, mag: 20, reserve: 100,
+    dmg: [58, 150, 36], range: 220, spread: [0.034, 0.0025], recoil: 1.9, sound: { kind: "rifle", pitch: 0.78, body: 1.45 }, caliber: "7.62",
+    sights: { rear: "aperture", front: "post-ears" },
+  },
+  {
+    id: "m1014", name: "M1014", slot: "primary", kind: "shotgun", fire: "semi", rpm: 240, mag: 7, reserve: 42,
+    dmg: [16, 30, 10], pellets: 9, range: 45, spread: [0.06, 0.04], choke: 0.045, recoil: 2.6, sound: { kind: "shotgun", pitch: 0.7, body: 1.8 }, caliber: "12",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0345, 0.023], [0, 0.037, -0.58]], relief: 0.16,
+  },
+  {
+    id: "g18", name: "Glock 18", slot: "secondary", kind: "pistol", fire: "auto", rpm: 1100, mag: 19, reserve: 95,
+    dmg: [24, 70, 15], range: 70, spread: [0.04, 0.007], recoil: 0.7, sound: { kind: "pistol", pitch: 1.15, body: 0.8 }, magSlant: 17, caliber: "9",
+    sights: { rear: "glock", front: "dot" },
+  },
+  {
+    id: "m9", name: "Beretta M9", slot: "secondary", kind: "pistol", fire: "semi", rpm: 450, mag: 15, reserve: 90,
+    dmg: [30, 90, 18], range: 70, spread: [0.035, 0.005], recoil: 0.75, sound: { kind: "pistol", pitch: 1.05, body: 0.9 }, magSlant: 15, caliber: "9",
+    sights: { rear: "3dot", front: "dot" },
+  },
+  {
+    id: "deagle", name: "Desert Eagle", slot: "secondary", kind: "pistol", fire: "semi", rpm: 200, mag: 7, reserve: 42,
+    dmg: [62, 160, 38], range: 90, spread: [0.045, 0.006], recoil: 2.2, sound: { kind: "pistol", pitch: 0.7, body: 1.6 }, magSlant: 8, caliber: "50",
+    sights: { rear: "square", front: "post" },
+  },
+];
+export const WEAPON = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));
+export const PRIMARIES = WEAPONS.filter((w) => w.slot === "primary").map((w) => w.id);
+export const SECONDARIES = WEAPONS.filter((w) => w.slot === "secondary").map((w) => w.id);
+
+// ---------------------------------------------------------------- loading
+const PROTOS = new Map();
+/** Load the baked guns (the AR-15 is rifle.js's). */
+export async function loadWeapons(ids = WEAPONS.map((w) => w.id), base = "./assets/weapons/") {
+  await Promise.all(
+    ids.filter((id) => id !== "ar15" && !PROTOS.has(id)).map(async (id) => {
+      const gltf = await gltfLoader.loadAsync(base + id + ".glb");
+      const root = gltf.scene.getObjectByName("gun");
+      const ex = root.userData;
+      const parts = {};
+      // (each mesh with its place under the gun's root: the part's node and the mesh's own
+      // de-quantizing scale and offset)
+      root.updateMatrixWorld(true);
+      const toRoot = root.matrixWorld.clone().invert();
+      for (const node of root.children) {
+        const meshes = [];
+        node.traverse((o) => o.isMesh && meshes.push(o));
+        parts[node.name] = meshes.map((m) => ({ geo: m.geometry, mat: m.material, at: toRoot.clone().multiply(m.matrixWorld) }));
+      }
+      const P = {};
+      for (const [k, v] of Object.entries(ex.points || {})) P[k] = Array.isArray(v) ? V(...v) : v;
+      // where a model's own sights are kept, the line through their aperture and post
+      const sl = WEAPON[id].sightLine;
+      if (sl) (P.rear = V(...sl[0])), (P.front = V(...sl[1]));
+      // the magazine's centre and top (a dropped one turns about its centre)
+      const box = new THREE.Box3();
+      for (const p of parts.mag || []) {
+        p.geo.computeBoundingBox();
+        box.union(p.geo.boundingBox.clone().applyMatrix4(p.at));
+      }
+      PROTOS.set(id, { id, parts, P, magCenter: box.isEmpty() ? V(0, -0.1, 0) : box.getCenter(V(0, 0, 0)), magBox: box });
+    }),
+  );
+}
+export const weaponProto = (id) => PROTOS.get(id);
+export const weaponLoaded = (id) => id === "ar15" || PROTOS.has(id);
+
+// ---------------------------------------------------------------- iron sights
+const SIGHT_MATS = new Map();
+function sightMats(mats) {
+  if (SIGHT_MATS.has(mats)) return SIGHT_MATS.get(mats);
+  const steel = new THREE.MeshStandardMaterial({ color: 0x1c1d1f, metalness: 0.65, roughness: 0.42 });
+  const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, metalness: 0, roughness: 0.5, emissive: 0x2a2a28 });
+  const trit = new THREE.MeshStandardMaterial({ color: 0x9cff6a, metalness: 0, roughness: 0.35, emissive: 0x58ff30, emissiveIntensity: 1.2 });
+  const m = { steel: mats?.adopt ? mats.adopt(steel) : steel, white, trit };
+  SIGHT_MATS.set(mats, m);
+  return m;
+}
+const boxG = (w, h, d, x, y, z) => new THREE.BoxGeometry(w, h, d).translate(x, y, z);
+/** A plate in the x-y plane with a round hole: an aperture. r the hole's radius, R the plate's outer radius. */
+function apertureG(r, R, depth) {
+  const s = new THREE.Shape();
+  s.absarc(0, 0, R, 0, Math.PI * 2, false);
+  const h = new THREE.Path();
+  h.absarc(0, 0, r, 0, Math.PI * 2, true);
+  s.holes.push(h);
+  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 28 }).translate(0, 0, -depth / 2);
+}
+/** A blade with a notch cut in its top: U (round bottom) or square. w the blade, nw the notch's width, nd its depth. */
+function notchG(w, h, nw, nd, depth, round) {
+  const s = new THREE.Shape();
+  s.moveTo(-w / 2, -h);
+  s.lineTo(w / 2, -h);
+  s.lineTo(w / 2, 0);
+  s.lineTo(nw / 2, 0);
+  if (round) {
+    s.lineTo(nw / 2, -nd + nw / 2);
+    s.absarc(0, -nd + nw / 2, nw / 2, 0, Math.PI, true);
+  } else {
+    s.lineTo(nw / 2, -nd);
+    s.lineTo(-nw / 2, -nd);
+  }
+  s.lineTo(-nw / 2, 0);
+  s.lineTo(-w / 2, 0);
+  s.lineTo(-w / 2, -h);
+  return new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false, curveSegments: 10 }).translate(0, 0, -depth / 2);
+}
+/** The outline of a notch, as a white line painted round it on the blade's back (a Glock's U). */
+function notchOutlineG(nw, nd, t, round) {
+  const s = new THREE.Shape();
+  const o = nw / 2 + t;
+  s.moveTo(-o, 0);
+  s.lineTo(-o, -nd - t + (round ? nw / 2 : 0));
+  if (round) s.absarc(0, -nd + nw / 2, o, Math.PI, 0, false);
+  else s.lineTo(o, -nd - t);
+  s.lineTo(o, 0);
+  s.lineTo(nw / 2, 0);
+  if (round) {
+    s.lineTo(nw / 2, -nd + nw / 2);
+    s.absarc(0, -nd + nw / 2, nw / 2, 0, Math.PI, true);
+  } else {
+    s.lineTo(nw / 2, -nd);
+    s.lineTo(-nw / 2, -nd);
+  }
+  s.lineTo(-nw / 2, 0);
+  s.lineTo(-o, 0);
+  return new THREE.ShapeGeometry(s, 10);
+}
+const dotG = (r) => new THREE.CircleGeometry(r, 16);
+
+/**
+ * The sights for a weapon, in its space: rear and front placed so that the
+ * sight line (the aperture's centre, or the notch's top, to the post's tip)
+ * runs through def.points.rear and .front. Returns a group whose userData.eye
+ * is where the eye goes (on the line, behind the rear sight) and
+ * userData.hide lists the boxes of the model's own sights to leave out.
+ */
+export function ironSights(def, P, mats) {
+  const M = sightMats(mats);
+  const g = new THREE.Group();
+  g.name = "sights";
+  const add = (geo, mat, name) => {
+    const m = new THREE.Mesh(geo, mat);
+    m.name = name;
+    g.add(m);
+    return m;
+  };
+  const S = def.sights, rear = P.rear, front = P.front;
+  const pistol = def.kind === "pistol";
+  // ---- rear ("model": the model's own, kept)
+  if (S.rear === "model") {
+  } else if (S.rear === "aperture" || S.rear === "ghost") {
+    const ghost = S.rear === "ghost";
+    const r = ghost ? 0.0032 : 0.0021, R = ghost ? 0.0052 : 0.0058;
+    const ap = add(apertureG(r, R, ghost ? 0.0022 : 0.0035), M.steel, "rearAperture");
+    ap.position.copy(rear);
+    // the post the aperture stands on, down to the base
+    add(boxG(0.0055, 0.012, 0.0032, rear.x, rear.y - R - 0.006, rear.z), M.steel, "rearStem");
+    // protective ears either side
+    for (const sx of [-1, 1]) add(boxG(0.0022, 0.016, 0.006, rear.x + sx * (R + 0.0032), rear.y - 0.002, rear.z), M.steel, "rearEar");
+  } else {
+    const round = S.rear === "glock" || S.rear === "notch";
+    const nw = pistol ? 0.0036 : 0.0026, nd = pistol ? 0.0028 : 0.0024;
+    const w = pistol ? 0.019 : 0.016, h = pistol ? 0.0055 : 0.006;
+    const blade = add(notchG(w, h, nw, nd, 0.004, round), M.steel, "rearNotch");
+    blade.position.copy(rear);
+    if (S.rear === "glock") {
+      const o = add(notchOutlineG(nw, nd, 0.0011, true), M.white, "rearOutline");
+      o.position.copy(rear).add(V(0, 0, 0.00205));
+    } else if (S.rear === "3dot") {
+      for (const sx of [-1, 1]) {
+        const d = add(dotG(0.0012), M.white, "rearDot");
+        d.position.copy(rear).add(V(sx * (nw / 2 + 0.0026), -nd + 0.0006, 0.00205));
+      }
+    }
+  }
+  // ---- front: the post's tip is P.front
+  if (S.front === "model") {
+    g.userData.eye = rear.clone();
+    return g;
+  }
+  const fh = pistol ? 0.0055 : 0.009; // the post above its base
+  const fw = pistol ? 0.0032 : S.front === "post-tritium" ? 0.003 : 0.0022;
+  add(boxG(fw, fh, pistol ? 0.006 : 0.0025, front.x, front.y - fh / 2, front.z), M.steel, "frontPost");
+  if (S.front === "dot" || S.front === "post-tritium") {
+    const d = add(dotG(S.front === "dot" ? 0.0011 : 0.0009), S.front === "dot" ? M.white : M.trit, "frontDot");
+    d.position.set(front.x, front.y - (S.front === "dot" ? 0.0016 : 0.0014), front.z + (pistol ? 0.00305 : 0.0013));
+  }
+  if (S.front === "post-ears" || S.front === "post-tritium") {
+    for (const sx of [-1, 1]) add(boxG(0.0022, 0.013, 0.007, front.x + sx * 0.0068, front.y - 0.004, front.z), M.steel, "frontEar");
+  }
+  if (S.front === "hooded") {
+    // the AK's: a hood round the post, open at the top
+    const hood = add(apertureG(0.0068, 0.0078, 0.012), M.steel, "frontHood");
+    hood.position.set(front.x, front.y - 0.0012, front.z);
+  }
+  g.userData.eye = rear.clone();
+  return g;
+}
+
+// ---------------------------------------------------------------- a gun
+/**
+ * A gun for the hands or the soldiers: a group in weapon space whose userData
+ * has muzzle and eject (points), mag (a part that comes out), slide (a
+ * pistol's slide or a rifle's bolt handle: back by travel at each shot),
+ * trigger, round (the next round; there is none drawn on these models: an
+ * empty object), sights, and P (the points).
+ */
+export function createGun(id, mats, { shadows = false, sights = true } = {}) {
+  const def = WEAPON[id], pr = PROTOS.get(id);
+  if (!pr) throw new Error("weapon not loaded: " + id);
+  const g = new THREE.Group();
+  g.name = id;
+  const P = pr.P;
+  const pivot = (name, at) => {
+    const outer = new THREE.Group(), inner = new THREE.Group();
+    outer.name = name;
+    outer.position.copy(at);
+    inner.position.copy(at).negate();
+    outer.add(inner);
+    g.add(outer);
+    return { outer, inner };
+  };
+  const groups = { body: { outer: g, inner: g }, mag: pivot("mag", pr.magCenter), slide: pivot("slide", V(0, 0, 0)) };
+  for (const [name, list] of Object.entries(pr.parts)) {
+    const to = name === "mag" ? groups.mag : name === "slide" || name === "bolt" ? groups.slide : name === "oldSights" ? null : groups.body;
+    if (!to) continue;
+    for (const p of list) {
+      const m = new THREE.Mesh(p.geo, mats?.adopt ? mats.adopt(p.mat) : p.mat);
+      p.at.decompose(m.position, m.quaternion, m.scale);
+      m.castShadow = shadows;
+      to.inner.add(m);
+    }
+  }
+  const at = (name, p, parent = g) => {
+    const o = new THREE.Object3D();
+    o.name = name;
+    o.position.copy(p);
+    parent.add(o);
+    g.userData[name] = o;
+    return o;
+  };
+  at("muzzle", P.muzzle);
+  at("eject", P.eject);
+  g.userData.mag = groups.mag.outer;
+  g.userData.slide = groups.slide.outer;
+  g.userData.trigger = new THREE.Object3D();
+  g.userData.round = new THREE.Object3D();
+  g.userData.P = P;
+  g.userData.def = def;
+  if (sights && def.sights) {
+    const s = ironSights(def, P, mats);
+    // a pistol's sights ride on its slide
+    (def.kind === "pistol" ? groups.slide.outer : g).add(s);
+    g.userData.sights = s;
+  }
+  return g;
+}
+
+/** A loose magazine of a weapon (its own mesh, centred), for a reload or a drop. */
+export function createGunMagazine(id, mats) {
+  const pr = PROTOS.get(id);
+  const g = new THREE.Group();
+  for (const p of pr.parts.mag || []) {
+    const m = new THREE.Mesh(p.geo, mats?.adopt ? mats.adopt(p.mat) : p.mat);
+    p.at.decompose(m.position, m.quaternion, m.scale);
+    m.position.sub(pr.magCenter);
+    g.add(m);
+  }
+  g.userData.round = new THREE.Object3D();
+  return g;
+}

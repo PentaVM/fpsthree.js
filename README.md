@@ -200,11 +200,18 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),
   `character.js` (el personaje en tercera persona: IK de piernas, postura de tiro, recarga, lanzamiento).
+- `weapons.js` + `assets/weapons/*.glb` (el arsenal: AK-47, M4A1, SCAR-L, M14, escopeta M1014, Glock 18,
+  Beretta M9 y Desert Eagle, con su cadencia, daño, retroceso, sonido y mira de hierro). Se eligen en
+  Ajustes → Arsenal (principal y pistola); en partida se cambia con 1/2, la rueda o el botón ⇄.
+- `_vm.html` admite `&w=<arma>` (p. ej. `&w=m9&reload=0.9`) y `&shells=n` (recarga de escopeta);
+  `_guns.html` (solo desarrollo) muestra las armas con sus piezas y miras.
 - `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
   y `__view(...)` / `__game(...)` para verlo desde cualquier ángulo o desde la cámara del juego.
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento
   de la recarga (`?view=side&reload=1.2`).
 - `scripts/` servidor de desarrollo y `build-www.mjs`; `scripts/anim/retarget.mjs` regenera `locomotion.json`
-  desde los clips originales (instrucciones en su cabecera).
+  desde los clips originales (instrucciones en su cabecera); `scripts/weapons/bake.mjs` saca las armas del
+  pack original y genera `assets/weapons/` (`node scripts/weapons/bake.mjs`, con el pack en `template/_rawguns/`
+  o en la ruta de `LPP`).
 
 Créditos y licencias de los modelos: ver `CREDITS.md`.

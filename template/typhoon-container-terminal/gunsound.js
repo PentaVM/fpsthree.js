@@ -169,6 +169,24 @@ export function createGunSound() {
       // the roll down the lanes, late and low
       burst(out, t + 0.22 + dist / 500, 0.9, 500, 90, 0.5, 0.18 * (0.4 + near), "lowpass");
     },
+    /** The player's own shot without a suppressor (weapons.js sound): {kind: rifle | pistol | shotgun, pitch, body}. */
+    ownShot(p = {}) {
+      if (!live()) return;
+      const t = ctx.currentTime, out = chain(0, 0.9);
+      const pitch = p.pitch ?? 1, body = p.body ?? 1, vary = 0.95 + Math.random() * 0.1;
+      out.gain.value = 0.95;
+      // the muzzle blast: a hard crack, then the boom (bigger and lower, the bigger the round)
+      burst(out, t, 0.035, 6800 * pitch * vary, 2600, 0.8, 1, "highpass");
+      burst(out, t, 0.12 * body, 2600 * pitch * vary, 500, 0.6, 0.95);
+      burst(out, t + 0.004, 0.32 * body, 900 * pitch, 120, 0.5, 0.75, "lowpass");
+      thump(out, t, 95 * pitch * vary, 32, 0.15 * body, 1);
+      // the action cycling: a pistol's slide, a rifle's bolt, a shotgun's heavier clank
+      if (p.kind === "pistol") click(out, t + 0.03, 2600 * pitch, 0.4, 0.02), ring(out, t + 0.05, 1700, 0.04, 0.1);
+      else if (p.kind === "shotgun") thump(out, t + 0.01, 60, 28, 0.3, 0.8), click(out, t + 0.06, 1500, 0.45, 0.03), click(out, t + 0.1, 1000, 0.4, 0.04);
+      else click(out, t + 0.028, 2200 * pitch, 0.45, 0.02), click(out, t + 0.055, 1400, 0.35, 0.025), ring(out, t + 0.04, 1800, 0.035, 0.1);
+      // the yard rolling it back
+      burst(out, t + 0.18, 0.9 * body, 520, 90, 0.5, 0.3, "lowpass");
+    },
     /** The pin pulled and the spoon flying off, then the arm's swing. */
     pin() {
       if (!live()) return;
@@ -470,6 +488,14 @@ export function createGunSound() {
           click(out, t + 0.02, 1900, 1, 0.03);
           thump(out, t + 0.02, 180, 80, 0.06, 0.6);
           ring(out, t + 0.02, 2100, 0.07, 0.15);
+          break;
+        case "shell": // a shell pushed past the carrier into the tube
+          burst(out, t, 0.05, 1900, 900, 1.2, 0.45);
+          click(out, t + 0.04, 1100, 0.8, 0.03);
+          break;
+        case "draw": // a gun coming up: cloth and a light knock of steel
+          burst(out, t, 0.18, 1200, 400, 0.6, 0.3, "lowpass");
+          click(out, t + 0.12, 1500, 0.4, 0.02);
           break;
         // (the old steps, for anything that still calls them)
         case "out":
