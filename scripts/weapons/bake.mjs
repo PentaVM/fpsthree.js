@@ -72,6 +72,8 @@ for (const g of GUNS) {
   const texFor = async (mat) => {
     if (!mat || g.textures === false) return null;
     if (mat.__special) return mat.__special;
+    // the source's own maps and factors, untouched (ENHANCE=1 for the derived ones in textures.mjs)
+    if (!process.env.ENHANCE) return null;
     if (!texCache.has(mat)) {
       const t = mat.getBaseColorTexture();
       if (!t) texCache.set(mat, null);

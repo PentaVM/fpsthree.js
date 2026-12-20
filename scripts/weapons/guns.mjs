@@ -99,6 +99,7 @@ export const GUNS = [
   // ---------------------------------------------------------------- rifles
   {
     id: "ak47",
+    oldSights: [[[-0.012, 0.0668, -0.1225], [0.012, 0.08, -0.1145]]],
     pack: "lpp",
     node: "ThirdPersonAK47",
     flip: [0, 1],
@@ -131,6 +132,7 @@ export const GUNS = [
   },
   {
     id: "m14",
+    oldSights: [[[-0.012, 0.0815, -0.044], [0.012, 0.1, -0.034]]],
     pack: "lpp",
     node: "ThirdPersonM14",
     flip: [1, 0],

@@ -35,7 +35,8 @@ export const WEAPONS = [
   {
     id: "ak47", name: "AK-47", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 30, reserve: 150,
     dmg: [40, 110, 24], range: 150, spread: [0.036, 0.006], recoil: 1.45, sound: { kind: "rifle", pitch: 0.82, body: 1.25 }, caliber: "7.62",
-    sights: { rear: "notch", front: "hooded" },
+    // the notch at the back of the model's own tangent leaf (its block left out), the model's own post in its hood
+    sights: { rear: "notch", front: "model" }, sightLine: [[0, 0.0727, -0.118], [0, 0.0586, -0.493]],
     trig: [-0.072, 0.0175, -0.094],
   },
   {
@@ -53,7 +54,8 @@ export const WEAPONS = [
   {
     id: "m14", name: "M14 EBR", slot: "primary", kind: "rifle", fire: "semi", rpm: 700, mag: 20, reserve: 100,
     dmg: [58, 150, 36], range: 220, spread: [0.034, 0.0025], recoil: 1.9, sound: { kind: "rifle", pitch: 0.78, body: 1.45 }, caliber: "7.62",
-    sights: { rear: "aperture", front: "post-ears" },
+    // the aperture on the model's rear drum (its own blade is left out), the model's own post between its ears
+    sights: { rear: "aperture", front: "model" }, sightLine: [[0, 0.0875, -0.039], [0, 0.0419, -0.678]],
     trig: [-0.068, 0.01, -0.091],
   },
   {
@@ -126,7 +128,8 @@ export const weaponLoaded = (id) => id === "ar15" || PROTOS.has(id);
 const SIGHT_MATS = new Map();
 function sightMats(mats) {
   if (SIGHT_MATS.has(mats)) return SIGHT_MATS.get(mats);
-  const steel = new THREE.MeshStandardMaterial({ color: 0x1c1d1f, metalness: 0.65, roughness: 0.42 });
+  // blued or parkerized steel: dark, with a sheen that shows the edges
+  const steel = new THREE.MeshStandardMaterial({ color: 0x2a2b2e, metalness: 0.6, roughness: 0.46 });
   const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, metalness: 0, roughness: 0.5, emissive: 0x2a2a28 });
   const trit = new THREE.MeshStandardMaterial({ color: 0x9cff6a, metalness: 0, roughness: 0.35, emissive: 0x58ff30, emissiveIntensity: 1.2 });
   const m = { steel: mats?.adopt ? mats.adopt(steel) : steel, white, trit };
@@ -192,7 +195,7 @@ const dotG = (r) => new THREE.CircleGeometry(r, 16);
  * is where the eye goes (on the line, behind the rear sight) and
  * userData.hide lists the boxes of the model's own sights to leave out.
  */
-export function ironSights(def, P, mats) {
+export function ironSights(def, P, mats, top = () => null) {
   const M = sightMats(mats);
   const g = new THREE.Group();
   g.name = "sights";
@@ -211,15 +214,20 @@ export function ironSights(def, P, mats) {
     const r = ghost ? 0.0032 : 0.0021, R = ghost ? 0.0052 : 0.0058;
     const ap = add(apertureG(r, R, ghost ? 0.0022 : 0.0035), M.steel, "rearAperture");
     ap.position.copy(rear);
-    // the post the aperture stands on, down to the base
-    add(boxG(0.0055, 0.012, 0.0032, rear.x, rear.y - R - 0.006, rear.z), M.steel, "rearStem");
+    // the post the aperture stands on, down to the receiver (into it a little: no gap)
+    const st = top(rear.x, rear.z), sy = Math.min(st != null && st > rear.y - R - 0.02 ? st : rear.y - R - 0.012, rear.y - R) - 0.002, sh = rear.y - R + 0.001 - sy;
+    add(boxG(0.0055, sh, 0.0032, rear.x, sy + sh / 2, rear.z), M.steel, "rearStem");
     // protective ears either side
     for (const sx of [-1, 1]) add(boxG(0.0022, 0.016, 0.006, rear.x + sx * (R + 0.0032), rear.y - 0.002, rear.z), M.steel, "rearEar");
   } else {
     const round = S.rear === "glock" || S.rear === "notch";
     const nw = pistol ? 0.0036 : 0.0026, nd = pistol ? 0.0028 : 0.0024;
     const w = pistol ? 0.019 : 0.016, h = pistol ? 0.0055 : 0.006;
-    const blade = add(notchG(w, h, nw, nd, 0.004, round), M.steel, "rearNotch");
+    // the blade down to the slide or receiver under it (into it a little: no gap)
+    const base = top(rear.x, rear.z);
+    const gap = base == null ? Infinity : rear.y - base;
+    const hh = gap > h + 0.008 ? h : Math.max(h, gap + 0.0015); // (far below: it stands on something else, a leaf)
+    const blade = add(notchG(w, hh, nw, nd, 0.004, round), M.steel, "rearNotch");
     blade.position.copy(rear);
     if (S.rear === "glock") {
       const o = add(notchOutlineG(nw, nd, 0.0011, true), M.white, "rearOutline");
@@ -236,7 +244,9 @@ export function ironSights(def, P, mats) {
     g.userData.eye = rear.clone();
     return g;
   }
-  const fh = pistol ? 0.0055 : 0.009; // the post above its base
+  // the post above its base, down to what it stands on
+  const fb = top(front.x, front.z);
+  const fh0 = pistol ? 0.0055 : 0.009, fh = fb == null || front.y - fb > fh0 + 0.012 ? fh0 : Math.max(0.003, front.y - fb + 0.0015);
   const fw = pistol ? 0.0032 : S.front === "post-tritium" ? 0.003 : 0.0022;
   add(boxG(fw, fh, pistol ? 0.006 : 0.0025, front.x, front.y - fh / 2, front.z), M.steel, "frontPost");
   if (S.front === "dot" || S.front === "post-tritium") {
@@ -306,7 +316,22 @@ export function createGun(id, mats, { shadows = false, sights = true } = {}) {
   g.userData.P = P;
   g.userData.def = def;
   if (sights && def.sights) {
-    const s = ironSights(def, P, mats);
+    // the top of the gun under a point (gun units): where a sight's base stands
+    g.updateMatrixWorld(true);
+    const solid = [];
+    g.traverse((o) => o.isMesh && solid.push(o));
+    const rc = new THREE.Raycaster();
+    rc.layers.enableAll();
+    const top = (x, z) => {
+      let best = null;
+      for (const dx of [-0.002, 0, 0.002]) {
+        rc.set(V(x + dx, 0.3, z), V(0, -1, 0));
+        const h = rc.intersectObjects(solid, false)[0];
+        if (h && h.point.y > (best ?? -1)) best = h.point.y;
+      }
+      return best;
+    };
+    const s = ironSights(def, P, mats, top);
     // a pistol's sights ride on its slide
     (def.kind === "pistol" ? groups.slide.outer : g).add(s);
     g.userData.sights = s;
