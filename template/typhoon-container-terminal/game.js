@@ -16,6 +16,7 @@ import { QUAY_Z } from "./structures.js";
 import { records } from "./records.js";
 import { progress } from "./challenges.js";
 import { createGrenades } from "./grenades.js";
+import { THROW } from "./viewmodel.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -274,7 +275,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     boxKills: 0, // from inside a container
   };
   // (character.js: the right hand lets go at 0.56 of the throw, over the top)
-  const THROW_T = 1.1, RELEASE_T = 0.616;
+  const THROW_T = THROW.T, RELEASE_T = THROW.release;
 
   // ------------------------------------------------------------ enemies
   const enemies = [];
@@ -762,6 +763,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.throwT = 0;
     S.throwKind = kind;
     S.thrown = false;
+    vm.throwGrenade(kind); // the right hand throws it (viewmodel.js THROW: the same timing)
     sound.pin?.();
     player.aiming = false;
     hud.setAimButton(false);
@@ -1253,7 +1255,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         }
       }
       if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing && S.switchT <= 0) startReload();
-      vm.lowered = (!S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0) || S.throwT >= 0;
+      vm.lowered = !S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0 && S.throwT < 0;
       if (S.frag !== shownNades[0] || S.smoke !== shownNades[1]) (shownNades[0] = S.frag), (shownNades[1] = S.smoke), hud.setGrenades?.(S.frag, S.smoke);
       // ---- the player
       S.sinceHit += dt;

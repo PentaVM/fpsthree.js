@@ -21,7 +21,8 @@ const dl = new THREE.DirectionalLight(0xffffff, 2); dl.position.set(1, 2, 1.5); 
 dl.layers.enableAll();
 const W = p.get("w") || "ar15";
 const { loadWeapons } = await import("./weapons.js");
-await Promise.all([loadRifleModel(), loadSoldierModel(), W === "ar15" ? null : loadWeapons([W])]);
+const { loadGrenadeModels } = await import("./grenades.js");
+await Promise.all([loadRifleModel(), loadSoldierModel(), W === "ar15" ? null : loadWeapons([W]), p.has("thr") ? loadGrenadeModels() : null]);
 const { createActorMaterials } = await import("./actors.js");
 const mats = createActorMaterials({ renderer, env, uniforms: {}, plain: true });
 const camera = new THREE.PerspectiveCamera(104, innerWidth / innerHeight, 0.06, 100);
@@ -66,6 +67,10 @@ if (p.has("insp")) {
 if (p.has("low")) {
   vm.lowered = true;
   for (let i = 0; i < 90; i++) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
+}
+if (p.has("thr")) {
+  vm.throwGrenade(p.get("kind") || "frag");
+  for (let t = 0; t < Number(p.get("thr")); t += 1 / 60) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
 }
 if (p.has("fire")) { vm.fire(); vm.update(0.02, { aiming: aim > 0.5, speed: 0, phase: 0, running: false }); }
 camera.updateMatrixWorld(true);

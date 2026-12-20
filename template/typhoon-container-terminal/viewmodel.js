@@ -19,9 +19,10 @@
 // and if the rifle ran dry the bolt catch is hit to send the bolt home.
 import * as THREE from "three";
 import { createRifle, createMagazine, RIFLE, rifleModel } from "./rifle.js";
-import { createFirstPersonArms, GRIP, handFrame } from "./soldiermodel.js";
+import { createFirstPersonArms, GRIP, handFrame, pose as curlPose } from "./soldiermodel.js";
 import { WEAPON, createGun, createGunMagazine, weaponProto } from "./weapons.js";
 import { makeCollider, solveGrasp, reachPoint, posedPoints, makePointCollider, bothColliders } from "./grasp.js";
+import { makeGrenade } from "./grenades.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const ease = (t) => t * t * (3 - 2 * t);
@@ -79,6 +80,21 @@ export const CARRIES = [
   carryAt(V(0.095, -0.135, -0.28), 0.3, -0.3, -0.14),
 ];
 const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
+// ---- a grenade thrown in the right hand (game.js: its THROW_T and RELEASE_T). The gun drops
+// away in the left; the right hand leaves the grip, takes the grenade from the vest, shows it,
+// draws back beside the head and throws overhand, the arm following through across the body.
+// Keys in the camera's space: [t, where (the hand), its fingers, its palm].
+export const THROW = { T: 1.1, release: 0.616 };
+const THROW_KEYS = [
+  [0.14, V(0.17, -0.37, -0.2), V(-0.1, -1, -0.25), V(-1, 0, 0.1)],
+  [0.3, V(0.09, -0.11, -0.3), V(-0.3, 0.5, -1), V(-1, 0.35, 0.1)],
+  [0.5, V(0.17, 0.01, -0.14), V(0.1, 1, 0.3), V(-0.35, 0.1, -1)],
+  [THROW.release, V(0.08, -0.02, -0.47), V(-0.05, 0.3, -1), V(0, -1, -0.25)],
+  [0.8, V(-0.03, -0.27, -0.36), V(-0.35, -0.6, -0.75), V(-0.55, -0.15, 0.45)],
+].map(([t, p, f, n]) => ({ t, m: handFrame(f, n, p) }));
+const POLE_THROW = V(0.9, -0.35, 0.5);
+// the fingers round a grenade
+const BALL = curlPose({ fingers: [[1.0, 1.15, 0.8], [1.05, 1.2, 0.85], [1.1, 1.2, 0.85], [1.15, 1.2, 0.8]], thumb: [0.55, 0.5, 0.4], roll: 0.55 });
 
 // A look at the rifle (F): keys of an offset to its pose, [t, x, y, z, pitch,
 // yaw, roll]. It comes up and in, rolls onto its right side to show the left
@@ -229,6 +245,36 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     outFrom: new THREE.Matrix4(),
     pending: null, // the gun coming next (a switch), null when not
     holster: 0,
+    throwT: -1, // s into a grenade's throw (THROW), -1 when not
+    throwKind: "frag",
+  };
+  // the grenades the right hand shows (one of each kind, made when first thrown)
+  const nadesHeld = {};
+  const nadeHeld = (kind) => {
+    if (!nadesHeld[kind]) {
+      const g = makeGrenade(kind, mats);
+      g.traverse((o) => {
+        o.layers.set(VM_LAYER);
+        o.castShadow = false;
+        o.frustumCulled = false;
+      });
+      g.visible = false;
+      root.add(g);
+      nadesHeld[kind] = g;
+    }
+    return nadesHeld[kind];
+  };
+  const thrA = new THREE.Matrix4(), thrB = new THREE.Matrix4(), thrPole = V(0, 0, 0);
+  /** The right hand's place in the throw at t (from `from`, the grip, and back to it). */
+  const throwHand = (t, from, out) => {
+    const keys = [{ t: 0, m: from }, ...THROW_KEYS, { t: THROW.T, m: from }];
+    let i = 0;
+    while (i < keys.length - 2 && t > keys[i + 1].t) i++;
+    const a = keys[i], b = keys[i + 1];
+    let u = Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t)));
+    // the throw itself fast and late, the rest eased
+    u = b.t === THROW.release ? u * u * u : ease(u);
+    return mix(a.m, b.m, u, out);
   };
   const carry = { pos: V(0, 0, 0), yaw: 0, pitch: 0, roll: 0, sh: V(0, 0, 0) };
   {
@@ -781,6 +827,15 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     get inspecting() {
       return st.inspect >= 0;
     },
+    /** A grenade thrown in the right hand (THROW: its length and the moment it leaves the hand). */
+    throwGrenade(kind = "frag") {
+      st.throwT = 0;
+      st.throwKind = kind;
+      st.inspect = -1;
+    },
+    get throwing() {
+      return st.throwT >= 0;
+    },
     /** Nothing left to fire: the rifle hangs low until there is. */
     set lowered(v) {
       st.lowWant = v ? 1 : 0;
@@ -1126,6 +1181,24 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
         yaw += 0.18 * L;
         roll -= 0.12 * L;
       }
+      // ---- a grenade: the gun drops away and rolls in the left hand while the right throws
+      let thw = 0;
+      if (st.throwT >= 0) {
+        st.throwT += dt;
+        if (st.throwT >= THROW.T) {
+          st.throwT = -1;
+          for (const g of Object.values(nadesHeld)) g.visible = false;
+        } else {
+          const t = st.throwT;
+          thw = ease(Math.min(1, t / 0.2)) * (1 - ease(Math.max(0, (t - 0.86) / (THROW.T - 0.86))));
+          pos.x -= 0.06 * thw;
+          pos.y -= 0.1 * thw;
+          pos.z += 0.02 * thw;
+          pitch -= 0.38 * thw;
+          yaw += 0.2 * thw;
+          roll += 0.35 * thw;
+        }
+      }
       st.dry = Math.max(0, st.dry - dt * 6);
       pitch += st.dry * st.dry * 0.012;
 
@@ -1164,7 +1237,25 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
       // right hand on the grip, the finger pressing as the shot breaks
       hand.multiplyMatrices(rm, grip.R);
       const KP = K.poses;
-      api.reachR = arms.solve("R", hand, POLE_R, arms.blendPose(KP.R, KP.Rfire, st.trigger));
+      if (st.throwT >= 0) {
+        // the right hand throws: fingers round the grenade from the vest to the release, open after
+        const t = st.throwT;
+        throwHand(t, hand, tmpM);
+        const fist = arms.blendPose(arms.poses.open, BALL, ease(Math.min(1, Math.max(0, (t - 0.1) / 0.1))));
+        const p = t < THROW.release ? arms.blendPose(KP.R, fist, ease(Math.min(1, t / 0.1))) : arms.blendPose(arms.poses.open, KP.R, ease(Math.max(0, (t - 0.85) / (THROW.T - 0.85))));
+        const pole = thrPole.copy(POLE_R).lerp(POLE_THROW, thw);
+        api.reachR = arms.solve("R", tmpM, pole, p);
+        const g = nadeHeld(st.throwKind);
+        g.visible = t > 0.12 && t < THROW.release;
+        if (g.visible) {
+          // in the palm: out from it, along the fingers
+          const s = K.scale;
+          thrA.makeTranslation(0.006 * s, 0.045 * s, 0.038 * s);
+          thrB.multiplyMatrices(tmpM, thrA);
+          thrB.decompose(g.position, g.quaternion, g.scale);
+          g.scale.setScalar(s);
+        }
+      } else api.reachR = arms.solve("R", hand, POLE_R, arms.blendPose(KP.R, KP.Rfire, st.trigger));
       // left hand: on the handguard, or wherever the reload has it
       st.rack = 0;
       if (st.reload >= 0) {
