@@ -792,3 +792,28 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
     },
   };
 }
+
+/**
+ * The pieces of one figure (jacket, trousers, gloves, LOD copies...) come
+ * from the file each with its own skeleton, all over the same bones and the
+ * same rest pose: one skeleton then serves them all. The bone matrices are
+ * worked out and sent to the graphics card once a frame per figure instead
+ * of once per piece (31 for a soldier), and the picture is the same.
+ */
+export function shareSkeletons(root) {
+  const byKey = new Map();
+  let shared = 0;
+  root.traverse((o) => {
+    if (!o.isSkinnedMesh) return;
+    const sk = o.skeleton;
+    const key = sk.bones.map((b) => b.id).join(",");
+    const list = byKey.get(key) ?? [];
+    byKey.set(key, list);
+    const same = list.find((t) => t.boneInverses.every((m, i) => m.equals(sk.boneInverses[i])));
+    if (same && same !== sk) {
+      o.skeleton = same;
+      shared++;
+    } else if (!same) list.push(sk);
+  });
+  return shared;
+}

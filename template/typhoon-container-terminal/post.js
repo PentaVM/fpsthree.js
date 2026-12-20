@@ -1213,7 +1213,7 @@ void main() {
       resolve.uniforms.uEV.value = final.uniforms.uEV.value;
       let next = null;
       for (let k = 0; k < n; k++) {
-        if (k > 0) shake(camera, k);
+        if (k > 0) (shake(camera, k), camera.updateMatrixWorld());
         renderer.setRenderTarget(sceneRT);
         renderer.clear();
         renderer.render(scenery, camera);

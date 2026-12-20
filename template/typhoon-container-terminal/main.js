@@ -24,7 +24,7 @@ import { createPost } from "./post.js";
 import { createPlayer, SHOTS, walkThroughs } from "./player.js";
 import { createActorMaterials } from "./actors.js";
 import { loadRifleModel, setCamo } from "./rifle.js";
-import { loadSoldierModel, createPlayerBody } from "./soldiermodel.js";
+import { loadSoldierModel, createPlayerBody, shareSkeletons } from "./soldiermodel.js";
 import { loadCharacterModel, createCharacter, characterModel } from "./character.js";
 import { loadLocomotion } from "./locomotion.js";
 import { loadGrenadeModels } from "./grenades.js";
@@ -382,6 +382,7 @@ async function build() {
   const assist = createAimAssist({ player, game });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
+  shareSkeletons(scene);
   return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors };
 }
 
@@ -407,6 +408,44 @@ function relinkShaders() {
   for (const m of materials) m.dispose(); // frees the programs; textures stay
   render(stage.time, 0);
   for (const o of culled) o.frustumCulled = true;
+}
+
+// Everything the game only shows later (the soldiers waiting off the field,
+// the grenades in the hand's pool, the other gun, the body for the view from
+// behind, the effects' pools) drawn once behind the loader, nothing culled:
+// each shader program is built, each texture and buffer sent to the graphics
+// card now, not the first time it comes into view (a hitch of a fraction of
+// a second on a phone: the first soldier round a corner, the first grenade).
+// The picture is then started afresh, as if that frame had not been drawn.
+function warmUp() {
+  const shown = [], culled = [];
+  // (not the lights: a light switched on is another program for everything it
+  // lights; nor the body seen from behind unless that is the view: its 4096 px
+  // atlas would take room on the card for nothing)
+  const skip = new Set([...(settings.get("view") === 1 ? [] : [world.hero?.root])]);
+  for (const s of [scene, drops]) {
+    s.traverse((o) => {
+      if (o.isLight) return;
+      for (let a = o; a; a = a.parent) if (skip.has(a)) return;
+      if (!o.visible) (o.visible = true), shown.push(o);
+      if (o.frustumCulled) (o.frustumCulled = false), culled.push(o);
+    });
+  }
+  // the things only the hands' pass draws are drawn by the scene's pass too, once
+  const vmLayer = camera.layers.mask;
+  camera.layers.enableAll();
+  render(stage.time, 0, 1);
+  camera.layers.mask = vmLayer;
+  for (const o of shown) o.visible = false;
+  for (const o of culled) o.frustumCulled = true;
+  // textures no material shows yet (a pool's, a later effect's)
+  scene.traverse((o) => {
+    for (let a = o; a; a = a.parent) if (skip.has(a)) return;
+    for (const m of [].concat(o.material ?? []))
+      for (const v of [...Object.values(m), ...Object.values(m.uniforms ?? {}).map((u) => u.value)]) if (v?.isTexture && v.image && !v.isRenderTargetTexture) renderer.initTexture(v);
+  });
+  frame = 0;
+  renderer.shadowMap.needsUpdate = true;
 }
 
 function setStep(text) {
@@ -576,6 +615,27 @@ function shadowMapError(w) {
   return (mapError = worst);
 }
 
+// A skeleton's bone matrices are worked out (and sent to the graphics card)
+// once a frame, not again for each picture the frame draws of the scene (the
+// ground's mirror, the shadows, the view, the hands): the bones do not move
+// between those. skelFrame counts the frames (render() and the headset's).
+let skelFrame = 0;
+{
+  const update = THREE.Skeleton.prototype.update;
+  THREE.Skeleton.prototype.update = function () {
+    if (this.frameDone === skelFrame) return;
+    this.frameDone = skelFrame;
+    update.call(this);
+  };
+}
+// Likewise the scene's matrices: worked out by the frame's first picture of
+// it, not again by each picture after (nothing moves between them; what does,
+// the camera, is brought up to date where it moves).
+scene.updateMatrixWorld = function (force) {
+  if (!force && this.matrixDone === skelFrame) return;
+  this.matrixDone = skelFrame;
+  THREE.Object3D.prototype.updateMatrixWorld.call(this, force);
+};
 const DURATION = 24;
 const stage = createStage({ duration: DURATION, loop: true, still: 9, onFrame: (t, dt) => render(t, dt) });
 
@@ -584,6 +644,7 @@ const stage = createStage({ duration: DURATION, loop: true, still: 9, onFrame: (
 function render(t, dt, draws) {
   // (in a headset the runtime draws each eye itself: the end of this file)
   if (!world || vr?.presenting) return;
+  skelFrame++;
   govern(dt);
   resize();
   // each lookdev frame is taken at its own moment so the lens water and the
@@ -652,6 +713,10 @@ function render(t, dt, draws) {
   }
   // the rifle and hands drawn over the picture belong to the first-person view
   world.vm.root.visible = tp.k < 0.12;
+  // a figure out of sight (a soldier not yet on the field, the body of the
+  // other view) is not posed in the world's matrices: 233 parts each
+  for (const e of world.game.enemies) e.sol.root.matrixWorldAutoUpdate = e.sol.root.visible;
+  for (const f of [world.hero?.root, world.body.root]) if (f) f.matrixWorldAutoUpdate = f.visible;
   camera.updateMatrixWorld(true);
   if (world.lights.update(camera.position)) renderer.shadowMap.needsUpdate = true;
   world.yard.update(camera.position, { steady: fixedSize });
@@ -910,6 +975,7 @@ build()
     // Where the browser draws on the CPU a captured frame takes most of a
     // minute (eight draws of the scene), and whatever drives a capture seeks
     // before it looks, so there one draw is enough.
+    if ((params.get("warm") ?? (onCpu ? "0" : "1")) !== "0" && !captureMode && shotParam === null) warmUp();
     if (linksFasterTwice(gl)) relinkShaders();
     else render(stage.time, 0, onCpu ? 1 : undefined);
     loader.hidden = true;
@@ -1492,6 +1558,7 @@ void main() {
       },
       update: (dt, view) => {
         vrFrame++;
+        skelFrame++;
         since += dt;
         const h = view.head;
         // the page's camera stands where the head is: the floods' ranking,
