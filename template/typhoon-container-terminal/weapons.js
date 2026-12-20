@@ -91,6 +91,19 @@ export const WEAPONS = [
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.078, 0.06], [0, 0.0735, -0.235]], relief: 0.08,
   },
   {
+    id: "g36k", name: "HK G36K", slot: "primary", kind: "rifle", fire: "auto", rpm: 750, mag: 30, reserve: 180,
+    dmg: [34, 100, 20], range: 170, spread: [0.031, 0.004], recoil: 0.9, sound: { kind: "rifle", pitch: 1.06, body: 1.0 }, caliber: "5.56",
+    // (the handle's own 3× optic: its eyepiece at the handle's rear)
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.06, 0.086], [0, 0.06, -0.2366]], relief: 0.07,
+    scope: { mag: 3, ocular: [0, 0.06, 0.0855], r: 0.011 },
+  },
+  {
+    id: "l85a2", name: "L85A2", slot: "primary", kind: "rifle", fire: "auto", rpm: 700, mag: 30, reserve: 180,
+    dmg: [35, 100, 21], range: 180, spread: [0.03, 0.0035], recoil: 0.9, sound: { kind: "rifle", pitch: 1.02, body: 1.0 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.09, 0.172], [0, 0.0885, -0.153]], relief: 0.07, carryZ: -0.08,
+    hands: { L: [0, 0.04, 0] },
+  },
+  {
     id: "aug", name: "Steyr AUG A3", slot: "primary", kind: "rifle", fire: "auto", rpm: 680, mag: 30, reserve: 180,
     dmg: [34, 100, 20], range: 180, spread: [0.03, 0.0035], recoil: 0.95, sound: { kind: "rifle", pitch: 1.02, body: 1.05 }, caliber: "5.56",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0685, 0.127], [0, 0.0685, -0.07]], relief: 0.07, carryZ: -0.08,
@@ -105,6 +118,12 @@ export const WEAPONS = [
     id: "r870", name: "Remington 870", slot: "primary", kind: "shotgun", fire: "semi", action: "pump", rpm: 75, mag: 6, reserve: 36,
     dmg: [17, 32, 11], pellets: 9, range: 44, spread: [0.06, 0.035], choke: 0.04, recoil: 2.7, sound: { kind: "shotgun", pitch: 0.68, body: 1.9 }, caliber: "12",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.017, -0.08], [0, 0.0165, -0.741]], relief: 0.19, carryZ: 0.1,
+  },
+  {
+    id: "maverick", name: "Mossberg Maverick 88", slot: "primary", kind: "shotgun", fire: "semi", action: "pump", rpm: 70, mag: 6, reserve: 36,
+    dmg: [17, 32, 11], pellets: 9, range: 40, spread: [0.065, 0.04], choke: 0.045, recoil: 2.9, sound: { kind: "shotgun", pitch: 0.72, body: 1.8 }, caliber: "12",
+    // (a pistol grip, no stock: held out below the eye, aimed over the hand down the rib to the bead)
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.05, 0.02], [0, 0.0115, -0.606]], relief: 0.22, carryZ: 0.1,
   },
   // ---- OBUR Games: marksman rifles, scoped (the SVD and SR-25 models have none: one is mounted)
   {
@@ -145,6 +164,11 @@ export const WEAPONS = [
     id: "vector", name: "KRISS Vector", slot: "primary", kind: "rifle", fire: "auto", rpm: 1100, mag: 25, reserve: 150,
     dmg: [30, 88, 18], range: 60, spread: [0.036, 0.0055], recoil: 0.6, sound: { kind: "pistol", pitch: 0.9, body: 1.15 }, caliber: ".45",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.082, 0.004], [0, 0.0815, -0.23]], relief: 0.08,
+  },
+  {
+    id: "evo", name: "CZ Scorpion EVO 3", slot: "primary", kind: "rifle", fire: "auto", rpm: 1150, mag: 30, reserve: 180,
+    dmg: [26, 76, 16], range: 60, spread: [0.036, 0.0055], recoil: 0.65, sound: { kind: "pistol", pitch: 1.05, body: 0.95 }, caliber: "9",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0775, 0.06], [0, 0.0765, -0.172]], relief: 0.08,
   },
   {
     id: "g18", name: "Glock 18", slot: "secondary", kind: "pistol", fire: "auto", rpm: 1100, mag: 19, reserve: 95,

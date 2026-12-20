@@ -17,7 +17,7 @@ y se quitaron el paseo automático, la tarjeta de título, el modo captura y las
 | `weapons/*.glb` (AK-47, M4A1, SCAR-L, M14, M1014, Glock 18, Beretta M9, Desert Eagle) | [Weapons Pack Lowpoly Pro](https://sketchfab.com/3d-models/weapons-pack-lowpoly-pro-094a428a5dc54bb1a7a06eabae6b7f87) | [00amza](https://sketchfab.com/00amza) | CC BY 4.0 |
 | `weapons/rem31.glb` | Shotgun Remington Model 31 | Black vizual | CC BY 4.0 |
 | `weapons/rifle1.glb` | FPS Guns 4K – Rifle 1 | Heart State Games | CC BY-ND 4.0 (ver nota abajo) |
-| `weapons/*.glb` (Beretta 93R, TTI Combat Master, Uzi, MP5, UMP45, Vector, M16A2, G36C, AUG A3, SIG 556, Remington 870, SVD, SR-25, M82) | Weapon Pack of 10/100, partes 1, 2 y 8 | OBUR Games | CC BY 4.0 |
+| `weapons/*.glb` (Beretta 93R, TTI Combat Master, Uzi, MP5, UMP45, Vector, CZ Scorpion EVO 3, M16A2, G36C, G36K, L85A2, AUG A3, SIG 556, Remington 870, Maverick 88, SVD, SR-25, M82) | Weapon Pack of 10/100, partes 1, 2 y 8 | OBUR Games | CC BY 4.0 |
 | `hands/left.glb`, `hands/right.glb` | generic-hand de [WebXR Input Profiles](https://github.com/immersive-web/webxr-input-profiles) | Immersive Web Working Group | MIT (`hands/LICENSE-webxr-input-profiles.md`) |
 
 Cambios hechos a los modelos:
@@ -48,7 +48,7 @@ Cambios hechos a los modelos:
   de bombeo, cargador, gatillo). **No se quitó ningún triángulo** y **las texturas son las originales sin
   modificar** (mapa de color y valores de material del paquete). A las armas que no traen mira en el modelo
   se les añadió la mira de hierro de la real (AK, M14, pistolas del pack Lowpoly, alza de dioptría del M16A2);
-  las demás usan las del propio modelo. Los fusiles de tirador (SVD, SR-25, M82) y el AUG usan un ocular con
+  las demás usan las del propio modelo. Los fusiles de tirador (SVD, SR-25, M82), el AUG y el G36K (visor del asa) usan un ocular con
   retícula dibujada por shader; al SVD y al SR-25, que no traen el tubo de la mira, se les añade uno por código.
   Comprimidas con meshoptimizer. Scripts: `scripts/weapons/bake.mjs` y `scripts/weapons/guns.mjs`.
   *Rifle 1* tiene licencia CC BY-ND (sin obras derivadas): el autor del proyecto indicó que puede usarse
