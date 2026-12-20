@@ -597,8 +597,10 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
       const e = new THREE.Euler().setFromQuaternion(qa, "YXZ");
       const eye = P.rear.clone().addScaledVector(d, -relief);
       kit.aim = { pos: eye.applyQuaternion(qa).negate(), pitch: e.x, yaw: 0, roll: 0 };
-      kit.ironMag = def.ironMag ?? IRON_MAG[def.kind];
-      kit.fovAim = vmFovFor(kit.ironMag);
+      kit.ironMag = def.scope?.mag ?? def.ironMag ?? IRON_MAG[def.kind];
+      kit.fovAim = def.scope ? VM_FOV_AIM : vmFovFor(kit.ironMag);
+      // (a telescopic sight's eyepiece on the picture: its radius and the eye behind it, kit units)
+      if (def.scope) kit.scopeEye = { r: def.scope.r * kit.scale, relief: P.rear.z + relief - (def.scope.ocular[2] * kit.scale + (def.carryZ || 0)) };
     }
     kit.plans = def.kind === "pistol" ? RELOAD_P : RELOAD;
     kit.rt = def.kind === "pistol" ? RT_P : def.kind === "shotgun" ? RT_S : RT;
@@ -802,7 +804,8 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     },
     /** The riflescope's eyepiece radius on the picture (share of its half height) at the sight. */
     scopeRadius() {
-      return Math.tan(Math.atan(RIFLE.scopeR * 0.93 / EYE_RELIEF)) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
+      const e = K.scopeEye ?? { r: RIFLE.scopeR, relief: EYE_RELIEF };
+      return Math.tan(Math.atan((e.r * 0.93) / e.relief)) / Math.tan(THREE.MathUtils.degToRad(cam.fov / 2));
     },
     /** One shot: the kick, the bolt, the flash. */
     fire(lastRound = false) {
@@ -904,7 +907,7 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     },
     /** Whether the riflescope's picture is the one at the eye (vs. the holographic sight or iron sights). */
     get scopeShare() {
-      return K.ar ? 1 - ease(st.sightK) : 0;
+      return K.ar ? 1 - ease(st.sightK) : K.scopeEye ? 1 : 0;
     },
     /** The carry (CARRIES index), eased into. */
     get carry() {

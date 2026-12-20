@@ -12,7 +12,7 @@
 // sight line through them parallel to the bore. Dots and tritium where the
 // real sights have them.
 import * as THREE from "three";
-import { gltfLoader } from "./rifle.js";
+import { gltfLoader, ocularMaterial } from "./rifle.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 
@@ -77,6 +77,34 @@ export const WEAPONS = [
     dmg: [17, 32, 11], pellets: 9, range: 42, spread: [0.06, 0.034], choke: 0.04, recoil: 2.8, sound: { kind: "shotgun", pitch: 0.66, body: 1.95 }, caliber: "12",
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.032, -0.02], [0, 0.0145, -0.79]], relief: 0.19, fpScale: 1.0, carryZ: 0.14, hands: { L: [0, -0.025, -0.05] },
     trig: [-0.0615, -0.029, -0.078],
+  },
+  // ---- OBUR Games: rifles and a pump gun
+  {
+    id: "m16a2", name: "M16A2", slot: "primary", kind: "rifle", fire: "burst", rpm: 800, mag: 30, reserve: 180,
+    dmg: [36, 105, 21], range: 200, spread: [0.032, 0.0035], recoil: 0.95, sound: { kind: "rifle", pitch: 1.04, body: 1.05 }, caliber: "5.56",
+    // (the model's carry handle has no sight of its own: the A2's aperture on its rear, the model's post)
+    sights: { rear: "aperture", front: "model" }, sightLine: [[0, 0.0955, 0.042], [0, 0.0815, -0.437]],
+  },
+  {
+    id: "g36c", name: "HK G36C", slot: "primary", kind: "rifle", fire: "auto", rpm: 750, mag: 30, reserve: 180,
+    dmg: [33, 98, 20], range: 140, spread: [0.032, 0.0045], recoil: 0.9, sound: { kind: "rifle", pitch: 1.08, body: 0.95 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.078, 0.06], [0, 0.0735, -0.235]], relief: 0.08,
+  },
+  {
+    id: "aug", name: "Steyr AUG A3", slot: "primary", kind: "rifle", fire: "auto", rpm: 680, mag: 30, reserve: 180,
+    dmg: [34, 100, 20], range: 180, spread: [0.03, 0.0035], recoil: 0.95, sound: { kind: "rifle", pitch: 1.02, body: 1.05 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0685, 0.127], [0, 0.0685, -0.07]], relief: 0.07, carryZ: -0.08,
+    scope: { mag: 1.5, ocular: [0, 0.0685, 0.125], r: 0.0095 }, hands: { L: [0, 0.04, 0] },
+  },
+  {
+    id: "sig556", name: "SIG 556", slot: "primary", kind: "rifle", fire: "auto", rpm: 700, mag: 30, reserve: 180,
+    dmg: [35, 100, 21], range: 170, spread: [0.031, 0.004], recoil: 1.0, sound: { kind: "rifle", pitch: 1.0, body: 1.05 }, caliber: "5.56",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.058, 0.045], [0, 0.0555, -0.455]], relief: 0.13,
+  },
+  {
+    id: "r870", name: "Remington 870", slot: "primary", kind: "shotgun", fire: "semi", action: "pump", rpm: 75, mag: 6, reserve: 36,
+    dmg: [17, 32, 11], pellets: 9, range: 44, spread: [0.06, 0.035], choke: 0.04, recoil: 2.7, sound: { kind: "shotgun", pitch: 0.68, body: 1.9 }, caliber: "12",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.017, -0.08], [0, 0.0165, -0.741]], relief: 0.19, carryZ: 0.1,
   },
   // ---- OBUR Games: submachine guns (the model's own sights; the trigger found on the metal)
   {
@@ -346,6 +374,8 @@ export function createGun(id, mats, { shadows = false, sights = true } = {}) {
     const to = name === "mag" ? groups.mag : name === "slide" || name === "bolt" ? groups.slide : name === "oldSights" ? null : groups.body;
     if (!to) continue;
     for (const p of list) {
+      // (a sight tube the eye looks down from inside: its walls seen from within too)
+      if (def.doubleSide) p.mat.side = THREE.DoubleSide;
       const m = new THREE.Mesh(p.geo, mats?.adopt ? mats.adopt(p.mat) : p.mat);
       p.at.decompose(m.position, m.quaternion, m.scale);
       m.castShadow = shadows;
@@ -368,6 +398,17 @@ export function createGun(id, mats, { shadows = false, sights = true } = {}) {
   g.userData.round = new THREE.Object3D();
   g.userData.P = P;
   g.userData.def = def;
+  if (def.scope) {
+    // a telescopic sight: the eyepiece carries the reticle and, drawn first and writing depth,
+    // hides the tube's insides at the sight (the world behind it is zoomed: viewmodel.js)
+    const lens = ocularMaterial();
+    lens.uniforms.uR.value = def.scope.r;
+    const eye = new THREE.Mesh(new THREE.CircleGeometry(def.scope.r, 40), lens);
+    eye.position.set(...def.scope.ocular);
+    eye.renderOrder = -10;
+    g.add(eye);
+    g.userData.lens = lens;
+  }
   if (sights && def.sights) {
     // the top of the gun under a point (gun units): where a sight's base stands
     g.updateMatrixWorld(true);
