@@ -38,6 +38,16 @@ Cambios hechos a los modelos:
 - **Granadas (`frag.glb`, `smoke.glb`):** texturas a WebP 1024 px; la de fragmentación pasó de material
   especular/brillo a metal/rugosidad; de la de humo (tres granadas en el original) se dejó una.
 
+## Animaciones (`template/typhoon-container-terminal/assets/locomotion.json`)
+
+Se convirtieron (retarget) al esqueleto de `character.glb` y se guardaron como posiciones de cadera,
+pies y rodillas e incrementos de rotación de pelvis y pecho. En el juego se aplican con IK.
+
+| Clips | Fuente | Licencia |
+|---|---|---|
+| Idle_Loop, Walk_Loop, Jog_Fwd_Loop (también al revés, para trotar hacia atrás), Crouch_Idle_Loop, Crouch_Fwd_Loop (también al revés) | [Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html), [Quaternius](https://quaternius.com) | CC0 1.0 (dominio público) |
+| Caminar hacia atrás (toma 69_34, cuadros 120–520) | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/), conversión a BVH de cgspeed (Bruce Hahne) | Uso libre, también comercial; no se permite revender los datos en bruto. *"The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."* |
+
 **Atención, CC BY-SA 4.0 (fusil):** exige dar crédito (arriba) y que las adaptaciones *del modelo* se compartan
 bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribución dentro del juego/tienda.
 

@@ -26,6 +26,7 @@ import { createActorMaterials } from "./actors.js";
 import { loadRifleModel, setCamo } from "./rifle.js";
 import { loadSoldierModel, createPlayerBody } from "./soldiermodel.js";
 import { loadCharacterModel, createCharacter, characterModel } from "./character.js";
+import { loadLocomotion } from "./locomotion.js";
 import { loadGrenadeModels } from "./grenades.js";
 import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
@@ -293,7 +294,7 @@ async function build() {
   const sound = createSound({ storm, rand: seeded(hashSeed(BRIEF.storm + " sound")) });
   // the game: the rifle and arms the camera carries, the soldiers, the screen
   setStep("Loading the rifle, the arms and the soldiers");
-  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadGrenadeModels()]);
+  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadLocomotion(), loadGrenadeModels()]);
   setStep("Equipping");
   const mats = createActorMaterials({ renderer, env, uniforms });
   scene.add(camera); // the viewmodel is the camera's child
@@ -754,11 +755,12 @@ function thirdPersonCamera(dt) {
   tp.side += (settings.get("shoulder") - tp.side) * (1 - Math.exp(-dt / 0.12));
   const lean = pl.leanAmount;
   const dist = ((2.3 + run * 0.55 - pl.crouch * 0.3) * settings.get("tpDist") * (1 - aimK * 0.42)) + (pl.dead ? 1.4 : 0);
-  const side = tp.side * (0.52 - aimK * 0.08) + lean * 0.42;
+  // (aiming, further out and lower: the rifle is shouldered under the cheek, past the head's line)
+  const side = tp.side * (0.55 + aimK * 0.13) + lean * 0.42;
   const game = world.game;
   // the shoulder point (not through a wall), then back along the view
   _s.copy(tp.pivot).addScaledVector(_r, side);
-  _s.y += 0.1 - aimK * 0.05;
+  _s.y += 0.1 - aimK * 0.18;
   {
     const t = game.rayWall(tp.pivot.x, tp.pivot.z, _r.x * Math.sign(side || 1), _r.z * Math.sign(side || 1), Math.abs(side) + 0.2);
     if (t < Math.abs(side) + 0.2) _s.copy(tp.pivot).addScaledVector(_r, Math.sign(side) * Math.max(0, t - 0.2)).setY(_s.y);

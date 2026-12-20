@@ -66,8 +66,30 @@ silencia solo al salir de la app o cambiar de ventana.
 **Tercera persona dinámica** (por defecto; `T` o el botón 3ª/1ª cambia): la cámara va sobre el hombro
 del personaje (el modelo del jugador, con todos sus triángulos), se acerca al apuntar, se aleja al correr,
 choca con los contenedores sin atravesarlos y cambia de hombro con `X`. Al apuntar con la telescópica pasa
-a primera persona. El personaje camina con los pies apoyados (IK de piernas), se agacha, se asoma, se
-desliza, recarga, lanza granadas y cae al morir; los disparos salen de su fusil.
+a primera persona. El personaje se mueve con **animaciones de captura de movimiento** (ver abajo), se
+agacha, se asoma, se desliza, recarga, lanza granadas y cae al morir; los disparos salen de su fusil.
+
+*Cómo se anima el personaje* (`locomotion.js` + `character.js`, como en los shooters en tercera persona):
+
+- **Piernas, cadera y balanceo** salen de clips de captura de movimiento: reposo, caminar, trotar,
+  agachado quieto y agachado caminando (Quaternius, CC0) y caminar hacia atrás (base de datos de mocap de
+  la CMU). Se convirtieron al esqueleto del personaje en unidades de largo de pierna (`assets/locomotion.json`)
+  y se aplican con **IK de dos huesos** en cada pierna: los pies no patinan.
+- **Blend space por velocidad y dirección:** las zancadas se mezclan en fase según la velocidad; hacia
+  atrás usa sus propios clips. Para los costados se gira la cadera y el resto lo hacen las zancadas
+  (*orientation warping*). Parado, si giras mucho la cámara, el personaje da pasos para girar
+  (*turn in place*).
+- **Capa superior aparte** (como un *layered blend per bone* + *aim offset*): el pecho apunta hacia la mira,
+  la columna reparte el giro, el hombro de apoyo se adelanta, las clavículas se suben, y la cabeza baja y
+  se inclina sobre la culata. La culata va en el hueco del hombro y la mejilla sobre ella, con el ojo
+  detrás del ocular de la mira.
+- **Posiciones del fusil:** listo bajo (*low ready*) al estar quieto, al hombro al apuntar o disparar
+  (vuelve a bajar 0,9 s después), cruzado en el pecho al correr (*port arms*), y recarga con el cargador
+  frente al pecho.
+- **Granada:** el fusil pasa a la mano izquierda, apuntando al suelo junto a la cadera. La derecha saca la
+  granada del portagranadas, la lleva atrás por encima del hombro con el torso girado y la suelta por
+  arriba (sale a los 0,62 s). El brazo sigue el gesto cruzando el cuerpo y la mano vuelve a la empuñadura
+  (1,1 s en total).
 
 **Granadas** (`G` o GRANADA; `H` o HUMO): dos de cada al empezar y una más de cada por oleada superada
 (máximo 3). La de fragmentación rebota, rueda y estalla a los 2,9 s con fogonazo, metralla, polvo y onda
@@ -176,8 +198,13 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
   humo, sangre, impactos, trazadoras), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
   cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
+- `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),
+  `character.js` (el personaje en tercera persona: IK de piernas, postura de tiro, recarga, lanzamiento).
+- `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
+  y `__view(...)` / `__game(...)` para verlo desde cualquier ángulo o desde la cámara del juego.
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento
   de la recarga (`?view=side&reload=1.2`).
-- `scripts/` servidor de desarrollo y `build-www.mjs`.
+- `scripts/` servidor de desarrollo y `build-www.mjs`; `scripts/anim/retarget.mjs` regenera `locomotion.json`
+  desde los clips originales (instrucciones en su cabecera).
 
 Créditos y licencias de los modelos: ver `CREDITS.md`.

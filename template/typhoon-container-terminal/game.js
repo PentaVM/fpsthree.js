@@ -273,7 +273,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     slideKills: 0,
     boxKills: 0, // from inside a container
   };
-  const THROW_T = 0.85, RELEASE_T = 0.42;
+  // (character.js: the right hand lets go at 0.56 of the throw, over the top)
+  const THROW_T = 1.1, RELEASE_T = 0.616;
 
   // ------------------------------------------------------------ enemies
   const enemies = [];
@@ -769,7 +770,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   function releaseGrenade() {
     S.thrown = true;
     throwDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
-    if (hero && player.thirdPerson && hero.handL) hero.handL(throwP);
+    if (hero && player.thirdPerson && hero.handR) hero.handR(throwP);
     else {
       cam.getWorldPosition(throwP);
       throwP.addScaledVector(throwDir, 0.35).add(V(Math.cos(player.yaw) * 0.18, -0.15, -Math.sin(player.yaw) * 0.18));
