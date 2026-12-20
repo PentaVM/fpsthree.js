@@ -18,6 +18,7 @@ import { withHeightShadow } from "./hmshadow.js";
 import { withHeadset } from "./structures.js";
 import { VM_LAYER } from "./viewmodel.js";
 import { QUAY_Z } from "./structures.js";
+import { twinMaterial } from "./soldiermodel.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 // scratch for the per-particle loops (nothing is allocated in a frame)
@@ -271,7 +272,10 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
   caseGeo.translate(0, -R.caseLen * 0.5, 0);
   const caseMats = [mats.adopt(R.roundMat), new THREE.MeshStandardMaterial({ color: 0x050403, roughness: 0.9 })];
   const MAXCASE = 90;
-  const caseMesh = new THREE.InstancedMesh(caseGeo, caseMats, MAXCASE);
+  // (copies of the materials: the round's own is drawn on plain meshes too, the
+  // magazines', and one material on instanced and plain meshes is looked up
+  // again at every draw)
+  const caseMesh = new THREE.InstancedMesh(caseGeo, caseMats.map(twinMaterial), MAXCASE);
   caseMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   caseMesh.count = 0;
   caseMesh.frustumCulled = false;

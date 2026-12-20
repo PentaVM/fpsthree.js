@@ -590,7 +590,7 @@ function sleevesOf(mesh) {
  * The arm's fingers become its phalanges (armsrig.js curls them), each
  * finger's first joint turning on its metacarpal and the thumb's on the wrist.
  */
-function attachHand(inner, arm, side, mat) {
+function attachHand(inner, arm, side, mat, cuffMat = mat) {
   const scene = cloneSkinned(HANDS[side]);
   const bones = new Map();
   let mesh = null;
@@ -648,7 +648,7 @@ function attachHand(inner, arm, side, mat) {
       (a0 = Math.min(a0, a)), (a1 = Math.max(a1, a)), (b0 = Math.min(b0, b)), (b1 = Math.max(b1, b));
     }
     const len = 0.16;
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.12, 1, 20, 1, true).translate(0, -0.5, 0), mat);
+    const tube = new THREE.Mesh(new THREE.CylinderGeometry(1, 1.12, 1, 20, 1, true).translate(0, -0.5, 0), cuffMat);
     tube.name = "cuff";
     tube.scale.set((a1 - a0) / 2, len, (b1 - b0) / 2);
     tube.frustumCulled = false;
@@ -712,7 +712,10 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   // the hands: the anatomical ones on the soldier's wrists, his gloves hidden
   const gloveMat = mats.adopt(new THREE.MeshStandardMaterial({ name: "fpGlove", color: 0x3b3d33, roughness: 0.86, metalness: 0 }));
   inner.traverse((o) => o.isMesh && matName(o) === "Mark_Gloves_1" && (o.visible = false));
-  const hands = { L: attachHand(inner, L, "L", gloveMat), R: attachHand(inner, Rr, "R", gloveMat) };
+  // (the cuff, a plain mesh, has its own copy: one material on skinned and plain meshes
+  // alike makes the renderer look its program up again at every draw)
+  const cuffMat = twinMaterial(gloveMat);
+  const hands = { L: attachHand(inner, L, "L", gloveMat, cuffMat), R: attachHand(inner, Rr, "R", gloveMat, cuffMat) };
   // each hand's shape, measured at rest at life size, for grips that touch (grasp.js)
   const shapes = { L: measureHand(inner, L, [hands.L.mesh], wrapper.scale.x), R: measureHand(inner, Rr, [hands.R.mesh], wrapper.scale.x) };
   for (const k of ["L", "R"]) (shapes[k].open = [-0.08, -0.04, 0]), (shapes[k].openThumb = [-0.1, -0.05, 0]);
@@ -816,4 +819,12 @@ export function shareSkeletons(root) {
     } else if (!same) list.push(sk);
   });
   return shared;
+}
+
+/** A copy of a material that draws exactly as it does (its shader hook and program key included). */
+export function twinMaterial(m) {
+  const c = m.clone();
+  c.onBeforeCompile = m.onBeforeCompile;
+  c.customProgramCacheKey = m.customProgramCacheKey;
+  return c;
 }

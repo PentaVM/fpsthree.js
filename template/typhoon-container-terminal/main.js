@@ -383,6 +383,7 @@ async function build() {
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
   shareSkeletons(scene);
+  singlePassFlat(scene);
   return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors };
 }
 
@@ -418,7 +419,7 @@ function relinkShaders() {
 // a second on a phone: the first soldier round a corner, the first grenade).
 // The picture is then started afresh, as if that frame had not been drawn.
 function warmUp() {
-  const shown = [], culled = [];
+  const shown = [], culled = [], counted = [];
   // (not the lights: a light switched on is another program for everything it
   // lights; nor the body seen from behind unless that is the view: its 4096 px
   // atlas would take room on the card for nothing)
@@ -428,6 +429,7 @@ function warmUp() {
       if (o.isLight) return;
       for (let a = o; a; a = a.parent) if (skip.has(a)) return;
       if (!o.visible) (o.visible = true), shown.push(o);
+      if (o.isInstancedMesh && o.count === 0) (o.count = 1), counted.push(o);
       if (o.frustumCulled) (o.frustumCulled = false), culled.push(o);
     });
   }
@@ -438,6 +440,7 @@ function warmUp() {
   camera.layers.mask = vmLayer;
   for (const o of shown) o.visible = false;
   for (const o of culled) o.frustumCulled = true;
+  for (const o of counted) o.count = 0;
   // textures no material shows yet (a pool's, a later effect's)
   scene.traverse((o) => {
     for (let a = o; a; a = a.parent) if (skip.has(a)) return;
@@ -446,6 +449,55 @@ function warmUp() {
   });
   frame = 0;
   renderer.shadowMap.needsUpdate = true;
+}
+
+// A see-through material shown from both sides is drawn twice by three.js,
+// its back faces and then its front ones, its program looked up again for
+// each (every draw, every pass). On a flat card only one side ever faces the
+// camera, so a single pass draws the very same pixels: the flash's cards and
+// the yard's flat see-through cards are drawn so. (Not a solid shape such as
+// a box, where the back faces under the front ones are part of the look.)
+function singlePassFlat(root) {
+  const flat = new Map();
+  const n = new THREE.Vector3(), n0 = new THREE.Vector3();
+  const isFlat = (g) => {
+    const a = g?.attributes?.normal;
+    if (!a || !a.count) return false;
+    n0.fromBufferAttribute(a, 0);
+    for (let i = 1; i < a.count; i++) if (n.fromBufferAttribute(a, i).dot(n0) < 0.99999) return false;
+    return true;
+  };
+  root.traverse((o) => {
+    if (!o.isMesh || o.isInstancedMesh || o.isSkinnedMesh) return;
+    for (const m of [].concat(o.material ?? [])) {
+      if (!m.transparent || m.side !== THREE.DoubleSide || m.forceSinglePass) continue;
+      flat.set(m, (flat.get(m) ?? true) && isFlat(o.geometry));
+    }
+  });
+  // (a material on anything but flat cards stays as it is)
+  root.traverse((o) => {
+    if (o.isMesh && (o.isInstancedMesh || o.isSkinnedMesh)) for (const m of [].concat(o.material ?? [])) flat.set(m, false);
+  });
+  for (const [m, ok] of flat) if (ok) m.forceSinglePass = true;
+}
+
+// An instanced pool with nothing in it (no casings yet, no smoke, no sparks)
+// is still set up for drawing, in every pass of every frame; it is left out
+// of the frame's pictures while it is empty, and shown again before the next
+// frame's game runs (which may fill it).
+let pools = null;
+const emptied = [];
+function hideEmpty() {
+  pools ??= (() => {
+    const list = [];
+    for (const s of [scene, drops]) s.traverse((o) => o.isInstancedMesh && list.push(o));
+    return list;
+  })();
+  for (const m of pools) if (m.visible && m.count === 0) (m.visible = false), emptied.push(m);
+}
+function showEmpty() {
+  for (const m of emptied) m.visible = true;
+  emptied.length = 0;
 }
 
 function setStep(text) {
@@ -645,6 +697,7 @@ function render(t, dt, draws) {
   // (in a headset the runtime draws each eye itself: the end of this file)
   if (!world || vr?.presenting) return;
   skelFrame++;
+  showEmpty();
   govern(dt);
   resize();
   // each lookdev frame is taken at its own moment so the lens water and the
@@ -717,6 +770,7 @@ function render(t, dt, draws) {
   // other view) is not posed in the world's matrices: 233 parts each
   for (const e of world.game.enemies) e.sol.root.matrixWorldAutoUpdate = e.sol.root.visible;
   for (const f of [world.hero?.root, world.body.root]) if (f) f.matrixWorldAutoUpdate = f.visible;
+  hideEmpty();
   camera.updateMatrixWorld(true);
   if (world.lights.update(camera.position)) renderer.shadowMap.needsUpdate = true;
   world.yard.update(camera.position, { steady: fixedSize });
