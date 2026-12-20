@@ -79,6 +79,30 @@ export const CARRIES = [
 ];
 const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
 
+// A look at the rifle (F): keys of an offset to its pose, [t, x, y, z, pitch,
+// yaw, roll]. It comes up and in, rolls onto its right side to show the left
+// (the magazine, the selector), over onto its left to show the ejection port
+// and the bolt, tips the muzzle up along the sights, and goes back.
+const INSPECT = [
+  [0, 0, 0, 0, 0, 0, 0],
+  [0.55, -0.03, 0.03, 0.03, 0.1, -0.22, -0.7],
+  [1.35, -0.028, 0.034, 0.035, 0.13, -0.28, -0.8],
+  [2.0, -0.02, 0.03, 0.03, 0.16, 0.22, 0.55],
+  [2.6, -0.015, 0.032, 0.032, 0.2, 0.26, 0.62],
+  [3.05, -0.01, 0.055, 0.04, 0.42, 0.05, -0.08],
+  [3.6, 0, 0, 0, 0, 0, 0],
+];
+const INSPECT_T = INSPECT[INSPECT.length - 1][0];
+const inspectAt = (t, out) => {
+  let i = 1;
+  while (i < INSPECT.length - 1 && INSPECT[i][0] < t) i++;
+  const A = INSPECT[i - 1], B = INSPECT[i];
+  const u = Math.max(0, Math.min(1, (t - A[0]) / (B[0] - A[0])));
+  const k = u * u * (3 - 2 * u);
+  for (let j = 1; j < 7; j++) out[j - 1] = A[j] + (B[j] - A[j]) * k;
+  return out;
+};
+const inspK = [0, 0, 0, 0, 0, 0];
 // the rifle's turn and shift through a reload
 export const RT = { x: -0.06, y: 0.035, z: -0.05, roll: -0.4, pitch: 0.12, yaw: 0.45 };
 // ---- the reload, as times in seconds
@@ -156,6 +180,9 @@ export function createViewmodel({ camera, mats, fx = null }) {
     plan: RELOAD.tac,
     stage: 0,
     empty: false,
+    inspect: -1, // s into a look at the rifle (INSPECT), -1 when not
+    lowered: 0, // 0..1: nothing left to fire, the rifle hangs low
+    dry: 0, // the trigger's click on an empty chamber, dying away
     bolt: 0, // 0 home, 1 back
     boltT: 1,
     dustOpen: 0,
@@ -360,6 +387,27 @@ export function createViewmodel({ camera, mats, fx = null }) {
       st.flashT = 0.05;
       flash.shot(st.shotsInRow === 0);
       if (lastRound) (st.empty = true), (rifle.userData.round.visible = false);
+      st.inspect = -1;
+    },
+    /** Look the rifle over (not while reloading or at the sight). */
+    inspect() {
+      if (st.reload >= 0 || st.aim > 0.2 || st.inspect >= 0 || st.draw < 1) return false;
+      st.inspect = 0;
+      return true;
+    },
+    get inspecting() {
+      return st.inspect >= 0;
+    },
+    /** Nothing left to fire: the rifle hangs low until there is. */
+    set lowered(v) {
+      st.lowWant = v ? 1 : 0;
+    },
+    /** The trigger pulled on an empty chamber: a click, a twitch of the hands. */
+    dryClick() {
+      st.trigger = 1;
+      st.dry = 1;
+      kickRV.x += 0.25;
+      st.inspect = -1;
     },
     startReload(dry = false) {
       if (st.reload >= 0) return;
@@ -611,6 +659,33 @@ export function createViewmodel({ camera, mats, fx = null }) {
           events?.("done");
         }
       }
+
+      // ---- a look at the rifle (cut short by the sight, a run, a reload)
+      if (st.inspect >= 0) {
+        st.inspect += dt;
+        if (st.inspect >= INSPECT_T || a > 0.15 || sp > 0.3 || st.reload >= 0) st.inspect = -1;
+        else {
+          const K = inspectAt(st.inspect, inspK);
+          pos.x += K[0];
+          pos.y += K[1];
+          pos.z += K[2];
+          pitch += K[3];
+          yaw += K[4];
+          roll += K[5];
+        }
+      }
+      // ---- empty, nothing in reserve: the muzzle hangs toward the ground
+      st.lowered += ((st.lowWant || 0) * (1 - a) - st.lowered) * (1 - Math.exp(-dt / 0.35));
+      if (st.lowered > 0.001) {
+        const L = st.lowered;
+        pos.y -= 0.025 * L;
+        pos.z += 0.02 * L;
+        pitch -= 0.3 * L;
+        yaw += 0.18 * L;
+        roll -= 0.12 * L;
+      }
+      st.dry = Math.max(0, st.dry - dt * 6);
+      pitch += st.dry * st.dry * 0.012;
 
       eul.set(pitch, yaw, roll);
       q.setFromEuler(eul);

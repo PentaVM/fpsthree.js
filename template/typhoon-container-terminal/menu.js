@@ -4,7 +4,15 @@
 // start, which the panel offers.
 import { SPEC, settings } from "./settings.js";
 
-export function createSettingsMenu(root, { onClose, onBench } = {}) {
+// Quick profiles (Gráficos): only what weighs on the frame rate; the look
+// (brightness, grain, lens…) stays as the player left it
+const PROFILES = [
+  ["Rendimiento", { quality: "low", resolution: 0.8, dynamicRes: true, scopeBlur: 0.5, bloom: 0.8 }],
+  ["Equilibrado", { quality: "auto", resolution: 1, dynamicRes: true, scopeBlur: 1, bloom: 1 }],
+  ["Máxima", { quality: "high", resolution: 1.25, dynamicRes: true, scopeBlur: 1, bloom: 1 }],
+];
+
+export function createSettingsMenu(root, { onClose, onBench, onEditLayout } = {}) {
   const el = document.createElement("div");
   el.className = "settings";
   el.hidden = true;
@@ -49,6 +57,20 @@ export function createSettingsMenu(root, { onClose, onBench } = {}) {
   };
   function render() {
     list.innerHTML = "";
+    if (current === "Gráficos") {
+      const r = document.createElement("div");
+      r.className = "row profiles";
+      r.innerHTML = `<label>Perfil rápido</label><div class="seg">${PROFILES.map(([name, p], i) => `<button type="button" data-i="${i}" class="${Object.entries(p).every(([k, v]) => settings.get(k) === v) ? "on" : ""}">${name}</button>`).join("")}</div>`;
+      r.querySelector(".seg").addEventListener("click", (e) => {
+        const b = e.target.closest("button");
+        if (!b) return;
+        const p = PROFILES[Number(b.dataset.i)][1];
+        if (p.quality !== settings.get("quality")) needsRestart = true;
+        for (const [k, v] of Object.entries(p)) settings.set(k, v);
+        render();
+      });
+      list.append(r);
+    }
     for (const k of Object.keys(SPEC)) if (SPEC[k].sec === current) list.append(row(k));
     if (current === "Gráficos") {
       const n = document.createElement("p");
@@ -67,10 +89,18 @@ export function createSettingsMenu(root, { onClose, onBench } = {}) {
         list.append(b);
       }
     }
+    if (current === "Interfaz" && onEditLayout) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "bench-btn";
+      b.textContent = "Editar botones táctiles";
+      b.addEventListener("click", () => onEditLayout());
+      list.append(b);
+    }
     if (current === "Controles") {
       const n = document.createElement("p");
       n.className = "note";
-      n.textContent = "Teclado: WASD mover · Mayús correr · C/Ctrl agacharse · clic derecho o Q apuntar · V cambiar de mira · B posición del arma · R recargar · Esc/P pausa. Mando: sticks, LT/L3 correr, B agacharse.";
+      n.textContent = "Teclado: WASD mover · Mayús correr · C/Ctrl agacharse · clic derecho o Q apuntar · V cambiar de mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa. Táctil: toca la munición para revisar el arma. Mando: sticks, LT/L3 correr, B agacharse.";
       list.append(n);
     }
   }

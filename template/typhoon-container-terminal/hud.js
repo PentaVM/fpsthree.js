@@ -19,7 +19,7 @@ const el = (tag, cls, html = "") => {
   return e;
 };
 
-export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry }) {
+export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry, onInspect }) {
   root.innerHTML = "";
   const coarse = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 
@@ -39,9 +39,9 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const arcs = el("div", "hud-arcs");
   const banner = el("div", "hud-banner");
   const toast = el("div", "hud-toast");
-  const death = el("div", "hud-death", `<div><h2>ABATIDO</h2><p class="stats"></p><button type="button">Reintentar</button></div>`);
+  const death = el("div", "hud-death", `<div><h2>ABATIDO</h2><div class="stats"></div><button type="button">Reintentar</button></div>`);
   death.hidden = true;
-  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · V cambiar mira · B posición del arma · R recargar · Esc/P pausa");
+  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · V cambiar mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa");
   lock.hidden = coarse;
   // the stance and the sight in use, under the ammunition
   const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
@@ -200,6 +200,82 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   btnPause.addEventListener("touchstart", (e) => { e.preventDefault(); onPause?.(); }, { passive: false });
   btnPause.addEventListener("click", () => onPause?.());
 
+  // ---- the touch layout, editable (Ajustes → Interfaz): each button can be
+  // dragged anywhere and made bigger or smaller; kept on the device
+  const LAYOUT_KEY = "tifon.touchLayout.v1";
+  const BTNS = { fire: btnFire, aim: btnAim, reload: btnReload, run: btnRun, crouch: btnCrouch, sight: btnSight, carry: btnCarry, pause: btnPause };
+  let layout = {};
+  try {
+    layout = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
+  } catch {
+    layout = {};
+  }
+  const applyLayout = () => {
+    for (const [k, b] of Object.entries(BTNS)) {
+      const L = layout[k] || {};
+      b.style.translate = L.dx || L.dy ? `${L.dx | 0}px ${L.dy | 0}px` : "";
+      b.style.setProperty("--bs", String(L.s || 1));
+    }
+  };
+  applyLayout();
+  const editor = el("div", "layout-editor", `<div class="le-bar"><b>BOTONES TÁCTILES</b><span>Arrastra un botón para moverlo · tócalo y usa − / + para el tamaño</span><button type="button" class="le-minus">−</button><button type="button" class="le-plus">+</button><button type="button" class="le-reset">Restablecer</button><button type="button" class="le-done">Listo</button></div>`);
+  editor.hidden = true;
+  root.append(editor);
+  let editing = false, editDone = null, sel = null, drag = null;
+  const select = (k) => {
+    sel = k;
+    for (const [n, b] of Object.entries(BTNS)) b.classList.toggle("le-sel", n === k);
+  };
+  const keyOf = (t) => {
+    const b = t?.closest?.(".btn");
+    return b ? Object.keys(BTNS).find((k) => BTNS[k] === b) : null;
+  };
+  // while editing, a touch on a button moves it instead of pressing it
+  addEventListener("touchstart", (e) => {
+    if (editing && keyOf(e.target)) (e.stopImmediatePropagation(), e.preventDefault());
+  }, { capture: true, passive: false });
+  addEventListener("pointerdown", (e) => {
+    if (!editing) return;
+    const k = keyOf(e.target);
+    if (!k) return;
+    e.preventDefault();
+    select(k);
+    const L = (layout[k] = layout[k] || { dx: 0, dy: 0, s: 1 });
+    drag = { id: e.pointerId, x: e.clientX, y: e.clientY, dx: L.dx || 0, dy: L.dy || 0 };
+  }, { capture: true });
+  addEventListener("pointermove", (e) => {
+    if (!editing || !drag || e.pointerId !== drag.id) return;
+    const L = layout[sel];
+    L.dx = Math.round(drag.dx + e.clientX - drag.x);
+    L.dy = Math.round(drag.dy + e.clientY - drag.y);
+    applyLayout();
+  }, { capture: true });
+  addEventListener("pointerup", (e) => {
+    if (drag && e.pointerId === drag.id) drag = null;
+  }, { capture: true });
+  const size = (f) => {
+    if (!sel) return;
+    const L = (layout[sel] = layout[sel] || { dx: 0, dy: 0, s: 1 });
+    L.s = Math.max(0.6, Math.min(1.8, +((L.s || 1) * f).toFixed(2)));
+    applyLayout();
+  };
+  editor.querySelector(".le-minus").addEventListener("click", () => size(1 / 1.12));
+  editor.querySelector(".le-plus").addEventListener("click", () => size(1.12));
+  editor.querySelector(".le-reset").addEventListener("click", () => ((layout = {}), applyLayout(), select(null)));
+  editor.querySelector(".le-done").addEventListener("click", () => {
+    editing = false;
+    editor.hidden = true;
+    root.classList.remove("editing");
+    document.body.classList.toggle("touch", coarse);
+    select(null);
+    try {
+      localStorage.setItem(LAYOUT_KEY, JSON.stringify(layout));
+    } catch {
+      /* not kept */
+    }
+    editDone?.();
+  });
+
   // ---- keyboard and mouse
   const canvas = document.getElementById("scene");
   addEventListener("keydown", (e) => {
@@ -210,7 +286,10 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     if (e.code === "KeyP" || e.code === "Escape") onPause?.();
     if (e.code === "KeyV") onSight?.();
     if (e.code === "KeyB") onCarry?.();
+    if (e.code === "KeyF") onInspect?.();
   });
+  // a tap on the ammunition count looks the rifle over (touch)
+  ammo.addEventListener("touchstart", (e) => { e.preventDefault(); onInspect?.(); }, { passive: false });
   addEventListener("keyup", (e) => {
     if (e.code === "Space") state.firing = false;
   });
@@ -258,6 +337,14 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       root.style.setProperty("--hud-scale", String(scale));
       root.style.setProperty("--btn-alpha", String(opacity));
       fps.hidden = !showFps;
+    },
+    /** Move and size the touch buttons; done() when the player taps Listo. */
+    editLayout(done) {
+      editing = true;
+      editDone = done;
+      editor.hidden = false;
+      root.classList.add("editing");
+      document.body.classList.add("touch"); // (the buttons show, even with a mouse)
     },
     /** What the stance line and the buttons show. */
     setStance({ crouch = false, run = false, sight = 0, carry = 0 } = {}) {
@@ -307,17 +394,24 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
         tagT = 1.3;
       }
     },
-    /** damage from a bearing relative to where the player faces (radians, 0 = ahead) */
-    damage(angle, amount) {
+    /** Damage from a bearing relative to where the player faces (radians, 0 =
+     *  ahead); with `from` (the shooter's x, z) the arc keeps pointing at him
+     *  as the player turns. One arc per shooter: a second hit renews it. */
+    damage(angle, amount, from = null) {
       vigT = Math.min(1, vigT + amount / 30);
-      let a = arcPool.find((x) => x.t <= 0);
+      let a = from && arcPool.find((x) => x.t > 0 && x.from && Math.hypot(x.from.x - from.x, x.from.z - from.z) < 3);
+      a = a || arcPool.find((x) => x.t <= 0);
       if (!a) {
-        a = { el: el("div", "arc"), t: 0 };
+        a = { el: el("div", "arc"), t: 0, from: null, angle: 0, k: 0 };
         arcs.append(a.el);
         arcPool.push(a);
       }
-      a.t = 1.4;
-      a.el.style.transform = `rotate(${angle}rad)`;
+      a.t = 2.2;
+      a.angle = angle;
+      a.from = from ? { x: from.x, z: from.z } : null;
+      // a harder hit: a brighter, wider arc
+      a.k = Math.min(1, (a.t > 0 ? a.k * 0.5 : 0) + amount / 14);
+      a.pulse = 1;
     },
     banner(text, sub = "", seconds = 2.6) {
       banner.innerHTML = `<h3>${text}</h3>${sub ? `<p>${sub}</p>` : ""}`;
@@ -329,8 +423,22 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       toast.classList.add("on");
       toastT = seconds;
     },
-    showDeath(stats) {
-      death.querySelector(".stats").innerHTML = stats;
+    /** The end of a game: { game, best, beat } from records.js (or a line of text). */
+    showDeath(stats, shots = 0) {
+      if (typeof stats === "string") death.querySelector(".stats").innerHTML = `<p>${stats}</p>`;
+      else {
+        const { game: g, best: b, beat } = stats;
+        const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+        const acc = g.acc != null ? g.acc + " %" : shots ? "—" : "0 %";
+        const cell = (k, label, v, bv) => `<div class="${beat.has(k) ? "rec" : ""}"><b>${v}</b><span>${label}</span><em>${beat.has(k) ? "NUEVO RÉCORD" : bv != null ? "récord " + bv : ""}</em></div>`;
+        death.querySelector(".stats").innerHTML = `<div class="end-grid">${[
+          cell("wave", "oleada", g.wave, b.wave),
+          cell("kills", "bajas", g.kills, b.kills),
+          cell("headshots", "a la cabeza", g.headshots, b.headshots),
+          cell("acc", "precisión", acc, b.acc != null ? b.acc + " %" : null),
+          cell("time", "tiempo con vida", clock(g.time), b.time != null ? clock(b.time) : null),
+        ].join("")}</div><p class="end-sub">Partida ${b.games} en este dispositivo${beat.size ? ` · ${beat.size} récord${beat.size > 1 ? "s" : ""} nuevo${beat.size > 1 ? "s" : ""}` : ""}</p>`;
+      }
       death.hidden = false;
       reticle.style.opacity = "0";
     },
@@ -367,7 +475,15 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       for (const a of arcPool) {
         if (a.t > 0) {
           a.t -= dt;
-          a.el.style.opacity = String(Math.max(0, Math.min(1, a.t)));
+          a.pulse = Math.max(0, (a.pulse || 0) - dt * 4);
+          if (a.from) {
+            // where he is now from where the player faces now
+            const p = player.position, y = player.yawSmooth;
+            const dx = a.from.x - p.x, dz = a.from.z - p.z;
+            a.angle = Math.atan2(dx * Math.cos(y) - dz * Math.sin(y), dx * -Math.sin(y) + dz * -Math.cos(y));
+          }
+          a.el.style.opacity = String(Math.max(0, Math.min(1, a.t)) * (0.55 + 0.45 * a.k));
+          a.el.style.transform = `rotate(${a.angle.toFixed(3)}rad) scale(${(0.85 + 0.3 * a.k + 0.18 * a.pulse).toFixed(3)})`;
         }
       }
     },

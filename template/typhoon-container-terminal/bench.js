@@ -172,5 +172,12 @@ export function createBench({ ui, world, quality, govScale, onEnd }) {
     stop() {
       if (on) (t = LENGTH), finish();
     },
+    /** Called off (the app went to the background): no result. */
+    abort() {
+      if (!on) return;
+      on = false;
+      tag.hidden = true;
+      world.game.restart();
+    },
   };
 }

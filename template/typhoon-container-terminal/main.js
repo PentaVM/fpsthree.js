@@ -306,6 +306,11 @@ async function build() {
       settings.set("sight", vm.sight ? 0 : 1);
       hud.toast(vm.sight ? "MIRA HOLOGRÁFICA · telescópica al costado" : "MIRA TELESCÓPICA 3,6×", 1.4);
     },
+    onInspect: () => {
+      if (world?.game.state.dead || !vm.inspect()) return;
+      world.gun.gear(0.6, 0.1);
+      setTimeout(() => world.gun.gear(0.5, -0.1), 1500);
+    },
     onCarry: () => {
       settings.set("carry", (vm.carry + 1) % 4);
       hud.toast("POSICIÓN DEL ARMA: " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA (LISTA)"][vm.carry], 1.4);
@@ -874,7 +879,7 @@ function setupUI() {
   pauseEl.className = "hud-pause";
   pauseEl.hidden = true;
   pauseEl.innerHTML = `<div><h2>PAUSA</h2><div class="menu"><button type="button" class="go">Continuar</button><button type="button" class="ghost set">Ajustes</button><button type="button" class="ghost again">Reiniciar partida</button></div>
-<p class="keys">WASD mover · Mayús correr · C agacharse · clic derecho apuntar · V cambiar de mira · B posición del arma · R recargar · M minimapa</p></div>`;
+<p class="keys">WASD mover · Mayús correr · C agacharse · clic derecho apuntar · V cambiar de mira · B posición del arma · F revisar el arma · R recargar · M minimapa</p></div>`;
   pauseEl.querySelector(".go").addEventListener("click", () => togglePause());
   pauseEl.querySelector(".set").addEventListener("click", () => menu.show());
   pauseEl.querySelector(".again").addEventListener("click", () => {
@@ -890,6 +895,28 @@ function setupUI() {
   }
   ui.append(pauseEl);
   bench = world.bench = createBench({ ui, world, quality, govScale: () => gov.scale, onEnd: () => {} });
+  // the app to the background (another app, the screen off, the window left):
+  // the game pauses and goes quiet; back, the sound returns and the pause menu waits
+  let hiddenMute = null;
+  const away = () => {
+    if (bench.active) bench.abort();
+    if (stage.playing && !menu?.open) togglePause();
+  };
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) {
+      away();
+      if (!hiddenMute) {
+        hiddenMute = { s: world.sound.muted, g: world.gun.muted };
+        if (world.sound.started) world.sound.setMuted(true);
+        world.gun.setMuted(true);
+      }
+    } else if (hiddenMute) {
+      if (world.sound.started) world.sound.setMuted(hiddenMute.s);
+      world.gun.setMuted(hiddenMute.g);
+      hiddenMute = null;
+    }
+  });
+  addEventListener("blur", away);
   menu = createSettingsMenu(ui, {
     onBench() {
       // from the pause menu's settings: out of the menus, into the yard, walking
@@ -897,6 +924,12 @@ function setupUI() {
       if (!stage.playing) togglePause();
       if (document.pointerLockElement) document.exitPointerLock();
       bench.start();
+    },
+    onEditLayout() {
+      // the buttons over the paused game, then back to the pause menu
+      menu.close();
+      pauseEl.hidden = true;
+      world.hud.editLayout(() => (pauseEl.hidden = !(stage.playing === false)));
     },
   });
   applySettings();

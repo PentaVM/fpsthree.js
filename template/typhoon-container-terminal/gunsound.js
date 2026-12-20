@@ -133,6 +133,9 @@ export function createGunSound() {
       muted = v;
       if (master) master.gain.setTargetAtTime(v ? 0 : 0.9, ctx.currentTime, 0.05);
     },
+    get muted() {
+      return muted;
+    },
     /** A rifle shot. dist in metres (0 = the player's own), pan -1..1. */
     shot(dist = 0, pan = 0, own = false) {
       if (!live()) return;

@@ -12,6 +12,7 @@ import * as THREE from "three";
 import { createModelSoldier } from "./soldiermodel.js";
 import { gapTo } from "./engine.js";
 import { QUAY_Z } from "./structures.js";
+import { records } from "./records.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -247,6 +248,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     deadT: 0,
     paused: false,
     time: 0,
+    startedAt: 0,
   };
 
   // ------------------------------------------------------------ enemies
@@ -394,7 +396,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.hp -= dmg;
     S.sinceHit = 0;
     haptics?.hurt(dmg);
-    hud.damage(bearingTo(fromX, fromZ), dmg);
+    hud.damage(bearingTo(fromX, fromZ), dmg, { x: fromX, z: fromZ });
     sound.hurt();
     player.jolt(rnd(0.004, 0.02), rnd(-0.03, 0.03), rnd(-0.04, 0.04), 0.2);
     player.shake?.(0.9);
@@ -835,7 +837,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     // soldiers who hear it come looking
     for (const e of enemies) if (e.alive && !e.sees && Math.hypot(e.x - player.position.x, e.z - player.position.z) < 90) (e.lastSeen.set(player.position.x, 0, player.position.z), (e.repath = Math.min(e.repath, 0.5)));
   }
-  let lastRoundAt = -9, smokeT = 0, heat = 0;
+  let lastRoundAt = -9, smokeT = 0, heat = 0, dryToldAt = -9;
 
   function killEnemy(e, dir = V(0, 0, -1), head = false) {
     e.alive = false;
@@ -899,6 +901,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.queue = 0;
     S.between = 2.5;
     S.kills = S.shots = S.hits = S.headshots = 0;
+    S.startedAt = S.time;
     for (const e of enemies) {
       e.alive = false;
       e.dying = false;
@@ -976,10 +979,16 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         else {
           sound.empty();
           S.cooldown = 0.3;
+          if (S.reserve <= 0) {
+            // nothing left: the click, and a word on it now and then
+            vm.dryClick?.();
+            if (S.time - dryToldAt > 2.5) (dryToldAt = S.time), hud.toast("SIN MUNICIÓN · llega con la próxima oleada", 1.6);
+          }
           startReload();
         }
       }
       if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing) startReload();
+      vm.lowered = !S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0;
       // ---- the player
       S.sinceHit += dt;
       if (!S.dead && S.sinceHit > TUNE.regenAfter && S.hp < TUNE.playerHP) S.hp = Math.min(TUNE.playerHP, S.hp + TUNE.regenRate * dt);
@@ -987,8 +996,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         S.deadT += dt;
         if (S.deadT > 1.4 && !deathShown) {
           deathShown = true;
-          const acc = S.shots ? Math.round((S.hits / S.shots) * 100) : 0;
-          hud.showDeath(`Oleada ${S.wave} · Bajas ${S.kills} · Precisión ${acc}%`);
+          hud.showDeath(records.save({ wave: S.wave, kills: S.kills, headshots: S.headshots, shots: S.shots, hits: S.hits, time: S.time - S.startedAt }), S.shots);
         }
       } else deathShown = false;
       // ---- the waves

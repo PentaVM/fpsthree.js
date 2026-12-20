@@ -56,6 +56,14 @@ if (rl >= 0) {
   vm.startReload(p.has("dry"));
   for (let t = 0; t < rl; t += 1 / 60) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
 }
+if (p.has("insp")) {
+  vm.inspect();
+  for (let t = 0; t < Number(p.get("insp")); t += 1 / 60) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
+}
+if (p.has("low")) {
+  vm.lowered = true;
+  for (let i = 0; i < 90; i++) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
+}
 if (p.has("fire")) { vm.fire(); vm.update(0.02, { aiming: aim > 0.5, speed: 0, phase: 0, running: false }); }
 camera.updateMatrixWorld(true);
 const view = p.get("view") || "eye";

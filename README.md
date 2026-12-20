@@ -56,6 +56,13 @@ Controles → Vibración). En Ajustes → Gráficos, la **prueba de rendimiento*
 soldados, mide los FPS medios y del 1 % más lento y la resolución dinámica, y recomienda (y aplica) la
 calidad o resolución adecuada para tu móvil.
 
+**Más detalles**: F (o tocar el contador de munición) revisa el arma; sin balas ni reserva el arma se baja y
+el gatillo hace clic en seco hasta la próxima oleada. Los arcos rojos de daño siguen apuntando al tirador
+mientras giras. Al morir, la pantalla final muestra oleada, bajas, tiros a la cabeza, precisión y tiempo,
+con tus récords en este dispositivo. En Ajustes → Interfaz se pueden **mover y redimensionar los botones
+táctiles**; en Gráficos hay **perfiles rápidos** (Rendimiento, Equilibrado, Máxima). El juego se pausa y
+silencia solo al salir de la app o cambiar de ventana.
+
 Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
 vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.
 

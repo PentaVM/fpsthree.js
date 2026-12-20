@@ -23,7 +23,7 @@ export const SPEC = {
   scopeBlur: { def: 1, sec: "Gráficos", label: "Desenfoque alrededor de la mira", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   // ---- view and weapon
   fov: { def: 104, sec: "Vista y arma", label: "Campo de visión", min: 85, max: 115, step: 1, fmt: (v) => v + "°" },
-  carry: { def: 0, sec: "Vista y arma", label: "Posición del arma", choices: [[0, "Alta"], [1, "Estándar"], [2, "Compacta"], [3, "Baja (lista)"]] },
+  carry: { def: 2, sec: "Vista y arma", label: "Posición del arma", choices: [[0, "Alta"], [1, "Estándar"], [2, "Compacta"], [3, "Baja (lista)"]] },
   sight: { def: 0, sec: "Vista y arma", label: "Mira al apuntar", choices: [[0, "Telescópica 3,6×"], [1, "Holográfica (telescópica al costado)"]] },
   headBob: { def: 1, sec: "Vista y arma", label: "Movimiento de cámara", min: 0, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   weaponSway: { def: 1, sec: "Vista y arma", label: "Balanceo del arma", min: 0, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },

@@ -161,3 +161,29 @@ body.touch .hud-minimap { right: auto; left: var(--sa); top: calc(var(--st) + 50
 .bench .advice { font-size: 15px; color: #e8efe4; margin: 12px 0 16px; }
 .bench .menu { display: flex; gap: 10px; justify-content: center; }
 .settings .bench-btn { margin-top: 8px; font: inherit; padding: 8px 14px; border: 1px solid #9bd16b; background: rgba(155,209,107,.15); color: #e8efe4; border-radius: 6px; }
+body.touch .hud-ammo { pointer-events: auto; }
+/* ---- the end of a game */
+.end-grid { display: grid; grid-template-columns: repeat(5, minmax(86px, 1fr)); gap: 10px; margin: 6px 0 10px; }
+.end-grid div { display: flex; flex-direction: column; align-items: center; padding: 10px 6px; border-radius: 10px; background: rgba(0,0,0,.35); }
+.end-grid b { font: 800 30px/1 "Archivo Variable", sans-serif; color: var(--ink); }
+.end-grid span { margin-top: 4px; font-size: 11px; letter-spacing: .08em; color: var(--dim); text-transform: uppercase; }
+.end-grid em { margin-top: 6px; min-height: 12px; font: 600 10px/1.2 "Inter Variable", sans-serif; font-style: normal; color: var(--dim); letter-spacing: .06em; }
+.end-grid .rec { background: rgba(240,164,58,.16); box-shadow: inset 0 0 0 1px rgba(240,164,58,.6); }
+.end-grid .rec b, .end-grid .rec em { color: #f0a43a; }
+.end-sub { margin: 0 0 18px; font-size: 12px; color: var(--dim); }
+@media (max-width: 640px), (max-height: 420px) { .end-grid { grid-template-columns: repeat(5, minmax(64px, 1fr)); gap: 6px; } .end-grid b { font-size: 22px; } .hud-death h2 { font-size: 30px; } }
+/* ---- the touch layout editor */
+body.touch .btn { scale: calc(var(--hud-scale) * var(--bs, 1)); }
+.layout-editor { position: absolute; inset: 0; z-index: 8; background: rgba(4,6,7,.45); pointer-events: none !important; }
+.layout-editor[hidden] { display: none; }
+.layout-editor .le-bar { position: absolute; left: 50%; top: calc(var(--st) + 8px); transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 12px; background: rgba(6,8,9,.9); pointer-events: auto; white-space: nowrap; }
+.layout-editor b { font: 700 12px/1 "Archivo Variable", sans-serif; letter-spacing: .14em; }
+.layout-editor span { font-size: 11px; color: var(--dim); }
+.layout-editor button { font: 700 14px/1 "Inter Variable", sans-serif; min-width: 38px; padding: 9px 12px; border-radius: 8px; border: 1px solid rgba(232,239,228,.35); background: rgba(232,239,228,.08); color: #e8efe4; }
+.layout-editor .le-done { border-color: #9bd16b; background: rgba(155,209,107,.2); }
+.ui.editing .btn { z-index: 9; outline: 2px dashed rgba(155,209,107,.7); outline-offset: 3px; cursor: grab; }
+.ui.editing .btn.le-sel { outline: 3px solid #f0a43a; }
+@media (max-width: 760px) { .layout-editor span { display: none; } }
+.settings .profiles .seg { display: flex; gap: 6px; margin-top: 6px; }
+.settings .profiles .seg button { flex: 1; font: 600 13px/1 "Inter Variable", sans-serif; padding: 9px 6px; border-radius: 8px; border: 1px solid rgba(232,239,228,.3); background: rgba(232,239,228,.06); color: #e8efe4; }
+.settings .profiles .seg button.on { border-color: #f0a43a; background: rgba(240,164,58,.22); }
