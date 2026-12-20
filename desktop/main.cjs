@@ -12,6 +12,15 @@ app.commandLine.appendSwitch("ignore-gpu-blocklist");
 app.commandLine.appendSwitch("enable-gpu-rasterization");
 app.commandLine.appendSwitch("force_high_performance_gpu");
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
+// the game keeps its pace when the window is covered for a moment (an alert,
+// the taskbar), and the page's timers are never slowed behind its back
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+// shader programs kept on disk between runs (the second start compiles nothing)
+app.commandLine.appendSwitch("enable-gpu-shader-disk-cache");
+// the page's script heap: room for the models without early full collections
+app.commandLine.appendSwitch("js-flags", "--max-old-space-size=2048");
 
 const root = path.join(__dirname, "www");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json", ".glb": "model/gltf-binary", ".png": "image/png", ".jpg": "image/jpeg", ".webp": "image/webp", ".svg": "image/svg+xml", ".woff2": "font/woff2", ".txt": "text/plain", ".md": "text/markdown" };

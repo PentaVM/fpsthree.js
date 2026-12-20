@@ -64,6 +64,11 @@ try {
     antialias: false, // the scene target multisamples instead
     alpha: false,
     stencil: false,
+    // the scene, the hands and the air are drawn into targets of their own;
+    // the canvas only gets the finished picture laid over it, which needs no
+    // depth (a full-size depth buffer less, and less memory traffic on a
+    // phone's graphics). The raw lookdev view draws the scene on it.
+    depth: DEBUG === "raw",
     powerPreference: "high-performance",
     preserveDrawingBuffer: captureMode,
   });

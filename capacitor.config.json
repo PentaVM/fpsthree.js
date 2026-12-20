@@ -3,6 +3,12 @@
   "appName": "Operación Tifón",
   "webDir": "www",
   "backgroundColor": "#000000",
-  "android": { "allowMixedContent": false },
-  "server": { "androidScheme": "https" }
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false,
+    "loggingBehavior": "none"
+  },
+  "server": {
+    "androidScheme": "https"
+  }
 }

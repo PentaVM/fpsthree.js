@@ -21,6 +21,12 @@ if (!manifest.includes("sensorLandscape")) {
   manifest = manifest.replace("<activity", '<activity\n            android:screenOrientation="sensorLandscape"\n            android:hardwareAccelerated="true"');
   await writeFile(manifestPath, manifest);
 }
+// a game to the system: Android's game mode and game dashboard (performance
+// profile, no interruptions) apply to it where the phone has them
+if (!manifest.includes("android:isGame")) {
+  manifest = manifest.replace("<application", '<application\n        android:isGame="true"\n        android:appCategory="game"');
+  await writeFile(manifestPath, manifest);
+}
 // the vibration motor (haptics.js: navigator.vibrate)
 if (!manifest.includes("android.permission.VIBRATE")) {
   manifest = manifest.replace("</manifest>", '    <uses-permission android:name="android.permission.VIBRATE" />\n</manifest>');
@@ -48,6 +54,9 @@ public class MainActivity extends BridgeActivity {
     WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
     WebSettings s = getBridge().getWebView().getSettings();
     s.setMediaPlaybackRequiresUserGesture(false);
+    // the page's renderer is kept at the foreground's priority while the game is
+    // on screen (not trimmed or slowed as a background page would be)
+    if (android.os.Build.VERSION.SDK_INT >= 26) getBridge().getWebView().setRendererPriorityPolicy(android.webkit.WebView.RENDERER_PRIORITY_IMPORTANT, true);
     getBridge().getWebView().setOverScrollMode(View.OVER_SCROLL_NEVER);
     hideBars();
   }
