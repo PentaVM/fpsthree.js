@@ -84,6 +84,8 @@ const POLE_R = V(0.7, -1, 0.3), POLE_L = V(-0.15, -1, -0.35);
 // away in the left; the right hand leaves the grip, takes the grenade from the vest, shows it,
 // draws back beside the head and throws overhand, the arm following through across the body.
 // Keys in the camera's space: [t, where (the hand), its fingers, its palm].
+/** A pump gun's stroke after a shot (s): starts as the kick settles, back, held a beat, home. */
+export const PUMP = { start: 0.14, back: 0.29, hold: 0.33, home: 0.47, T: 0.52 };
 export const THROW = { T: 1.1, release: 0.616 };
 const THROW_KEYS = [
   [0.14, V(0.17, -0.37, -0.2), V(-0.1, -1, -0.25), V(-1, 0, 0.1)],
@@ -239,6 +241,8 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     sway: 1, // the player's share of the sway and the stride (settings.js)
     runPh: 0,
     rack: 0, // a pistol's slide or a bolt handle pulled by hand, 0..1
+    pumpT: -1, // a pump gun's forend worked after a shot (s), -1 at rest
+    pump: 0, // how far back it is, 0..1
     tip: 0, // how far the gun is turned for the reload
     cancel: -1, // s since a reload was cut short, -1 when not
     cancelTip: 0,
@@ -294,6 +298,7 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
   const q = new THREE.Quaternion();
   const camEul = new THREE.Euler(0, 0, 0, "YXZ");
+  const pumpV = V(0, 0, 0);
   const rm = new THREE.Matrix4(), hand = new THREE.Matrix4(), tmpM = new THREE.Matrix4(), magM = new THREE.Matrix4();
   const pA = V(0, 0, 0), qA = new THREE.Quaternion(), sA = V(1, 1, 1), pB = V(0, 0, 0), qB = new THREE.Quaternion(), sB = V(1, 1, 1);
   const shoulder = V(0, 0, 0);
@@ -352,8 +357,8 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     // (the hands as large as the gun is drawn: the two in true proportion)
     const { R: sR, L: sL } = arms.shapesAt(kit.scale);
     // right: round the grip, thumb over it, the trigger finger through the guard onto the trigger's face
-    const tr = kit.def.trig, sc = kit.scale;
-    const guard = kit.ar ? null : tr ? { face: V(0, tr[0] * sc, tr[1] * sc), under: tr[2] * sc, blade: [(tr[1] - 0.012) * sc, (tr[1] - 0.0075) * sc] } : triggerFace(col, sc);
+    const tr = kit.def.trig, sc = kit.scale, bz = kit.def.carryZ || 0;
+    const guard = kit.ar ? null : tr ? { face: V(0, tr[0] * sc, tr[1] * sc + bz), under: tr[2] * sc, blade: [(tr[1] - 0.012) * sc + bz, (tr[1] - 0.0075) * sc + bz] } : triggerFace(col, sc);
     if (!kit.ar) F.R = gripFrame(kit, col, sR, guard);
     // (on a grip found on the metal, only the palm under the knuckles seats it: its heel and the
     // thumb's root wrap the backstrap, as a hand's soft palm does, where a flat one would stand off it)
@@ -554,8 +559,12 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
       kit.gun.name = id;
       kit.gun.add(inner);
       kit.gun.userData = inner.userData;
-      kit.P = Object.fromEntries(Object.entries(pr.P).map(([k, v]) => [k, v.isVector3 ? v.clone().multiplyScalar(sc) : v]));
-      kit.magCenter = pr.magCenter.clone().multiplyScalar(sc);
+      // a long gun sits further back in the hands (the stock past the shoulder, the
+      // forend where the left arm reaches): its parts all go back with it
+      const back = V(0, 0, def.carryZ || 0);
+      inner.position.copy(back);
+      kit.P = Object.fromEntries(Object.entries(pr.P).map(([k, v]) => [k, v.isVector3 ? v.clone().multiplyScalar(sc).add(back) : v]));
+      kit.magCenter = pr.magCenter.clone().multiplyScalar(sc).add(back);
       const sl = THREE.MathUtils.degToRad(def.magSlant || 0);
       kit.magAxis = V(0, Math.cos(sl), -Math.sin(sl));
       const shotgun = def.kind === "shotgun";
@@ -620,7 +629,8 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
     api.grip = grip;
     st.reload = -1;
     st.empty = false;
-    st.bolt = st.rack = 0;
+    st.bolt = st.rack = st.pump = 0;
+    st.pumpT = -1;
     dropT = -1;
     st.plan = K.plans.tac;
     if (rifle.userData.round) rifle.userData.round.visible = true;
@@ -810,7 +820,9 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
       kickRV.x += (1.4 + Math.random() * 0.6) * hr;
       kickRV.y += (Math.random() - 0.5) * (0.5 + climb * 0.9) * hr;
       kickRV.z += (Math.random() - 0.5) * 1.6 * hr;
-      st.boltT = 0;
+      // (a pump gun's action stays shut: the hand works it after the kick)
+      if (K.def?.action === "pump") st.pumpT = lastRound ? -1 : 0;
+      else st.boltT = 0;
       st.dustOpen = Math.max(st.dustOpen, 0.0001);
       st.trigger = 1;
       st.flashT = 0.05;
@@ -1199,6 +1211,22 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
           roll += 0.35 * thw;
         }
       }
+      // ---- a pump gun worked after the shot: the forend back (the hull out), then home
+      st.pump = 0;
+      if (st.pumpT >= 0) {
+        const t0 = st.pumpT, t = (st.pumpT += dt);
+        if (st.reload >= 0 || t >= PUMP.T) st.pumpT = -1;
+        else {
+          if (t0 < PUMP.back && t >= PUMP.back) events?.("pumpBack");
+          if (t0 < PUMP.home && t >= PUMP.home) events?.("pumpFwd");
+          st.pump = t < PUMP.start ? 0 : t < PUMP.back ? ease((t - PUMP.start) / (PUMP.back - PUMP.start)) : t < PUMP.hold ? 1 : t < PUMP.home ? 1 - ease((t - PUMP.hold) / (PUMP.home - PUMP.hold)) : 0;
+          // the gun turns a little toward the working hand and dips with the stroke
+          const w = Math.sin(Math.PI * Math.min(1, Math.max(0, (t - PUMP.start) / (PUMP.T - PUMP.start))));
+          roll -= 0.06 * w * (1 - st.aim * 0.6);
+          pitch -= 0.025 * st.pump;
+          pos.z += 0.008 * st.pump;
+        }
+      }
       st.dry = Math.max(0, st.dry - dt * 6);
       pitch += st.dry * st.dry * 0.012;
 
@@ -1223,7 +1251,7 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
         rifle.userData.dust.rotation.z = -1.9 * ease(st.dustOpen);
       } else {
         // a pistol's slide, a rifle's bolt handle: back with each shot, locked back on empty, racked by hand
-        rifle.userData.slide.position.z = K.travel * Math.max(st.bolt, st.rack);
+        rifle.userData.slide.position.z = K.travel * Math.max(st.bolt, st.rack, st.pump);
       }
       // (shown for at least the frame it was fired in, however long that frame)
       flash.update(st.flashT);
@@ -1274,7 +1302,8 @@ export function createViewmodel({ camera, mats, fx = null, weapon = "ar15" }) {
         arms.solve("L", left, POLE_L, KP.L);
       } else {
         left.multiplyMatrices(rm, grip.L);
-        arms.solve("L", left, POLE_L, KP.L);
+        // (with the forend as it is worked)
+        arms.solve("L", left, POLE_L, KP.L, st.pump > 0 ? pumpV.set(0, 0, K.travel * K.scale * st.pump).transformDirection(rm).multiplyScalar(K.travel * K.scale * st.pump) : null);
       }
       rifle.userData.mag.visible = magShow;
       spare.visible = spareShow;

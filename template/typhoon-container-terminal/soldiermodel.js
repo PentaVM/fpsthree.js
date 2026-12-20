@@ -685,6 +685,7 @@ function attachHand(inner, arm, side, mat) {
   return { pivot, scene, mesh, s: sLocal, cuff, cs: cuff.scale.x };
 }
 
+const sw0 = V(0, 0, 0), hand2 = new THREE.Matrix4();
 export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
   const group = new THREE.Group();
   group.name = "fp-arms";
@@ -773,11 +774,21 @@ export function createFirstPersonArms(mats, { reach = 1.24 } = {}) {
       return { L: shL, R: shR };
     },
     /** side "L" | "R"; hand: a hand frame (handFrame) in the group's space; pole: where the elbow points. */
-    solve(side, hand, pole, p) {
+    solve(side, hand, pole, p, after = null) {
       group.updateMatrixWorld(true);
       toInner.copy(wrapper.matrix).invert();
       const arm = side === "L" ? L : Rr;
-      return solveArm(arm, toInner, R.where(arm.S, V(0, 0, 0)), hand, pole, p, false);
+      const r = solveArm(arm, toInner, R.where(arm.S, sw0), hand, pole, p, false);
+      if (!after) return r;
+      // moved by `after` (the group's space) from where the hand ended up, not from where it was
+      // sent: an arm at full stretch leaves the hand short, and the move starts from there
+      const sm = sw0.clone().applyMatrix4(toInner);
+      const short = r.wrist.clone().sub(sm).transformDirection(wrapper.matrix).multiplyScalar((r.dd - r.reach) * wrapper.scale.x);
+      hand2.copy(hand);
+      hand2.elements[12] += short.x + after.x;
+      hand2.elements[13] += short.y + after.y;
+      hand2.elements[14] += short.z + after.z;
+      return solveArm(arm, toInner, R.where(arm.S, sw0), hand2, pole, p, false);
     },
   };
 }

@@ -155,4 +155,41 @@ export const GUNS = [
     parts: { bolt: box([[0.015, -0.014, -0.128], [0.06, 0.01, -0.097]]) },
     points: { muzzle: [0, 0, -0.6245], eject: [0.03, 0, -0.0967], rear: [0, 0.034, 0.023], front: [0, 0.042, -0.58], grip: [0, -0.1396, 0.093], support: [0, -0.0465, -0.2504], butt: [0, -0.14, 0.394], loadPort: [0, -0.065, -0.072], boltTravel: [0, 0, 0.07] },
   },
+  // ---------------------------------------------------------------- Rifle 1 (a modern AK: red dot, rail handguard, foregrip)
+  {
+    id: "rifle1",
+    pack: "rifle1",
+    node: "Rifle_1",
+    flip: [0, 0],
+    origin: [0, -0.0204, 0.143],
+    crease: false, // (its own normals: a 4K model, smoothed as it was made)
+    maxTex: 2048,
+    parts: {
+      // the red dot's lenses are mirror-bright discs: left out, the tube is looked through
+      oldSights: { nodes: ["Scope_Rear_Lens", "Scope_Front_Lens", "Scope_Pointer_Plane"] },
+      // the rounds on top of the magazine go with it
+      mag: { nodes: ["Magazine1", "Bullet"] },
+      bolt: { nodes: ["Receiver_Bolt"] },
+    },
+    points: { muzzle: [0, 0, -0.5813], eject: [0.02, 0.035, -0.11], rear: [0, 0.1018, -0.0096], front: [0, 0.1018, -0.1036], grip: [0, -0.0377, 0.059], support: [0, -0.008, -0.205], butt: [0, -0.01, 0.305], boltTravel: [0, 0, 0.07], dot: [-0.0013, 0.1018, -0.052] },
+  },
+  // ---------------------------------------------------------------- Remington Model 31 (pump, bead sight)
+  {
+    id: "rem31",
+    pack: "rem31",
+    node: "remington_01_6",
+    scale: 0.15701,
+    flip: [0, 1],
+    rot: [0.0571, -0.0006, 0],
+    origin: [0.0002, 0.0261, 0.189],
+    crease: false,
+    maxTex: 2048,
+    parts: {
+      // the forend slides along the magazine tube (the barrel over it stays)
+      bolt: (c, a, b, d) =>
+        c.z > -0.525 && c.z < -0.3 && c.y < 0.016 && c.y > -0.07 && Math.abs(c.x) < 0.035 &&
+        ![a, b, d].every((v) => Math.abs(v.x) < 0.0125 && v.y > -0.007),
+    },
+    points: { muzzle: [0, 0, -0.7994], eject: [0.025, 0, -0.131], rear: [0, 0.032, -0.02], front: [0, 0.0145, -0.79], grip: [0, -0.06, 0.071], support: [0, -0.03, -0.335], butt: [0, -0.07, 0.41], loadPort: [0, -0.055, -0.09], boltTravel: [0, 0, 0.085] },
+  },
 ];

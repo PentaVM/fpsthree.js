@@ -65,6 +65,20 @@ export const WEAPONS = [
     trig: [-0.08, 0.0085, -0.102],
   },
   {
+    // "Rifle 1": a modern AK with a red dot on its rail, a rail handguard and a foregrip
+    id: "rifle1", name: "AK Táctico", slot: "primary", kind: "rifle", fire: "auto", rpm: 650, mag: 30, reserve: 150,
+    dmg: [40, 110, 24], range: 170, spread: [0.034, 0.0038], recoil: 1.35, sound: { kind: "rifle", pitch: 0.86, body: 1.2 }, caliber: "7.62",
+    sights: { rear: "model", front: "model", dot: true }, sightLine: [[0, 0.1018, -0.0096], [0, 0.1018, -0.1036]], relief: 0.07,
+    trig: [-0.0072, -0.022, -0.0255],
+  },
+  {
+    // pump action: each shot racked by the left hand on the forend (viewmodel.js)
+    id: "rem31", name: "Remington 31", slot: "primary", kind: "shotgun", fire: "semi", action: "pump", rpm: 72, mag: 4, reserve: 32,
+    dmg: [17, 32, 11], pellets: 9, range: 42, spread: [0.06, 0.034], choke: 0.04, recoil: 2.8, sound: { kind: "shotgun", pitch: 0.66, body: 1.95 }, caliber: "12",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.032, -0.02], [0, 0.0145, -0.79]], relief: 0.19, fpScale: 1.0, carryZ: 0.14, hands: { L: [0, -0.025, -0.05] },
+    trig: [-0.0615, -0.029, -0.078],
+  },
+  {
     id: "g18", name: "Glock 18", slot: "secondary", kind: "pistol", fire: "auto", rpm: 1100, mag: 19, reserve: 95,
     dmg: [24, 70, 15], range: 70, spread: [0.04, 0.007], recoil: 0.7, sound: { kind: "pistol", pitch: 1.15, body: 0.8 }, magSlant: 17, caliber: "9",
     sights: { rear: "glock", front: "dot" },
@@ -132,7 +146,8 @@ function sightMats(mats) {
   const steel = new THREE.MeshStandardMaterial({ color: 0x2a2b2e, metalness: 0.6, roughness: 0.46 });
   const white = new THREE.MeshStandardMaterial({ color: 0xe8e8e2, metalness: 0, roughness: 0.5, emissive: 0x2a2a28 });
   const trit = new THREE.MeshStandardMaterial({ color: 0x9cff6a, metalness: 0, roughness: 0.35, emissive: 0x58ff30, emissiveIntensity: 1.2 });
-  const m = { steel: mats?.adopt ? mats.adopt(steel) : steel, white, trit };
+  const dot = new THREE.MeshBasicMaterial({ color: 0xff2a1a, toneMapped: false });
+  const m = { steel: mats?.adopt ? mats.adopt(steel) : steel, white, trit, dot };
   SIGHT_MATS.set(mats, m);
   return m;
 }
@@ -240,6 +255,12 @@ export function ironSights(def, P, mats, top = () => null) {
     }
   }
   // ---- front: the post's tip is P.front
+  if (S.dot) {
+    // a red dot sight: the dot where the model's emitter shows it, lit, seen down the tube
+    const dot = add(dotG(0.0011), M.dot, "redDot");
+    dot.position.copy(P.dot ?? rear.clone().lerp(front, 0.5));
+    dot.position.z -= 0.0005;
+  }
   if (S.front === "model") {
     g.userData.eye = rear.clone();
     return g;

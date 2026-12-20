@@ -493,6 +493,16 @@ export function createGunSound() {
           burst(out, t, 0.05, 1900, 900, 1.2, 0.45);
           click(out, t + 0.04, 1100, 0.8, 0.03);
           break;
+        case "pumpBack": // the forend racked back: the action bars, the empty hull kicked out
+          burst(out, t, 0.09, 1500, 500, 1.1, 0.5);
+          click(out, t + 0.07, 800, 1, 0.04);
+          ring(out, t + 0.07, 1250, 0.05, 0.08);
+          break;
+        case "pumpFwd": // and home: the bolt locking up
+          burst(out, t, 0.07, 1700, 600, 1.1, 0.45);
+          click(out, t + 0.06, 1100, 1, 0.035);
+          thump(out, t + 0.06, 160, 70, 0.05, 0.5);
+          break;
         case "draw": // a gun coming up: cloth and a light knock of steel
           burst(out, t, 0.18, 1200, 400, 0.6, 0.3, "lowpass");
           click(out, t + 0.12, 1500, 0.4, 0.02);

@@ -134,7 +134,7 @@ export function bounds(prims) {
  * Write parts to a new .glb. parts: [{ name, prims: [{pos, nrm, uv, idx, mat}] }],
  * texFor(mat) -> { base?: {image, mime}, mr?, normal?, metal, rough, color } (defaults: the source's).
  */
-export async function writeGun(file, parts, { extras = {}, texFor = null } = {}) {
+export async function writeGun(file, parts, { extras = {}, texFor = null, shrink = null } = {}) {
   const { Document } = await import("@gltf-transform/core");
   const doc = new Document();
   const buf = doc.createBuffer();
@@ -157,14 +157,19 @@ export async function writeGun(file, parts, { extras = {}, texFor = null } = {})
       mats.set(src, m);
       return m;
     }
-    const t = texFor ? await texFor(src) : null;
+    const t0 = texFor ? await texFor(src) : null;
+    // shrink: the source's maps at a size a phone can hold (the same picture, fewer texels)
+    const sh = async (tt) => (tt && shrink ? { ...tt, ...(await shrink(tt)) } : tt);
+    const own = (tt) => (tt ? { image: tt.getImage(), mime: tt.getMimeType() } : null);
+    const t = { ...(t0 || {}) };
+    t.base = await sh(t0?.base ?? own(src?.getBaseColorTexture?.()));
+    t.mr = await sh(t0?.mr ?? own(src?.getMetallicRoughnessTexture?.()));
+    t.normal = await sh(t0?.normal ?? own(src?.getNormalTexture?.()));
     const m = doc.createMaterial(src?.getName() || "mat");
-    const base = t?.base ?? (src?.getBaseColorTexture() ? { image: src.getBaseColorTexture().getImage(), mime: src.getBaseColorTexture().getMimeType() } : null);
-    if (base) m.setBaseColorTexture(tex(base));
-    if (t?.mr) m.setMetallicRoughnessTexture(tex(t.mr));
-    else if (src?.getMetallicRoughnessTexture()) m.setMetallicRoughnessTexture(tex({ image: src.getMetallicRoughnessTexture().getImage(), mime: src.getMetallicRoughnessTexture().getMimeType() }));
-    if (t?.normal) m.setNormalTexture(tex(t.normal));
-    else if (src?.getNormalTexture()) m.setNormalTexture(tex({ image: src.getNormalTexture().getImage(), mime: src.getNormalTexture().getMimeType() }));
+    if (t.base) m.setBaseColorTexture(tex(t.base));
+    if (t.mr) m.setMetallicRoughnessTexture(tex(t.mr));
+    if (t.normal) m.setNormalTexture(tex(t.normal));
+    if (src?.getNormalTexture?.() && !t0?.normal) m.setNormalScale(src.getNormalScale());
     if (t?.normalScale) m.setNormalScale(t.normalScale);
     m.setMetallicFactor(t?.metal ?? src?.getMetallicFactor() ?? 0);
     m.setRoughnessFactor(t?.rough ?? src?.getRoughnessFactor() ?? 0.7);

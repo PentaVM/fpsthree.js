@@ -1042,7 +1042,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   }
   /** The hands' reload, step by step (viewmodel.js calls this through main.js). */
   function vmEvent(name) {
-    if (name === "release" || name === "pouch" || name === "seat" || name === "slap" || name === "shell") sound.reload(name);
+    if (name === "release" || name === "pouch" || name === "seat" || name === "slap" || name === "shell" || name === "pumpBack" || name === "pumpFwd") sound.reload(name);
+    if (name === "pumpBack") player.jolt?.(0.003, 0, -0.004, 0);
     if (name === "shell" && S.reloadT >= 0 && S.reserve > 0) (S.mag++, S.reserve--);
     if (name === "seat" || name === "slap") haptics?.reload();
     // the head follows the hands a little: a nod as the magazine seats, a flinch at the bolt catch

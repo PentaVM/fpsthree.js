@@ -54,7 +54,7 @@ for (const g of GUNS) {
       c.copy(a).add(b).add(d).multiplyScalar(1 / 3);
       let to = "body";
       for (const [name, test] of Object.entries(tests)) {
-        const ok = typeof test === "function" ? test(c, a, b, d) : test.box ? test.box.some((bx) => inBox(c, bx)) && !(test.not || []).some((bx) => inBox(c, bx)) : false;
+        const ok = typeof test === "function" ? test(c, a, b, d) : test.nodes ? test.nodes.some((n) => p.node.startsWith(n)) : test.box ? test.box.some((bx) => inBox(c, bx)) && !(test.not || []).some((bx) => inBox(c, bx)) : false;
         if (ok) { to = name; break; }
       }
       buckets.get(to).push(p.idx[t], p.idx[t + 1], p.idx[t + 2]);
@@ -90,7 +90,21 @@ for (const g of GUNS) {
   const B = bounds(prims);
   const extras = { id: g.id, points: g.points, bounds: [B.min.toArray(), B.max.toArray()].map((v) => v.map((x) => +x.toFixed(4))), pivots: g.pivots || {} };
   const file = `${OUT}/${g.id}.glb`;
-  const outDoc = await writeGun(file, out, { extras, texFor });
+  // a 4K model's maps brought down to g.maxTex (fit inside; webp), the picture itself unchanged
+  const shrunk = new Map();
+  const shrink = g.maxTex
+    ? async (img) => {
+        if (!shrunk.has(img.image)) {
+          const sharp = (await import("sharp")).default;
+          const im = sharp(Buffer.from(img.image));
+          const md = await im.metadata();
+          const out = md.width > g.maxTex || md.height > g.maxTex ? im.resize(g.maxTex, g.maxTex, { fit: "inside", kernel: "lanczos3" }) : im;
+          shrunk.set(img.image, { image: new Uint8Array(await out.webp({ quality: 90, effort: 5 }).toBuffer()), mime: "image/webp" });
+        }
+        return shrunk.get(img.image);
+      }
+    : null;
+  const outDoc = await writeGun(file, out, { extras, texFor, shrink });
   // ---- compress the geometry (meshopt), as the other models
   if (!process.env.RAW) {
     const { reorder, quantize, meshopt, dedup, prune } = await import("@gltf-transform/functions");

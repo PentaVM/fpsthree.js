@@ -73,6 +73,11 @@ if (p.has("thr")) {
   for (let t = 0; t < Number(p.get("thr")); t += 1 / 60) vm.update(1 / 60, { aiming: false, speed: 0, phase: 0, running: false, events });
 }
 if (p.has("fire")) { vm.fire(); vm.update(0.02, { aiming: aim > 0.5, speed: 0, phase: 0, running: false }); }
+// &pump=t: a shot, then t seconds of the stroke that follows it
+if (p.has("pump")) {
+  vm.fire();
+  for (let t = 0; t < Number(p.get("pump")); t += 1 / 60) vm.update(1 / 60, { aiming: aim > 0.5, speed: 0, phase: 0, running: false, events: (n) => console.log("EV " + n) });
+}
 camera.updateMatrixWorld(true);
 const view = p.get("view") || "eye";
 let cam = vm.cam;
