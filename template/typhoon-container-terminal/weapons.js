@@ -78,6 +78,27 @@ export const WEAPONS = [
     sights: { rear: "model", front: "model" }, sightLine: [[0, 0.032, -0.02], [0, 0.0145, -0.79]], relief: 0.19, fpScale: 1.0, carryZ: 0.14, hands: { L: [0, -0.025, -0.05] },
     trig: [-0.0615, -0.029, -0.078],
   },
+  // ---- OBUR Games: submachine guns (the model's own sights; the trigger found on the metal)
+  {
+    id: "uzi", name: "Uzi", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 32, reserve: 160,
+    dmg: [26, 75, 16], range: 60, spread: [0.038, 0.007], recoil: 0.75, sound: { kind: "pistol", pitch: 0.95, body: 1.05 }, caliber: "9",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.049, 0.172], [0, 0.0455, -0.141]], relief: 0.1,
+  },
+  {
+    id: "mp5", name: "HK MP5", slot: "primary", kind: "rifle", fire: "auto", rpm: 800, mag: 30, reserve: 180,
+    dmg: [27, 78, 17], range: 70, spread: [0.034, 0.005], recoil: 0.7, sound: { kind: "pistol", pitch: 1.0, body: 1.0 }, caliber: "9",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0605, 0.068], [0, 0.0575, -0.302]], relief: 0.06,
+  },
+  {
+    id: "ump45", name: "HK UMP45", slot: "primary", kind: "rifle", fire: "auto", rpm: 600, mag: 25, reserve: 150,
+    dmg: [33, 95, 20], range: 65, spread: [0.035, 0.0055], recoil: 0.85, sound: { kind: "pistol", pitch: 0.85, body: 1.2 }, caliber: ".45",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0653, 0.0746], [0, 0.0653, -0.2725]], relief: 0.08,
+  },
+  {
+    id: "vector", name: "KRISS Vector", slot: "primary", kind: "rifle", fire: "auto", rpm: 1100, mag: 25, reserve: 150,
+    dmg: [30, 88, 18], range: 60, spread: [0.036, 0.0055], recoil: 0.6, sound: { kind: "pistol", pitch: 0.9, body: 1.15 }, caliber: ".45",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.082, 0.004], [0, 0.0815, -0.23]], relief: 0.08,
+  },
   {
     id: "g18", name: "Glock 18", slot: "secondary", kind: "pistol", fire: "auto", rpm: 1100, mag: 19, reserve: 95,
     dmg: [24, 70, 15], range: 70, spread: [0.04, 0.007], recoil: 0.7, sound: { kind: "pistol", pitch: 1.15, body: 0.8 }, magSlant: 17, caliber: "9",
@@ -95,6 +116,17 @@ export const WEAPONS = [
     dmg: [62, 160, 38], range: 90, spread: [0.045, 0.006], recoil: 2.2, sound: { kind: "pistol", pitch: 0.7, body: 1.6 }, magSlant: 8, caliber: "50",
     sights: { rear: "square", front: "post" },
     trig: [-0.066, 0.0145, -0.089],
+  },
+  // ---- OBUR Games: pistols
+  {
+    id: "b93r", name: "Beretta 93R", slot: "secondary", kind: "pistol", fire: "burst", rpm: 1100, mag: 20, reserve: 100,
+    dmg: [28, 85, 17], range: 65, spread: [0.04, 0.0065], recoil: 0.8, sound: { kind: "pistol", pitch: 1.08, body: 0.85 }, magSlant: 15, caliber: "9",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0084, 0.038], [0, 0.0084, -0.0865]], relief: 0.45,
+  },
+  {
+    id: "tti", name: "TTI Combat Master", slot: "secondary", kind: "pistol", fire: "semi", rpm: 500, mag: 17, reserve: 102,
+    dmg: [30, 92, 18], range: 75, spread: [0.032, 0.0045], recoil: 0.7, sound: { kind: "pistol", pitch: 1.1, body: 0.85 }, magSlant: 17, caliber: "9",
+    sights: { rear: "model", front: "model" }, sightLine: [[0, 0.0231, 0.0517], [0, 0.0192, -0.0882]], relief: 0.45,
   },
 ];
 export const WEAPON = Object.fromEntries(WEAPONS.map((w) => [w.id, w]));

@@ -1087,6 +1087,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     vm.draw?.();
     props?.reset();
     S.cooldown = 0;
+    S.burstLeft = 0;
     S.spread = 0;
     S.dead = false;
     S.wave = 0;
@@ -1241,10 +1242,14 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       const trigger = hud.state.firing || pulled;
       // a shotgun's loading is cut short by the trigger, if there is a shell to fire
       if (trigger && S.reloadT >= 0 && GUN.kind === "shotgun" && S.mag > 0 && !S.semiHeld) (vm.cancelReload(), (S.reloadT = -1));
-      if (!S.dead && trigger && S.reloadT < 0 && S.cooldown <= 0 && S.throwT < 0 && S.switchT <= 0 && !S.semiHeld) {
+      // a burst gun: one pull, three rounds at its rate (held or not)
+      const bursting = GUN.fire === "burst" && S.burstLeft > 0;
+      if (!S.dead && (trigger || bursting) && S.reloadT < 0 && S.cooldown <= 0 && S.throwT < 0 && S.switchT <= 0 && (!S.semiHeld || bursting)) {
         if (GUN.fire !== "auto") S.semiHeld = true;
+        if (GUN.fire === "burst") S.burstLeft = bursting ? S.burstLeft - 1 : 2;
         if (S.mag > 0) fireRound();
         else {
+          S.burstLeft = 0;
           sound.empty();
           S.cooldown = 0.3;
           if (S.reserve <= 0) {

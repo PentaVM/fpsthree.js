@@ -8,7 +8,9 @@
 // centres fall in. points: named spots the game uses. add: procedural pieces.
 export const PACKS = {
   lpp: process.env.LPP || "template/_rawguns/lowpolypro.glb", // "Weapons Pack Lowpoly Pro" by 00amza, CC BY 4.0
+  obur1: process.env.OBUR1 || "template/_rawguns/obur1.glb", // "Weapon Pack of 10/100 Part 1" by OBUR Games, CC BY 4.0
   obur2: process.env.OBUR2 || "template/_rawguns/obur2.glb", // "Weapon Pack of 10/100 Part 2" by OBUR Games, CC BY 4.0
+  obur8: process.env.OBUR8 || "template/_rawguns/obur8.glb", // "Weapon Pack of 10/100 Part 8" by OBUR Games, CC BY 4.0
   rifle1: process.env.RIFLE1 || "template/_rawguns/rifle1.glb", // "FPS Guns 4K - Rifle 1" by Heart State Games, CC BY-ND 4.0
   rem31: process.env.REM31 || "template/_rawguns/remington31.glb", // "Shotgun Remington Model 31 in 3 types (Rigged)" by Black vizual, CC BY 4.0
 };
@@ -191,5 +193,90 @@ export const GUNS = [
         ![a, b, d].every((v) => Math.abs(v.x) < 0.0125 && v.y > -0.007),
     },
     points: { muzzle: [0, 0, -0.7994], eject: [0.025, 0, -0.131], rear: [0, 0.032, -0.02], front: [0, 0.0145, -0.79], grip: [0, -0.06, 0.071], support: [0, -0.03, -0.335], butt: [0, -0.07, 0.41], loadPort: [0, -0.055, -0.09], boltTravel: [0, 0, 0.085] },
+  },
+
+  // ---------------------------------------------------------------- OBUR Games packs (flat-shaded, their own colours)
+  {
+    id: "b93r",
+    pack: "obur1",
+    node: "Baretta_93_R",
+    scale: 0.01686,
+    flip: [0, 1],
+    rot: [0.3917, -0.0039, 0],
+    origin: [0.0004, 0.0361, 0.0074],
+    crease: false,
+    parts: {
+      mag: box([[-0.05, -0.1369, 0.0309], [0.05, -0.0961, 0.0865]]),
+      slide: box([[-0.05, -0.0133, -0.0933], [0.05, 0.1, 0.0773]]),
+    },
+    add: (k) => [pistolMag(k, [0, -0.0982, 0.0525], 15, 0.075, 0.021, 0.03)],
+    points: { muzzle: [0, 0, -0.1159], eject: [0.012, 0.0022, -0.0108], rear: [0, 0.0084, 0.038], front: [0, 0.0084, -0.0865], grip: [0, -0.0701, 0.0445] },
+  },
+  {
+    id: "tti",
+    pack: "obur1",
+    node: "Tarran_Tactical",
+    scale: 0.016042,
+    flip: [0, 1],
+    rot: [0.3, -0.011, 0],
+    origin: [0.001, 0.0135, -0.0128],
+    crease: false,
+    parts: {
+      mag: box([[-0.05, -0.1176, 0.0517], [0.05, -0.0997, 0.1094]]),
+      slide: box([[-0.05, -0.0109, -0.104], [0.05, 0.1, 0.0851]]),
+    },
+    add: (k) => [pistolMag(k, [0, -0.1015, 0.0806], 17, 0.08, 0.021, 0.03)],
+    points: { muzzle: [0, 0, -0.1034], eject: [0.012, 0.0146, 0.0061], rear: [0, 0.0231, 0.0517], front: [0, 0.0192, -0.0882], grip: [0, -0.0669, 0.0711] },
+  },
+  {
+    id: "uzi",
+    pack: "obur1",
+    node: "UZI",
+    scale: 0.02531,
+    flip: [0, 1],
+    rot: [0.098, -0.012, 0],
+    origin: [0.0016, 0.0101, -0.0462],
+    crease: false,
+    parts: {
+      mag: box([[-0.05, -0.25, 0.0138], [0.05, -0.1207, 0.0635]]),
+      bolt: box([[-0.04, 0.0254, -0.0765], [0.04, 0.0483, -0.049]]),
+    },
+    points: { muzzle: [0, 0, -0.2486], eject: [0.015, 0.0193, -0.0168], rear: [0, 0.0407, 0.1652], front: [0, 0.0384, -0.1392], grip: [0, -0.0856, 0.052], support: [0, -0.0282, -0.101], butt: [0, -0.0725, 0.3848], boltTravel: [0, 0, 0.05] },
+  },
+  {
+    id: "mp5",
+    pack: "obur2",
+    node: "HK_MP5",
+    scale: 0.026878,
+    flip: [0, 1],
+    rot: [0.0229, 0.0035, 0],
+    origin: [0.0003, 0.0157, 0.0467],
+    crease: false,
+    parts: { mag: box([[-0.05, -0.2183, -0.1662], [0.05, -0.0537, -0.0642]]) },
+    points: { muzzle: [0, 0, -0.3498], eject: [0.015, 0.0261, -0.0576], rear: [0, 0.0483, 0.0609], front: [0, 0.0475, -0.3012], grip: [0, -0.1097, 0.0724], support: [0, -0.029, -0.2057], butt: [0, -0.0397, 0.344] },
+  },
+  {
+    id: "ump45",
+    pack: "obur2",
+    node: "UMP45",
+    scale: 0.024478,
+    flip: [0, 1],
+    rot: [-0.0134, 0.0014, 0],
+    origin: [0.0003, 0.0079, 0.0912],
+    crease: false,
+    parts: { mag: box([[-0.05, -0.2526, -0.1784], [0.05, -0.0401, -0.0811]]) },
+    points: { muzzle: [0, 0, -0.3268], eject: [0.015, 0.0005, -0.0835], rear: [0, 0.0653, 0.0746], front: [0, 0.0653, -0.2725], grip: [0, -0.1009, 0.0641], support: [0, -0.0255, -0.2255], butt: [0, -0.032, 0.3544] },
+  },
+  {
+    id: "vector",
+    pack: "obur8",
+    node: "KrissVector",
+    scale: 0.021707,
+    flip: [0, 1],
+    rot: [0.0378, 0.0059, 0],
+    origin: [-0.0003, 0.0126, 0.097],
+    crease: false,
+    parts: { mag: box([[-0.05, -0.2495, -0.144], [0.05, -0.107, -0.0285]]) },
+    points: { muzzle: [0, 0, -0.315], eject: [0.015, 0.0325, -0.15], rear: [0, 0.0753, 0.0023], front: [0, 0.0753, -0.2302], grip: [0, -0.041, 0.0398], support: [0, -0.0635, -0.1237], butt: [0, -0.0598, 0.2865] },
   },
 ];
