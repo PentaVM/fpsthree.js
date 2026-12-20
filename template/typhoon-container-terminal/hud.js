@@ -19,7 +19,7 @@ const el = (tag, cls, html = "") => {
   return e;
 };
 
-export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry, onInspect }) {
+export function createHud({ root, player, onFire, onAim, onReload, onRestart, onPause, onCrouch, onRun, onSight, onCarry, onInspect, onView, onFrag, onSmoke, onLean, onShoulder, onUse }) {
   root.innerHTML = "";
   const coarse = matchMedia("(pointer: coarse)").matches || "ontouchstart" in window;
 
@@ -41,13 +41,15 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const toast = el("div", "hud-toast");
   const death = el("div", "hud-death", `<div><h2>ABATIDO</h2><div class="stats"></div><button type="button">Reintentar</button></div>`);
   death.hidden = true;
-  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · V cambiar mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa");
+  const lock = el("div", "hud-lock", "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse (corriendo: deslizarse) · botón derecho apuntar · Q/E asomarse · G granada · H humo · T 1ª/3ª persona · X cambiar hombro · V mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa");
   lock.hidden = coarse;
   // the stance and the sight in use, under the ammunition
   const stance = el("div", "hud-stance", `<span class="st-c">DE PIE</span><span class="st-s">MIRA 3,6×</span>`);
+  const grenEl = el("div", "hud-gren", "✹ 2  ☁ 2");
+  let useLabel = null;
   const fps = el("div", "hud-fps", "");
   fps.hidden = true;
-  root.append(suppressEl, vignette, arcs, reticle, marker, killTag, top, ammo, stance, banner, toast, death, lock, fps);
+  root.append(suppressEl, vignette, arcs, reticle, marker, killTag, top, ammo, stance, grenEl, banner, toast, death, lock, fps);
 
   // ---- touch controls
   let stickEl = null, stickKnob = null;
@@ -62,11 +64,21 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   const btnCrouch = el("button", "btn btn-crouch", `<span>AGACHAR</span>`);
   const btnSight = el("button", "btn btn-sight", `<span>MIRA</span>`);
   const btnCarry = el("button", "btn btn-carry", `<span>ARMA</span>`);
-  for (const b of [btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry]) b.type = "button";
+  const btnView = el("button", "btn btn-view", `<span>3ª</span>`);
+  const btnFrag = el("button", "btn btn-frag", `<span>GRANADA</span><small class="n">2</small>`);
+  const btnSmoke = el("button", "btn btn-smoke", `<span>HUMO</span><small class="n">2</small>`);
+  const btnLeanL = el("button", "btn btn-lean-l", `<span>◀</span>`);
+  const btnLeanR = el("button", "btn btn-lean-r", `<span>▶</span>`);
+  // shown only where there is something to use (a container's doors)
+  const btnUse = el("button", "btn btn-use", `<span>PUERTA</span>`);
+  btnUse.hidden = true;
+  const useEl = el("div", "hud-use", "");
+  useEl.hidden = true;
+  for (const b of [btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse]) b.type = "button";
   stickEl = el("div", "stick", `<i></i>`);
   stickKnob = stickEl.firstChild;
   stickEl.hidden = true;
-  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry);
+  root.append(zoneL, zoneR, stickEl, btnFire, btnAim, btnReload, btnPause, btnRun, btnCrouch, btnSight, btnCarry, btnView, btnFrag, btnSmoke, btnLeanL, btnLeanR, btnUse, useEl);
   document.body.classList.toggle("touch", coarse);
 
   const R = 64; // stick radius in px
@@ -197,13 +209,27 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   tap(btnCrouch, onCrouch);
   tap(btnSight, onSight);
   tap(btnCarry, onCarry);
+  tap(btnView, onView);
+  tap(btnFrag, onFrag);
+  tap(btnSmoke, onSmoke);
+  tap(btnUse, () => onUse?.());
+  // leaning: a tap leans out to that side, a second tap (or the other side) stands straight
+  let leanSide = 0;
+  const leanTo = (s) => {
+    leanSide = leanSide === s ? 0 : s;
+    btnLeanL.classList.toggle("on", leanSide < 0);
+    btnLeanR.classList.toggle("on", leanSide > 0);
+    onLean?.(leanSide);
+  };
+  tap(btnLeanL, () => leanTo(-1));
+  tap(btnLeanR, () => leanTo(1));
   btnPause.addEventListener("touchstart", (e) => { e.preventDefault(); onPause?.(); }, { passive: false });
   btnPause.addEventListener("click", () => onPause?.());
 
   // ---- the touch layout, editable (Ajustes → Interfaz): each button can be
   // dragged anywhere and made bigger or smaller; kept on the device
   const LAYOUT_KEY = "tifon.touchLayout.v1";
-  const BTNS = { fire: btnFire, aim: btnAim, reload: btnReload, run: btnRun, crouch: btnCrouch, sight: btnSight, carry: btnCarry, pause: btnPause };
+  const BTNS = { fire: btnFire, aim: btnAim, reload: btnReload, run: btnRun, crouch: btnCrouch, sight: btnSight, carry: btnCarry, pause: btnPause, view: btnView, frag: btnFrag, smoke: btnSmoke, leanL: btnLeanL, leanR: btnLeanR, use: btnUse };
   let layout = {};
   try {
     layout = JSON.parse(localStorage.getItem(LAYOUT_KEY)) || {};
@@ -282,16 +308,25 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
     if (e.repeat) return;
     if (e.code === "Space") (e.preventDefault(), (state.firing = true));
     if (e.code === "KeyR") onReload?.();
-    if (e.code === "KeyQ") aimToggle();
+    if (e.code === "KeyZ") aimToggle();
+    if (e.code === "KeyQ") onLean?.(-1, true);
+    if (e.code === "KeyE") onLean?.(1, true);
+    if (e.code === "KeyT") onView?.();
+    if (e.code === "KeyX") onShoulder?.();
+    if (e.code === "KeyG") onFrag?.();
+    if (e.code === "KeyH") onSmoke?.();
     if (e.code === "KeyP" || e.code === "Escape") onPause?.();
     if (e.code === "KeyV") onSight?.();
     if (e.code === "KeyB") onCarry?.();
-    if (e.code === "KeyF") onInspect?.();
+    // F: a door within reach, or else a look over the rifle
+    if (e.code === "KeyF") (onUse?.() || onInspect?.());
   });
   // a tap on the ammunition count looks the rifle over (touch)
   ammo.addEventListener("touchstart", (e) => { e.preventDefault(); onInspect?.(); }, { passive: false });
   addEventListener("keyup", (e) => {
     if (e.code === "Space") state.firing = false;
+    // (a key leans while held)
+    if (e.code === "KeyQ" || e.code === "KeyE") onLean?.(0, true);
   });
   canvas.addEventListener("mousedown", (e) => {
     if (document.pointerLockElement !== canvas) {
@@ -331,7 +366,8 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
   return {
     state,
     /** The interface settings: { crosshair, scale, opacity, fps }. */
-    configure({ crosshair = true, scale = 1, opacity = 0.9, fps: showFps = false, curve = 0.5 } = {}) {
+    configure({ crosshair = true, scale = 1, opacity = 0.9, fps: showFps = false, curve = 0.5, reticleStyle = "cross" } = {}) {
+      reticle.className = "hud-reticle" + (reticleStyle && reticleStyle !== "cross" ? " r-" + reticleStyle : "");
       touchCurve = curve;
       reticle.hidden = !crosshair;
       root.style.setProperty("--hud-scale", String(scale));
@@ -353,6 +389,29 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       btnSight.classList.toggle("on", sight === 1);
       stance.querySelector(".st-c").textContent = crouch ? "AGACHADO" : run ? "CORRIENDO" : "DE PIE";
       stance.querySelector(".st-s").textContent = (sight === 1 ? "HOLOGRÁFICA" : "MIRA 3,6×") + " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][carry];
+    },
+    /** Grenades left: frag and smoke (the buttons' counts). */
+    setGrenades(frag, smoke) {
+      btnFrag.querySelector(".n").textContent = frag;
+      btnSmoke.querySelector(".n").textContent = smoke;
+      btnFrag.classList.toggle("empty", frag <= 0);
+      btnSmoke.classList.toggle("empty", smoke <= 0);
+      grenEl.textContent = `✹ ${frag}  ☁ ${smoke}`;
+    },
+    /** What there is to use here: a label ("ABRIR PUERTA") or null for nothing. */
+    setUse(label) {
+      if (label === useLabel) return;
+      useLabel = label;
+      btnUse.hidden = !label;
+      useEl.hidden = !label;
+      if (label) {
+        btnUse.querySelector("span").textContent = label.includes("CERRAR") ? "CERRAR" : "ABRIR";
+        useEl.innerHTML = `<b>F</b> ${label}`;
+      }
+    },
+    /** The view: third person or first (the button's label). */
+    setView(third) {
+      btnView.querySelector("span").textContent = third ? "1ª" : "3ª";
     },
     /** Rounds cracking by: the edges darken for a moment (0..1). */
     suppress(a = 0.5) {

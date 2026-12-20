@@ -129,6 +129,9 @@ void main() {
   const mesh = new THREE.Mesh(tri, mat);
   mesh.frustumCulled = false;
   scene.add(mesh);
+  let mips = true;
+  // drawn again when a flood goes out (lamps.js): the beams in the air go with it
+  function bake() {
   const before = renderer.getRenderTarget();
   for (const [which, rt, layers] of [[0, rtE, ny], [1, rtD, dy]]) {
     mat.uniforms.uWhich.value = which;
@@ -142,7 +145,6 @@ void main() {
   renderer.setRenderTarget(before);
   // the light's mip chain. If a driver refuses (it would leave the texture
   // unreadable and the fog black), fall back to the one level.
-  let mips = true;
   const glTex = renderer.properties.get(rtE.texture).__webglTexture;
   while (gl.getError() !== gl.NO_ERROR); // clear anything older
   renderer.state.bindTexture(gl.TEXTURE_3D, glTex);
@@ -153,9 +155,9 @@ void main() {
     rtE.texture.minFilter = THREE.LinearFilter;
   }
   renderer.state.unbindTexture();
-  tri.dispose();
-  mat.dispose();
-  return { tE: rtE.texture, tD: rtD.texture, targets: [rtE, rtD], size: [nx, ny, nz], cell, mips, packed };
+  }
+  bake();
+  return { tE: rtE.texture, tD: rtD.texture, targets: [rtE, rtD], size: [nx, ny, nz], cell, mips, packed, rebake: bake };
 }
 
 /** Which mip level a fog sample that stands for `dt` metres of a sight line

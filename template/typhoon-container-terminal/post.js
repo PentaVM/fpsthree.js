@@ -1063,7 +1063,13 @@ void main() {
       f.uRainK.value = 1 - 0.4 * clarity;
       f.uNR.value = 0.4 * (1 - clarity * 0.85);
       f.uBloom.value = 0.06 * bloom;
-      vol.uniforms.uDensity.value = 0.0045 * (1 - 0.45 * clarity);
+      baseDens = 0.0045 * (1 - 0.45 * clarity);
+      vol.uniforms.uDensity.value = baseDens * fogK;
+    },
+    /** The storm's swell (main.js): thicker air in a squall, thinner in a lull. */
+    storm(k) {
+      fogK = 0.78 + 0.26 * k;
+      vol.uniforms.uDensity.value = baseDens * fogK;
     },
     /** The blur round the scope at the sight: amount 0..1 and the eyepiece's radius. */
     scopeBlur(amount, radius) {
@@ -1277,4 +1283,5 @@ void main() {
     },
   };
   return api;
-}
+}  let baseDens = 0.0045, fogK = 1;
+

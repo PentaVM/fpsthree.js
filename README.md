@@ -63,6 +63,31 @@ con tus récords en este dispositivo. En Ajustes → Interfaz se pueden **mover 
 táctiles**; en Gráficos hay **perfiles rápidos** (Rendimiento, Equilibrado, Máxima). El juego se pausa y
 silencia solo al salir de la app o cambiar de ventana.
 
+**Tercera persona dinámica** (por defecto; `T` o el botón 3ª/1ª cambia): la cámara va sobre el hombro
+del personaje (el modelo del jugador, con todos sus triángulos), se acerca al apuntar, se aleja al correr,
+choca con los contenedores sin atravesarlos y cambia de hombro con `X`. Al apuntar con la telescópica pasa
+a primera persona. El personaje camina con los pies apoyados (IK de piernas), se agacha, se asoma, se
+desliza, recarga, lanza granadas y cae al morir; los disparos salen de su fusil.
+
+**Granadas** (`G` o GRANADA; `H` o HUMO): dos de cada al empezar y una más de cada por oleada superada
+(máximo 3). La de fragmentación rebota, rueda y estalla a los 2,9 s con fogonazo, metralla, polvo y onda
+expansiva (también te hiere a ti). La de humo suelta una nube densa durante 9 s que tapa la vista: los
+soldados no te ven ni te disparan a través de ella.
+
+**Movimiento**: `Q`/`E` (o ◀ ▶) para **asomarte** por una esquina; agacharte corriendo hace un
+**deslizamiento**. **Balas que atraviesan**: el acero de un contenedor es fino, una bala lo cruza de lado a
+lado (no a lo largo) y llega con algo más de la mitad del daño. **Reflectores**: tres disparos a la cabeza
+de un mástil la apagan (chispas, cristal, chisporroteo); esa zona queda a oscuras y los soldados ven
+mucho menos lejos ahí. **Tormenta dinámica**: rachas y calmas que cambian la lluvia, la niebla y el viento;
+un relámpago marca a todos los soldados en el radar. **Contenedores con puertas** junto a los pasillos (`F`
+o el botón PUERTA para abrir o cerrar): dentro está oscuro, y con las puertas cerradas nadie te ve,
+aunque las balas siguen atravesando la chapa; un soldado que llega a una puerta cerrada la abre.
+
+**Desafíos** (Pausa → Ajustes → Desafíos): diez retos que se acumulan entre partidas (bajas, tiros a la
+cabeza, granadas, bajas a través de contenedores, reflectores, deslizamientos, oleada 5, precisión, bajas
+desde dentro de un contenedor…) desbloquean **camuflajes del fusil** (Tormenta, Óxido, Naval, Arena,
+Tifón, Oro) y **retículas** (Punto, Círculo, Cruz fina, Ángulos). Se guardan en el dispositivo.
+
 Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
 vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.
 
@@ -78,8 +103,14 @@ npm run dev          # http://127.0.0.1:5173/
 | Mover / correr | `W A S D` · `Shift` |
 | Mirar | ratón (clic en la pantalla para capturarlo) |
 | Disparar | clic izquierdo o `Espacio` (mantener = ráfaga) |
-| Apuntar | clic derecho (mantener) o `Q` (alternar) |
+| Apuntar | clic derecho (mantener) o `Z` (alternar) |
 | Recargar | `R` |
+| Agacharse / deslizarse | `C` o `Ctrl` (corriendo = deslizamiento) |
+| Asomarse | `Q` / `E` (mantener) |
+| Granada / humo | `G` / `H` |
+| Abrir puerta · revisar el arma | `F` |
+| Tercera / primera persona · cambiar de hombro | `T` · `X` |
+| Mira · posición del arma · minimapa | `V` · `B` · `M` |
 | Pausa | `P` o botón II |
 
 Mando: palanca izquierda mueve, derecha mira, `LT` corre.
@@ -88,7 +119,9 @@ Mando: palanca izquierda mueve, derecha mira, `LT` corre.
 
 Horizontal. **Pulgar izquierdo**: palanca flotante en la mitad izquierda (empújala al borde para correr).
 **Pulgar derecho**: arrastra para mirar; **FUEGO** dispara (mantén y arrastra el mismo pulgar para seguir
-apuntando mientras disparas); **APUNTAR** alterna mira; **RECARGAR**; **II** pausa.
+apuntando mientras disparas); **APUNTAR** alterna mira; **RECARGAR**; **II** pausa. También: **CORRER**,
+**AGACHAR** (corriendo = deslizarse), **GRANADA** y **HUMO** (con las que te quedan), **◀ ▶** asomarse,
+**3ª/1ª** cambia la cámara, y **ABRIR/CERRAR** aparece junto a la puerta de un contenedor.
 
 ## Parámetros útiles (URL)
 

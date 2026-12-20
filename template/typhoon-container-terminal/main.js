@@ -12,6 +12,9 @@ import { buildYard } from "./yard.js";
 import { createMirror, buildGround, makeLabels } from "./ground.js";
 import { buildMasts, buildCrane, buildQuay, buildSea, MASTS } from "./structures.js";
 import { lightList, buildLights, lightUniforms, buildGlare } from "./lights.js";
+import { createLamps } from "./lamps.js";
+import { buildDoors } from "./doors.js";
+import { progress, CAMOS } from "./challenges.js";
 import { bakeAirLight } from "./airlight.js";
 import { buildSky, bakeEnvironment, createLightning } from "./sky.js";
 import { buildRain, buildSplashes, buildStreams } from "./rain.js";
@@ -20,8 +23,10 @@ import { createSound } from "./sound.js";
 import { createPost } from "./post.js";
 import { createPlayer, SHOTS, walkThroughs } from "./player.js";
 import { createActorMaterials } from "./actors.js";
-import { loadRifleModel } from "./rifle.js";
+import { loadRifleModel, setCamo } from "./rifle.js";
 import { loadSoldierModel, createPlayerBody } from "./soldiermodel.js";
+import { loadCharacterModel, createCharacter, characterModel } from "./character.js";
+import { loadGrenadeModels } from "./grenades.js";
 import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
 import { createEffects } from "./effects.js";
 import { createPhysProps } from "./physprops.js";
@@ -127,12 +132,17 @@ NO_AIR.needsUpdate = true;
 const storm = Math.max(0, Math.min(1, BRIEF.storm_strength));
 const windDir = new THREE.Vector2(0.34, 0.94).normalize(); // off the sea, inland
 const windSpeed = 12 + storm * 18; // m/s at chest height in the gusts
+// the storm's swell over a visit, about 0.6 (a lull) to 1.25 (a squall): two
+// slow waves out of step, so it never repeats on a beat you can hear
+const stormSwell = (t) => Math.max(0.55, Math.min(1.25, 0.86 + 0.26 * Math.sin(t * 0.041 + 0.6) + 0.13 * Math.sin(t * 0.113 + 2.1)));
+let squall = false;
+const windBase = new THREE.Vector3(windDir.x, 0, windDir.y).multiplyScalar(windSpeed * 0.75);
 const uniforms = {
   uTime: { value: 0 },
   uWet: { value: 0.75 + storm * 0.25 },
   uRain: { value: 0.4 + storm * 0.6 },
   uWind: { value: windDir.clone().multiplyScalar(0.6 + storm) },
-  uWindV: { value: new THREE.Vector3(windDir.x, 0, windDir.y).multiplyScalar(windSpeed * 0.75) },
+  uWindV: { value: windBase.clone() },
   uFlash: { value: 0 },
   uFlashDir: { value: new THREE.Vector3(0, 0.5, -1).normalize() },
   uRes: { value: new THREE.Vector2(1, 1) },
@@ -269,7 +279,9 @@ async function build() {
   if (params.has("sg")) splash.mesh.material.uniforms.uGain.value = Number(params.get("sg"));
   const streams = buildStreams({ scene: drops, uniforms, lightU, stacks: yard.stacks, rand });
   const post = createPost({ renderer, quality, uniforms, lightU, air, glow });
-  const colliders = [...yard.colliders, ...crane.colliders, ...props.colliders, ...MASTS.map((m) => ({ x0: m.x - 0.9, x1: m.x + 0.9, z0: m.z - 0.9, z1: m.z + 0.9 }))];
+  // twenty-foot boxes with doors that open, in the empty slots by the lanes (doors.js)
+  const doors = buildDoors({ scene, env, uniforms, stacks: yard.stacks });
+  const colliders = [...yard.colliders, ...crane.colliders, ...props.colliders, ...MASTS.map((m) => ({ x0: m.x - 0.9, x1: m.x + 0.9, z0: m.z - 0.9, z1: m.z + 0.9 })), ...doors.colliders];
   const player = createPlayer({ camera, canvas, colliders, storm, calm: reducedMotion && !captureMode });
   if (shotParam !== null) player.setShot(shotParam);
   // lookdev only: ?shot=1&cam=x,y,z,lx,ly,lz frames any spot
@@ -281,7 +293,7 @@ async function build() {
   const sound = createSound({ storm, rand: seeded(hashSeed(BRIEF.storm + " sound")) });
   // the game: the rifle and arms the camera carries, the soldiers, the screen
   setStep("Loading the rifle, the arms and the soldiers");
-  await Promise.all([loadRifleModel(), loadSoldierModel()]);
+  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadGrenadeModels()]);
   setStep("Equipping");
   const mats = createActorMaterials({ renderer, env, uniforms });
   scene.add(camera); // the viewmodel is the camera's child
@@ -291,6 +303,9 @@ async function build() {
   // the player's own body, under the chest camera: the legs and the vest you see looking down
   const body = createPlayerBody(mats);
   scene.add(body.root);
+  // the player's own character, for the third-person view (character.js)
+  const hero = characterModel() ? createCharacter(mats) : null;
+  if (hero) (scene.add(hero.root), (hero.root.visible = false));
   const hud = createHud({
     root: ui,
     player,
@@ -306,11 +321,29 @@ async function build() {
       settings.set("sight", vm.sight ? 0 : 1);
       hud.toast(vm.sight ? "MIRA HOLOGRÁFICA · telescópica al costado" : "MIRA TELESCÓPICA 3,6×", 1.4);
     },
+    // F or the PUERTA button: the doors of a container within reach (true when there were some)
+    onUse: () => {
+      const pl = world?.player;
+      if (!pl || pl.dead) return false;
+      const d = world.doors.nearest(pl.position.x, pl.position.z);
+      if (!d) return false;
+      world.doors.toggle(d, world.game.state.time);
+      return true;
+    },
     onInspect: () => {
       if (world?.game.state.dead || !vm.inspect()) return;
       world.gun.gear(0.6, 0.1);
       setTimeout(() => world.gun.gear(0.5, -0.1), 1500);
     },
+    onView: () => {
+      if (!hero) return;
+      settings.set("view", settings.get("view") ? 0 : 1);
+      hud.toast(settings.get("view") ? "TERCERA PERSONA" : "PRIMERA PERSONA", 1.2);
+    },
+    onShoulder: () => settings.set("shoulder", -settings.get("shoulder")),
+    onLean: (side) => (player.lean = side),
+    onFrag: () => world?.game.throwGrenade?.("frag"),
+    onSmoke: () => world?.game.throwGrenade?.("smoke"),
     onCarry: () => {
       settings.set("carry", (vm.carry + 1) % 4);
       hud.toast("POSICIÓN DEL ARMA: " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA (LISTA)"][vm.carry], 1.4);
@@ -328,13 +361,17 @@ async function build() {
     ],
   });
   const haptics = createHaptics();
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics });
+  // the mast heads can be shot out (lamps.js)
+  const lamps = createLamps({ scene, list, lightU, lights, air, fx, sound: gun, onOut: () => (renderer.shadowMap.needsUpdate = true) });
+  doors.bind(player.solids, gun);
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics, hero, lamps, doors });
+  player.onSlide = () => gun.gear(1, 0);
   // the radar in the corner: the yard's walls from the soldiers' own path grid
   const minimap = createMinimap(ui, { nav: game.nav });
   const assist = createAimAssist({ player, game });
   // every light lights what is held as well (the hands' pass draws VM_LAYER only)
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -549,6 +586,7 @@ function render(t, dt, draws) {
   }
   bench?.update(dt);
   world.player.update(dt, time, DURATION);
+  thirdPersonCamera(dt);
   camera.updateMatrixWorld();
   world.game.update(dt);
   world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, motion: world.player.motion, events: world.game.vmEvent, crouch: world.player.crouch });
@@ -568,8 +606,16 @@ function render(t, dt, draws) {
     const run = (world.player.motion?.run ?? 0) * (1 - a);
     const fovHip = captureMode || shotParam !== null ? FOV_HIP : settings.get("fov");
     const centre = Math.tan(THREE.MathUtils.degToRad((fovHip + run * 7) / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(world.vm.magnification, -a);
-    uniforms.uLensK.value = k;
-    const fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
+    let fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
+    // behind the body: a plain lens, a little wider running, closer in at the holographic sight
+    let lk = k;
+    if (tp.k > 0) {
+      const e = THREE.MathUtils.smoothstep(tp.k, 0, 1);
+      const tpFov = (settings.get("fov") * 0.56 + (world.player.motion?.run ?? 0) * 6) / (1 + 0.32 * THREE.MathUtils.smoothstep(world.vm.aimAmount, 0, 1));
+      fov += (tpFov - fov) * e;
+      lk += (0.18 - lk) * e;
+    }
+    uniforms.uLensK.value = lk;
     if (Math.abs(fov - camera.fov) > 1e-4) {
       camera.fov = fov;
       camera.updateProjectionMatrix();
@@ -578,7 +624,7 @@ function render(t, dt, draws) {
   // the body under the camera: its chest where the camera is strapped
   {
     const b = world.body, pl = world.player;
-    b.root.visible = shotParam === null && !pl.dead;
+    b.root.visible = shotParam === null && !pl.dead && tp.k < 0.02;
     if (b.root.visible) {
       const yaw = pl.yawSmooth;
       // the camera rides on the chest's front, a hand's breadth ahead of the spine
@@ -588,6 +634,13 @@ function render(t, dt, draws) {
       b.update(dt, { speed: pl.speed, phase: pl.stepPhase, lean: pl.crouch * 0.25, aim: world.vm.aimAmount, crouch: pl.crouch });
     }
   }
+  updateHero(dt);
+  {
+    const pl = world.player, d = pl.dead ? null : world.doors.nearest(pl.position.x, pl.position.z);
+    world.hud.setUse(d ? (d.want > 0.5 ? "CERRAR PUERTA" : "ABRIR PUERTA") : null);
+  }
+  // the rifle and hands drawn over the picture belong to the first-person view
+  world.vm.root.visible = tp.k < 0.12;
   camera.updateMatrixWorld(true);
   if (world.lights.update(camera.position)) renderer.shadowMap.needsUpdate = true;
   world.yard.update(camera.position, { steady: fixedSize });
@@ -597,6 +650,18 @@ function render(t, dt, draws) {
   uniforms.uFlash.value = fl.v * storm;
   uniforms.uFlashDir.value.copy(fl.dir);
   world.lights.flash.intensity = fl.v * 1.4 * storm;
+  // the storm swells and slackens: squalls of heavier rain and wind, then lulls
+  const sk = stormSwell(T);
+  uniforms.uRain.value = Math.min(1.25, (0.4 + storm * 0.6) * sk);
+  // (the drift uniforms scale with time in the shaders: the wind's speed
+  // stays put there, or the rain would jump; the gusts carry the swell)
+  world.player.windK = sk;
+  world.post.storm?.(sk);
+  world.game.weather(fl.v * storm, sk);
+  const played = world.game.state.time - world.game.state.startedAt;
+  if (sk > 1.12 && !squall && played > 30) (squall = true), world.hud.toast("LA TORMENTA ARRECIA", 1.6);
+  else if (sk > 1.12 && played <= 30) squall = true; // (a squall already blowing at the start is no news)
+  else if (sk < 0.95) squall = false;
   world.rain.update(camera.position);
   world.splash.update(camera.position);
   if (world.sound.started) {
@@ -655,6 +720,94 @@ function render(t, dt, draws) {
   world.post.render(scene, drops, camera, Math.max(dt, 1 / 60), frame++, frame === 1, prevVP, skew, draws);
   if (shotParam === null && !captureMode) frameHud(dt);
   renderHeld();
+}
+
+// ---- the third-person view: a camera over the shoulder, behind the body,
+// following it with a little lag, pulled in by walls, wider when running and
+// closer at the holographic sight. The riflescope is looked through: at its
+// sight the view goes to the eye (first person) and comes back after.
+const tp = { k: 0, pivot: new THREE.Vector3(), have: false, side: 1, pull: 3, aimAt: new THREE.Vector3() };
+const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3(), _c = new THREE.Vector3(), _fp = new THREE.Vector3();
+function thirdPersonCamera(dt) {
+  const pl = world.player, vm = world.vm;
+  const third = !!world.hero && settings.get("view") === 1 && shotParam === null && !captureMode;
+  const scoped = pl.aiming && vm.sight === 0 && !pl.dead;
+  const want = third && !scoped ? 1 : 0;
+  tp.k += (want - tp.k) * (1 - Math.exp(-dt / (want ? 0.14 : 0.08)));
+  if (Math.abs(want - tp.k) < 0.002) tp.k = want;
+  pl.thirdPerson = tp.k > 0.5;
+  if (tp.k <= 0) return void (tp.have = false);
+  _fp.copy(camera.position);
+  const q = camera.quaternion;
+  _f.set(0, 0, -1).applyQuaternion(q);
+  const yaw = pl.yawSmooth;
+  _r.set(Math.cos(yaw), 0, -Math.sin(yaw));
+  // the pivot: over the shoulders, after the body
+  const y = pl.eyeHeight + 0.24;
+  if (!tp.have) (tp.pivot.set(pl.position.x, y, pl.position.z), (tp.have = true), (tp.pull = 3));
+  const kx = 1 - Math.exp(-dt / 0.045), ky = 1 - Math.exp(-dt / 0.09);
+  tp.pivot.x += (pl.position.x - tp.pivot.x) * kx;
+  tp.pivot.z += (pl.position.z - tp.pivot.z) * kx;
+  tp.pivot.y += (y - tp.pivot.y) * ky;
+  const aimK = THREE.MathUtils.smoothstep(vm.aimAmount, 0, 1);
+  const run = pl.motion?.run ?? 0;
+  tp.side += (settings.get("shoulder") - tp.side) * (1 - Math.exp(-dt / 0.12));
+  const lean = pl.leanAmount;
+  const dist = ((2.3 + run * 0.55 - pl.crouch * 0.3) * settings.get("tpDist") * (1 - aimK * 0.42)) + (pl.dead ? 1.4 : 0);
+  const side = tp.side * (0.52 - aimK * 0.08) + lean * 0.42;
+  const game = world.game;
+  // the shoulder point (not through a wall), then back along the view
+  _s.copy(tp.pivot).addScaledVector(_r, side);
+  _s.y += 0.1 - aimK * 0.05;
+  {
+    const t = game.rayWall(tp.pivot.x, tp.pivot.z, _r.x * Math.sign(side || 1), _r.z * Math.sign(side || 1), Math.abs(side) + 0.2);
+    if (t < Math.abs(side) + 0.2) _s.copy(tp.pivot).addScaledVector(_r, Math.sign(side) * Math.max(0, t - 0.2)).setY(_s.y);
+  }
+  const bx = -_f.x, bz = -_f.z, h = Math.hypot(bx, bz);
+  let d = dist;
+  if (h > 1e-3) {
+    const t = game.rayWall(_s.x, _s.z, bx / h, bz / h, dist * h + 0.3);
+    d = Math.min(d, Math.max(0.15, (t - 0.25) / h));
+  }
+  if (-_f.y < 0 && _s.y - _f.y * d < 0.2) d = Math.max(0.15, (_s.y - 0.2) / _f.y);
+  // pulled in at once, out again slowly
+  tp.pull = d < tp.pull ? d : tp.pull + (d - tp.pull) * (1 - Math.exp(-dt / 0.3));
+  _c.copy(_s).addScaledVector(_f, -tp.pull);
+  camera.position.lerpVectors(_fp, _c, THREE.MathUtils.smoothstep(tp.k, 0, 1));
+  // lookdev only: window.__tpLook = { a, d, h, ty } orbits the character
+  const L = DEBUG || params.has("tplook") ? window.__tpLook : null;
+  if (L) {
+    camera.position.set(pl.position.x + Math.sin(pl.yaw + L.a) * L.d, L.h, pl.position.z + Math.cos(pl.yaw + L.a) * L.d);
+    camera.lookAt(pl.position.x, L.ty, pl.position.z);
+  }
+}
+
+/** The character under the third-person camera: where the body is, what it does. */
+function updateHero(dt) {
+  const h = world.hero, pl = world.player;
+  if (!h) return;
+  const show = tp.k > 0.02 && shotParam === null && tp.pull > 0.45;
+  h.root.visible = show;
+  if (!show && !pl.dead) return;
+  if (pl.dead && !h.dead) h.die(new THREE.Vector3(Math.random() - 0.5, 0, 1));
+  if (!pl.dead && h.dead) h.reset();
+  h.root.position.set(pl.position.x, 0, pl.position.z);
+  if (!pl.dead) h.root.rotation.y = pl.yawSmooth;
+  // what the crosshair is on: the first wall along the view, or far off
+  _f.set(0, 0, -1).applyQuaternion(camera.quaternion);
+  if (window.__tpLook) _f.set(-Math.sin(pl.yaw) * Math.cos(pl.pitch), Math.sin(pl.pitch), -Math.cos(pl.yaw) * Math.cos(pl.pitch));
+  const o = window.__tpLook ? _s.set(pl.position.x, pl.eyeHeight + 0.1, pl.position.z) : camera.position;
+  const hz = Math.hypot(_f.x, _f.z);
+  let t = 60;
+  if (hz > 1e-3) t = Math.min(60, world.game.rayWall(o.x, o.z, _f.x / hz, _f.z / hz, 60 * hz) / hz);
+  if (_f.y < -1e-3) t = Math.min(t, -o.y / _f.y);
+  tp.aimAt.copy(o).addScaledVector(_f, Math.max(t, tp.pull + 3));
+  const g = world.game.state, m = pl.motion;
+  h.update(dt, {
+    speed: pl.speed, fwd: m.fwd, side: m.side, aim: world.vm.aimAmount, pitch: pl.pitch, crouch: pl.crouch, run: m.run,
+    aimAt: tp.aimAt, reload: g.reloadT >= 0 ? Math.min(1, g.reloadT / g.reloadLen) : -1, lean: pl.leanAmount, slide: pl.slideAmount,
+    throw: world.game.throwing, throwKind: g.throwKind,
+  });
 }
 
 // The rifle and the hands, in a pass of their own, laid over the picture.
@@ -832,8 +985,11 @@ function applySettings() {
   world.vm.sway = S.weaponSway;
   world.vm.sight = S.sight;
   world.vm.carry = S.carry;
-  world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps, curve: S.touchCurve });
+  // what the challenges unlocked, if it is still won on this device
+  world.hud.configure({ crosshair: S.crosshair, scale: S.hudScale, opacity: S.hudOpacity, fps: S.fps, curve: S.touchCurve, reticleStyle: progress.unlocked("reticle", S.reticle) ? S.reticle : "cross" });
+  setCamo(progress.unlocked("camo", S.camo) ? CAMOS[S.camo] : null);
   world.minimap.configure({ show: S.minimap, size: S.minimapSize, rotate: S.minimapRotate });
+  world.hud.setView?.(S.view === 1 && !!world.hero);
 }
 settings.on(() => applySettings());
 addEventListener("keydown", (e) => {

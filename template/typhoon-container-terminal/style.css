@@ -49,6 +49,21 @@ body.touch .hud-ammo { right: auto; left: 50%; transform: translateX(-50%); text
 .hud-reticle i:nth-child(2) { width: 2px; height: 9px; left: -1px; top: var(--g); }
 .hud-reticle i:nth-child(3) { width: 9px; height: 2px; top: -1px; left: calc(-9px - var(--g)); }
 .hud-reticle i:nth-child(4) { width: 9px; height: 2px; top: -1px; left: var(--g); }
+/* the reticles won in the challenges (challenges.js) */
+.hud-reticle.r-dot i { display: none; }
+.hud-reticle.r-dot::after { content: ""; position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: #ff4b33; box-shadow: 0 0 3px #000; }
+.hud-reticle.r-ring i { display: none; }
+.hud-reticle.r-ring::before { content: ""; position: absolute; left: calc(-4px - var(--g)); top: calc(-4px - var(--g)); width: calc(8px + var(--g) * 2); height: calc(8px + var(--g) * 2); border: 1.5px solid rgba(240,236,226,.85); border-radius: 50%; box-shadow: 0 0 2px #000, inset 0 0 2px #000; box-sizing: border-box; }
+.hud-reticle.r-ring::after { content: ""; position: absolute; left: -1.5px; top: -1.5px; width: 3px; height: 3px; border-radius: 50%; background: rgba(240,236,226,.9); }
+.hud-reticle.r-fine i:nth-child(1), .hud-reticle.r-fine i:nth-child(2) { width: 1px; height: 14px; left: -.5px; }
+.hud-reticle.r-fine i:nth-child(1) { top: calc(-14px - var(--g)); }
+.hud-reticle.r-fine i:nth-child(3), .hud-reticle.r-fine i:nth-child(4) { height: 1px; width: 14px; top: -.5px; }
+.hud-reticle.r-fine i:nth-child(3) { left: calc(-14px - var(--g)); }
+.hud-reticle.r-chevron i { width: 10px; height: 10px; background: none; border: 2px solid rgba(240,236,226,.88); box-shadow: none; filter: drop-shadow(0 0 1px #000); }
+.hud-reticle.r-chevron i:nth-child(1) { left: calc(-11px - var(--g)); top: calc(-11px - var(--g)); border-width: 2px 0 0 2px; }
+.hud-reticle.r-chevron i:nth-child(2) { left: var(--g); top: calc(-11px - var(--g)); border-width: 2px 2px 0 0; }
+.hud-reticle.r-chevron i:nth-child(3) { left: calc(-11px - var(--g)); top: var(--g); border-width: 0 0 2px 2px; }
+.hud-reticle.r-chevron i:nth-child(4) { left: var(--g); top: var(--g); border-width: 0 2px 2px 0; }
 .hud-marker { position: absolute; left: 50%; top: 50%; width: 0; height: 0; opacity: 0; }
 .hud-marker.on { opacity: 1; }
 .hud-marker i { position: absolute; width: 10px; height: 2px; background: #fff; box-shadow: 0 0 3px #000; }
@@ -138,6 +153,16 @@ body.touch .hud-stance { right: auto; left: 50%; transform: translateX(-50%); al
 .settings .row input[type=range] { grid-column: 1 / -1; width: 100%; accent-color: #f0a43a; height: 26px; }
 .settings .row select { font: inherit; color: #e8efe4; background: #1a1d1e; border: 1px solid rgba(232,239,228,.25); border-radius: 8px; padding: 6px 8px; max-width: 58vw; }
 .settings .row input[type=checkbox] { width: 22px; height: 22px; accent-color: #9bd16b; }
+.settings .challenges { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 8px 14px; }
+.settings .challenges .note { grid-column: 1 / -1; }
+.settings .ch { display: grid; gap: 4px; padding: 10px 12px; border-radius: 10px; background: rgba(232,239,228,.05); }
+.settings .ch b { font-weight: 700; color: #e8efe4; letter-spacing: .03em; }
+.settings .ch span { font-size: 12px; color: rgba(232,239,228,.7); }
+.settings .ch i { height: 5px; border-radius: 3px; background: linear-gradient(90deg, #f0a43a var(--p), rgba(232,239,228,.12) var(--p)); }
+.settings .ch small { font-size: 11px; color: rgba(232,239,228,.5); }
+.settings .ch.done { background: rgba(155,209,107,.09); }
+.settings .ch.done b { color: #9bd16b; }
+.settings .ch.done i { background: #9bd16b; }
 .settings .note { grid-column: 1 / -1; font-size: 12px; color: rgba(232,239,228,.55); margin: 4px 2px 0; }
 body.touch .hud-minimap { right: auto; left: var(--sa); top: calc(var(--st) + 50px); transform-origin: 0 0; }
 .hud-suppress { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(0,0,0,0) 38%, rgba(0,0,0,.72) 100%); }
@@ -187,3 +212,21 @@ body.touch .btn { scale: calc(var(--hud-scale) * var(--bs, 1)); }
 .settings .profiles .seg { display: flex; gap: 6px; margin-top: 6px; }
 .settings .profiles .seg button { flex: 1; font: 600 13px/1 "Inter Variable", sans-serif; padding: 9px 6px; border-radius: 8px; border: 1px solid rgba(232,239,228,.3); background: rgba(232,239,228,.06); color: #e8efe4; }
 .settings .profiles .seg button.on { border-color: #f0a43a; background: rgba(240,164,58,.22); }
+/* ---- third person, grenades, leaning */
+.btn-view { width: 40px; height: 40px; right: var(--sr); top: calc(var(--st) + 50px); font-size: 13px; border-radius: 12px; }
+.btn-frag { width: 54px; height: 54px; right: calc(var(--sr) + 200px); bottom: calc(var(--sb) + 96px); font-size: 7.5px; }
+.btn-smoke { width: 48px; height: 48px; right: calc(var(--sr) + 262px); bottom: calc(var(--sb) + 84px); font-size: 8.5px; }
+.btn-frag .n, .btn-smoke .n { position: absolute; right: -2px; top: -2px; min-width: 18px; height: 18px; border-radius: 9px; background: rgba(240,164,58,.92); color: #111; font: 800 11px/18px "Inter Variable", sans-serif; text-align: center; }
+.btn.empty { opacity: calc(var(--btn-alpha) * .45); }
+.btn-lean-l, .btn-lean-r { width: 46px; height: 46px; top: calc(var(--st) + 50px + 168px * var(--hud-scale, 1)); font-size: 15px; }
+.btn-lean-l { left: calc(var(--sa) + 4px); }
+.btn-lean-r { left: calc(var(--sa) + 58px); }
+.hud-gren { position: absolute; right: var(--sr); bottom: calc(var(--sb) + 100px); font: 700 12px/1 "Inter Variable", sans-serif; color: var(--dim); letter-spacing: .08em; text-shadow: 0 1px 4px rgba(0,0,0,.7); }
+body.touch .hud-gren { display: none; }
+.btn-use { width: 64px; height: 64px; right: calc(var(--sr) + 116px); bottom: calc(var(--sb) + 200px); font-size: 9px; border-color: rgba(240,164,58,.8); }
+.btn-use[hidden], body.touch .btn-use[hidden] { display: none; }
+body:not(.touch) .btn-use { display: none; }
+.hud-use { position: absolute; left: 50%; top: 62%; transform: translateX(-50%); font: 700 13px/1 "Inter Variable", sans-serif; letter-spacing: .1em; color: #f2efe6; text-shadow: 0 1px 4px rgba(0,0,0,.8); pointer-events: none; }
+.hud-use b { display: inline-block; min-width: 20px; padding: 3px 5px; margin-right: 6px; border: 1px solid rgba(255,255,255,.7); border-radius: 4px; }
+body.touch .hud-use { display: none; }
+.hud-use[hidden] { display: none; }

@@ -68,7 +68,7 @@ export function thunderDelay(km) {
 export function toSolid(b) {
   const o = b.cx === undefined ? { cx: (b.x0 + b.x1) / 2, cz: (b.z0 + b.z1) / 2, hx: (b.x1 - b.x0) / 2, hz: (b.z1 - b.z0) / 2, ry: 0 } : b;
   const ry = o.ry || 0;
-  return { cx: o.cx, cz: o.cz, hx: o.hx, hz: o.hz, ry, c: Math.cos(ry), s: Math.sin(ry), reach: Math.hypot(o.hx, o.hz) };
+  return { cx: o.cx, cz: o.cz, hx: o.hx, hz: o.hz, ry, c: Math.cos(ry), s: Math.sin(ry), reach: Math.hypot(o.hx, o.hz), pen: !!b.pen, ref: b };
 }
 
 /** Move a body of radius r at p = { x, z } out of every solid it overlaps.
@@ -79,6 +79,7 @@ export function pushOut(p, solids, r = 0.38) {
   for (let pass = 0; pass < 2; pass++) {
     let hit = false;
     for (const b of solids) {
+      if (b.off) continue;
       const wx = p.x - b.cx, wz = p.z - b.cz;
       if (Math.abs(wx) > b.reach + r || Math.abs(wz) > b.reach + r) continue;
       // into the box's own frame (the inverse of makeRotationY)
@@ -110,6 +111,7 @@ export function pushOut(p, solids, r = 0.38) {
 export function gapTo(solids, x, z) {
   let best = Infinity;
   for (const b of solids) {
+    if (b.off) continue;
     const wx = x - b.cx, wz = z - b.cz;
     const lx = Math.abs(wx * b.c - wz * b.s) - b.hx, lz = Math.abs(wx * b.s + wz * b.c) - b.hz;
     const d = lx > 0 || lz > 0 ? Math.hypot(Math.max(lx, 0), Math.max(lz, 0)) : Math.max(lx, lz);

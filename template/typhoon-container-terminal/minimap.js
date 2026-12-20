@@ -69,6 +69,7 @@ export function createMinimap(root, { nav }) {
       pulse += dt;
       acc += dt;
       if (acc < 1 / 31) return;
+      const step = acc;
       acc = 0;
       fit();
       const W = cv.width, R = W / 2, ppm = R / RANGE; // pixels a metre
@@ -135,6 +136,17 @@ export function createMinimap(root, { nav }) {
           ctx.stroke();
         } else {
           const hot = e.sees;
+          // lit by a strike: a white ring going out from him
+          if (e.flashT > 0) {
+            e.flashT = Math.max(0, e.flashT - step * 0.8);
+            ctx.globalAlpha = e.flashT * 0.9;
+            ctx.strokeStyle = "#dfe8ff";
+            ctx.lineWidth = 1.5 * dpr;
+            ctx.beginPath();
+            ctx.arc(0, 0, (5 + (1 - e.flashT) * 10) * dpr, 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+          }
           const col = hot ? "#ff4b33" : "#f0a43a";
           if (out) {
             // a wedge on the rim, pointing at him

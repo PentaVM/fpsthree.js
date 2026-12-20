@@ -13,6 +13,8 @@ import { createModelSoldier } from "./soldiermodel.js";
 import { gapTo } from "./engine.js";
 import { QUAY_Z } from "./structures.js";
 import { records } from "./records.js";
+import { progress } from "./challenges.js";
+import { createGrenades } from "./grenades.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -38,7 +40,9 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null, hero = null, lamps = null, doors = null }) {
+  // the lightning's flash right now, 0..1 (main.js sets it each frame)
+  let stormFlash = 0, stormK = 1;
   const solids = player.solids;
   const cam = camera;
 
@@ -46,9 +50,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   /** Distance along a ray (in the ground plane) to the first solid, or Infinity. dx, dz need not be unit. */
   // the face the last rayWall hit came through (world x, z)
   const wallN = { x: 0, z: 0 };
-  function rayWall(ox, oz, dx, dz, maxT) {
+  // and the box itself, with where the ray comes out of it (bullets.penetrate)
+  const wallHit = { b: null, exit: 0 };
+  function rayWall(ox, oz, dx, dz, maxT, skip = null) {
     let best = maxT;
+    wallHit.b = null;
     for (const b of solids) {
+      if (b === skip || b.off) continue;
       const wx = ox - b.cx, wz = oz - b.cz;
       // quick reject: the box's circle against the segment
       const px = wx, pz = wz;
@@ -59,7 +67,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       // into the box's frame
       const lox = wx * b.c - wz * b.s, loz = wx * b.s + wz * b.c;
       const ldx = dx * b.c - dz * b.s, ldz = dx * b.s + dz * b.c;
-      let tmin = 0, tmax = best, face = 0;
+      let tmin = 0, tmax = Infinity, face = 0;
       if (Math.abs(ldx) < 1e-9) {
         if (Math.abs(lox) > b.hx) continue;
       } else {
@@ -80,6 +88,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       }
       if (tmin < best) {
         best = tmin;
+        wallHit.b = b;
+        wallHit.exit = tmax;
         // the face it came in through, back in the world's frame
         const lx = face === 1 ? -Math.sign(ldx) : 0, lz = face === 2 ? -Math.sign(ldz) : 0;
         wallN.x = lx * b.c + lz * b.s;
@@ -99,8 +109,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   const blocked = new Uint8Array(NX * NZ);
   const cellX = (i) => GRID.x0 + (i + 0.5) * GRID.cell, cellZ = (j) => GRID.z0 + (j + 0.5) * GRID.cell;
   const toI = (x) => clamp(Math.floor((x - GRID.x0) / GRID.cell), 0, NX - 1), toJ = (z) => clamp(Math.floor((z - GRID.z0) / GRID.cell), 0, NZ - 1);
+  // (doors open and shut: the grid takes every doorway as open, and a soldier who meets a shut one opens it)
+  const navSolids = solids.filter((b) => !b.ref?.door);
   const buildGrid = () => {
-    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) blocked[j * NX + i] = gapTo(solids, cellX(i), cellZ(j)) < GRID.r ? 1 : 0;
+    for (let j = 0; j < NZ; j++) for (let i = 0; i < NX; i++) blocked[j * NX + i] = gapTo(navSolids, cellX(i), cellZ(j)) < GRID.r ? 1 : 0;
   };
   buildGrid();
   // A*: g, parent and a stamp per cell, a binary heap of open cells
@@ -249,7 +261,19 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     paused: false,
     time: 0,
     startedAt: 0,
+    // grenades: carried, and a throw under way (s into it, -1 when none)
+    frag: 2,
+    smoke: 2,
+    throwT: -1,
+    throwKind: "frag",
+    thrown: false,
+    nadeKills: 0,
+    wallbangs: 0, // kills through a box
+    lightsOut: 0, // lamps shot out
+    slideKills: 0,
+    boxKills: 0, // from inside a container
   };
+  const THROW_T = 0.85, RELEASE_T = 0.42;
 
   // ------------------------------------------------------------ enemies
   const enemies = [];
@@ -348,7 +372,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     const m = tmpA.set(e.x - Math.sin(e.yaw) * 0.9, 1.4, e.z - Math.cos(e.yaw) * 0.9);
     if (e.sol.root.visible) e.sol.muzzle.getWorldPosition(m);
     camPos.set(player.position.x, player.eyeHeight ?? EYE_H, player.position.z);
-    const open = lineClear(e.x, e.z, player.position.x, player.position.z);
+    const open = lineClear(e.x, e.z, player.position.x, player.position.z) && !nades.smokeBlocks(e.x, e.z, player.position.x, player.position.z);
     sound.shot(dist, panFor(e.x, e.z), false);
     enemyDir.copy(camPos).sub(m).normalize();
     if (e.sol.root.visible) fx.enemyMuzzle(m, enemyDir);
@@ -399,6 +423,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     hud.damage(bearingTo(fromX, fromZ), dmg, { x: fromX, z: fromZ });
     sound.hurt();
     player.jolt(rnd(0.004, 0.02), rnd(-0.03, 0.03), rnd(-0.04, 0.04), 0.2);
+    hero?.flinch(Math.sin(bearingTo(fromX, fromZ)));
     player.shake?.(0.9);
     if (S.hp <= 0) die();
   }
@@ -537,9 +562,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     e.seeT -= dt;
     if (e.seeT <= 0) {
       e.seeT = 0.2 + Math.random() * 0.1;
-      let see = dist < 85 && !S.dead && lineClear(e.x, e.z, px, pz);
-      // the dark and the rain: he sees you at fifty metres, or at any range if you have just fired
-      if (see && dist > 52 && S.time - lastShotAt > 1.2) see = false;
+      let see = dist < 85 && !S.dead && lineClear(e.x, e.z, px, pz) && !nades.smokeBlocks(e.x, e.z, px, pz);
+      // the dark and the rain: he sees you at fifty metres under working floods,
+      // half that where they are shot out, at any range if you have just fired
+      // or the lightning lights the yard
+      const lit = lamps ? lamps.lightAt(px, pz) : 1;
+      const range = (24 + 28 * lit) * (1 - 0.18 * (player.crouch ?? 0)) * (1.2 - 0.2 * stormK);
+      if (see && dist > range && S.time - lastShotAt > 1.2 && stormFlash < 0.25) see = false;
       if (see && !e.sees && S.time - e.spotted > 8) {
         e.spotted = S.time;
         e.lastSeen.set(px, 0, pz);
@@ -669,6 +698,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     pushOutSolid(tmpV);
     e.x = tmpV.x;
     e.z = tmpV.z;
+    doors?.bump(e.x, e.z, S.time);
     // stuck? ask for a new path (out of cover, if that is where he was going)
     e.stuck += dt;
     if (e.stuck > 1) {
@@ -691,6 +721,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     for (let pass = 0; pass < 2; pass++) {
       let hit = false;
       for (const b of solids) {
+        if (b.off) continue;
         const wx = p.x - b.cx, wz = p.z - b.cz;
         if (Math.abs(wx) > b.reach + 0.4 || Math.abs(wz) > b.reach + 0.4) continue;
         let lx = wx * b.c - wz * b.s, lz = wx * b.s + wz * b.c;
@@ -713,6 +744,76 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       if (!hit) break;
     }
   };
+
+  // ------------------------------------------------------------ grenades (grenades.js)
+  const nades = createGrenades({
+    scene, mats, fx, sound, rayWall, wallN,
+    hear: (x, z) => ({ dist: Math.hypot(x - player.position.x, z - player.position.z), pan: panFor(x, z) }),
+  });
+  const throwDir = V(0, 0, 0), throwP = V(0, 0, 0);
+  function throwGrenade(kind = "frag") {
+    if (S.dead || S.paused || S.throwT >= 0 || S.reloadT >= 0) return false;
+    if (S[kind] <= 0) {
+      hud.toast(kind === "frag" ? "SIN GRANADAS · llegan con la próxima oleada" : "SIN HUMO · llega con la próxima oleada", 1.4);
+      return false;
+    }
+    S[kind]--;
+    S.throwT = 0;
+    S.throwKind = kind;
+    S.thrown = false;
+    sound.pin?.();
+    player.aiming = false;
+    hud.setAimButton(false);
+    return true;
+  }
+  function releaseGrenade() {
+    S.thrown = true;
+    throwDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    if (hero && player.thirdPerson && hero.handL) hero.handL(throwP);
+    else {
+      cam.getWorldPosition(throwP);
+      throwP.addScaledVector(throwDir, 0.35).add(V(Math.cos(player.yaw) * 0.18, -0.15, -Math.sin(player.yaw) * 0.18));
+    }
+    // (not out through a wall the hand is up against)
+    const t = rayWall(player.position.x, player.position.z, throwP.x - player.position.x, throwP.z - player.position.z, 1);
+    if (t < 1) throwP.set(player.position.x, throwP.y, player.position.z);
+    const v = throwDir.clone().multiplyScalar(S.throwKind === "frag" ? 15 : 13.5).add(V(0, 3.2, 0)).addScaledVector(player.velocity, 0.6);
+    nades.throw(S.throwKind, throwP, v);
+  }
+  /** A frag went off at p: whoever it can see is hurt, the loose things fly, the view shakes. */
+  function blast(p) {
+    for (const e of enemies) {
+      if (!e.alive) continue;
+      const d = Math.hypot(e.x - p.x, 1 - p.y, e.z - p.z);
+      if (d > 8.5 || !lineClear(p.x, p.z, e.x, e.z)) continue;
+      const dmg = 200 * Math.pow(1 - d / 8.5, 1.25);
+      e.hp -= dmg;
+      // the blast's way, in his own frame
+      const bx = e.x - p.x, bz = e.z - p.z, bl = Math.hypot(bx, bz) || 1;
+      const c = Math.cos(e.yaw), sn = Math.sin(e.yaw);
+      const lx = (bx / bl) * c - (bz / bl) * sn, lz = (bx / bl) * sn + (bz / bl) * c;
+      if (e.hp <= 0) {
+        killEnemy(e, V(lx, 0, lz), false);
+        S.nadeKills++;
+        hud.hitMarker(true, false);
+        sound.hitConfirm(true, false);
+      } else {
+        e.sol.flinch(clamp(-lx * 2, -1, 1));
+        e.stagger = 0.8;
+        e.lastSeen.set(player.position.x, 0, player.position.z);
+        e.repath = Math.min(e.repath, 0.3);
+        hud.hitMarker(false, false);
+      }
+    }
+    const pd = Math.hypot(player.position.x - p.x, 1 - p.y, player.position.z - p.z);
+    if (pd < 7.5 && lineClear(p.x, p.z, player.position.x, player.position.z)) hurtPlayer(Math.round(120 * Math.pow(1 - pd / 7.5, 1.2)), p.x, p.z);
+    const k = clamp(1.4 - pd / 18, 0, 1.2);
+    player.shake?.(k);
+    player.jolt?.(0.01 * k, (Math.random() - 0.5) * 0.02 * k, (Math.random() - 0.5) * 0.05 * k, 0);
+    if (pd < 25) haptics?.hurt(20 * k);
+    hud.suppress?.(0.4 * k);
+    props?.blast(p, 80, 7.5);
+  }
 
   // ------------------------------------------------------------ the player's rifle
   let lastShotAt = -99;
@@ -755,6 +856,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.spread = Math.min(1, S.spread + 0.11);
     cam.getWorldPosition(rayOrigin);
     camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
+    const third = hero && player.thirdPerson;
+    if (third) {
+      // behind the body the round still goes where the crosshair is, but it
+      // starts level with the body: nothing between the lens and the back is hit
+      const t0 = (player.position.x - rayOrigin.x) * camDir.x + (player.eyeHeight - rayOrigin.y) * camDir.y + (player.position.z - rayOrigin.z) * camDir.z;
+      if (t0 > 0) rayOrigin.addScaledVector(camDir, t0);
+    }
     // a random point in the cone
     const r = Math.sqrt(Math.random()) * cone, a = Math.random() * Math.PI * 2;
     const right = V(1, 0, 0).applyQuaternion(cam.quaternion), up = V(0, 1, 0).applyQuaternion(cam.quaternion);
@@ -763,7 +871,26 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     let tBest = TUNE.range, surface = null;
     // (the yard's solids have no height of their own: a shot that climbs above the stacks passes over them)
     const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, TUNE.range);
-    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) (tBest = tw), (surface = "metal"), wallNrm.set(wallN.x, 0, wallN.z);
+    let pierce = -1; // where a round that went through a box came out of it
+    if (tw < TUNE.range && rayOrigin.y + rayDir.y * tw < 9) {
+      (tBest = tw), (surface = "metal"), wallNrm.set(wallN.x, 0, wallN.z);
+      // a box is two skins of 2 mm corrugated steel with air between: a rifle
+      // round goes through both across its width, not along its length
+      const b = wallHit.b, exit = wallHit.exit;
+      if (b?.pen && exit - tw < 3.4) {
+        // the hole in: sparks where it went in, a bright flake out the far side
+        tmpV.copy(rayOrigin).addScaledVector(rayDir, tw);
+        if (tw < 40) fx.impact(tmpV, wallNrm, "metal", rayDir);
+        const ex = rayOrigin.x + rayDir.x * exit, ez = rayOrigin.z + rayDir.z * exit;
+        if (exit < 40) fx.impact(tmpV.copy(rayOrigin).addScaledVector(rayDir, exit), rayDir, "metal", rayDir);
+        const t2 = rayWall(ex, ez, rayDir.x, rayDir.z, TUNE.range - exit, b);
+        pierce = exit;
+        tBest = exit + t2;
+        surface = tBest < TUNE.range && rayOrigin.y + rayDir.y * tBest < 9 ? "metal" : null;
+        if (surface) wallNrm.set(wallN.x, 0, wallN.z);
+        else tBest = Math.min(tBest, TUNE.range);
+      }
+    }
     if (rayDir.y < -1e-4 && -rayOrigin.y / rayDir.y < tBest) (tBest = -rayOrigin.y / rayDir.y), (surface = "ground");
     let target = null, part = null;
     for (const e of enemies) {
@@ -781,9 +908,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     // the loose things on the apron (physprops.js): a round that meets one first pushes it
     const prop = props?.raycast(rayOrigin, rayDir, tBest);
     if (prop) (tBest = prop.t), (target = null), (surface = "prop");
+    // a floodhead up on its mast
+    const lamp = lamps?.raycast(rayOrigin, rayDir, tBest);
+    if (lamp) (tBest = lamp.t), (target = null), (surface = "lamp");
     hitP.copy(rayOrigin).addScaledVector(rayDir, tBest);
     // where the muzzle is drawn, carried into the world (effects.js)
-    fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
+    if (third) hero.muzzle.getWorldPosition(muzzleW);
+    else fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
     // every fourth round in the magazine is a tracer
     if (tBest > 4 && S.shots % 4 === 0) fx.tracer(muzzleW, hitP, { speed: 520 });
     // effects and damage
@@ -791,6 +922,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       S.hits++;
       let dmg = part === "head" ? TUNE.dmgHead : part === "torso" ? TUNE.dmgTorso : TUNE.dmgLimb;
       dmg *= rnd(0.9, 1.1);
+      // through steel the round arrives slowed and tumbling
+      const through = pierce > 0 && tBest > pierce;
+      if (through) dmg *= 0.55;
+      if (target.hp - dmg <= 0) (through && S.wallbangs++), (player.slideAmount > 0.2 && S.slideKills++);
       target.hp -= dmg;
       fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
       sound.impact(tBest, panFor(target.x, target.z), "body");
@@ -810,6 +945,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         target.sees = true;
         target.seeT = 0.5;
       }
+    } else if (surface === "lamp") {
+      if (lamps.shoot(lamp.head, hitP, tBest)) {
+        S.lightsOut++;
+        hud.toast("REFLECTOR APAGADO · ZONA A OSCURAS", 1.6);
+      }
     } else if (surface === "prop") {
       const kind = props.shoot(prop, rayDir);
       fx.impact(hitP, prop.normal, kind, rayDir);
@@ -825,8 +965,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     player.jolt(rnd(0.010, 0.016) * k, rnd(-0.005, 0.005) * k, rnd(-0.004, 0.004), 0.45);
     player.shake?.(0.35 * k);
     vm.fire(S.mag === 0);
+    hero?.fire();
     haptics?.fire();
-    fx.casing(vm.eject);
+    if (third) fx.worldCasing(hero.eject);
+    else fx.casing(vm.eject);
     S.inRow = S.time - lastRoundAt < 0.2 ? S.inRow + 1 : 1;
     lastRoundAt = S.time;
     sound.shot(0, 0, true);
@@ -839,7 +981,28 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   }
   let lastRoundAt = -9, smokeT = 0, heat = 0, dryToldAt = -9;
 
+  // what the challenges count (challenges.js): told as it happens, so a
+  // challenge done mid-game says so at once
+  const TRACKED = ["kills", "headshots", "nadeKills", "wallbangs", "lightsOut", "slideKills", "boxKills"];
+  const told = Object.fromEntries(TRACKED.map((k) => [k, 0]));
+  let toldWave = 0;
+  function tellProgress() {
+    const won = [];
+    for (const k of TRACKED)
+      if (S[k] > told[k]) {
+        won.push(...progress.add(k, S[k] - told[k]));
+        told[k] = S[k];
+      }
+    if (S.wave > toldWave) (won.push(...progress.best("wave", S.wave)), (toldWave = S.wave));
+    for (const c of won) announce(c);
+  }
+  const announce = (c) => {
+    hud.toast(`DESAFÍO «${c.name.toUpperCase()}» · ${progress.rewardName(c).toUpperCase()} DESBLOQUEADO`, 3.2);
+    sound.hitConfirm?.(true, true);
+  };
+
   function killEnemy(e, dir = V(0, 0, -1), head = false) {
+    if (doors?.inside(player.position.x, player.position.z)) S.boxKills++;
     e.alive = false;
     e.hp = 0;
     e.deadT = 0;
@@ -851,7 +1014,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   const corpses = [];
 
   function startReload() {
-    if (S.dead || S.reloadT >= 0 || S.mag >= TUNE.mag + 1 || S.reserve <= 0 || vm.reloading) return;
+    if (S.dead || S.reloadT >= 0 || S.throwT >= 0 || S.mag >= TUNE.mag + 1 || S.reserve <= 0 || vm.reloading) return;
     // with a round still in the chamber it is a quick change; empty, the bolt has to be sent home too
     const dry = S.mag === 0;
     S.reloadT = 0;
@@ -883,6 +1046,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2);
     S.hp = Math.min(TUNE.playerHP, S.hp + 40);
     S.reserve = TUNE.reserve;
+    S.frag = Math.min(3, S.frag + 1);
+    S.smoke = Math.min(3, S.smoke + 1);
     if (S.reloadT < 0) (S.mag = Math.max(S.mag, TUNE.mag)), vm.refill?.();
   }
 
@@ -900,7 +1065,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     S.wave = 0;
     S.queue = 0;
     S.between = 2.5;
-    S.kills = S.shots = S.hits = S.headshots = 0;
+    S.kills = S.shots = S.hits = S.headshots = S.nadeKills = S.wallbangs = S.lightsOut = S.slideKills = S.boxKills = 0;
+    for (const k of TRACKED) told[k] = 0;
+    S.frag = S.smoke = 2;
+    S.throwT = -1;
+    nades.clear();
+    lamps?.reset();
+    doors?.reset();
     S.startedAt = S.time;
     for (const e of enemies) {
       e.alive = false;
@@ -922,6 +1093,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     restart,
     reload: startReload,
     vmEvent,
+    /** The weather now (main.js): the lightning's flash 0..1 and the storm's swell. */
+    weather(flash, k) {
+      stormFlash = flash;
+      stormK = k;
+      // a strike lights every soldier on the apron for a moment: the radar marks them
+      if (flash > 0.45) for (const e of enemies) if (e.alive) e.flashT = 1;
+    },
     pause(v) {
       S.paused = v ?? !S.paused;
       return S.paused;
@@ -945,9 +1123,14 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     killAll() {
       for (const e of enemies) if (e.alive) killEnemy(e);
     },
-    findPath,
     lineClear,
     rayWall,
+    throwGrenade,
+    nades,
+    /** A throw under way: 0..1, or -1. */
+    get throwing() {
+      return S.throwT >= 0 ? Math.min(1, S.throwT / THROW_T) : -1;
+    },
     nav: { blocked, NX, NZ, GRID },
     /** A path of (x, z) points through the yard, or null (bench.js). */
     findPath,
@@ -974,7 +1157,16 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
           S.reloadT = -1;
         }
       }
-      if (!S.dead && hud.state.firing && S.reloadT < 0 && S.cooldown <= 0) {
+      if (S.throwT >= 0) {
+        S.throwT += dt;
+        if (!S.thrown && S.throwT >= RELEASE_T && !S.dead) releaseGrenade();
+        if (S.throwT >= THROW_T || S.dead) S.throwT = -1;
+      }
+      nades.update(dt, blast);
+      lamps?.update(dt);
+      tellProgress();
+      doors?.update(dt, player.position);
+      if (!S.dead && hud.state.firing && S.reloadT < 0 && S.cooldown <= 0 && S.throwT < 0) {
         if (S.mag > 0) fireRound();
         else {
           sound.empty();
@@ -988,7 +1180,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         }
       }
       if (!S.dead && S.mag === 0 && S.reloadT < 0 && S.reserve > 0 && !hud.state.firing) startReload();
-      vm.lowered = !S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0;
+      vm.lowered = (!S.dead && S.mag === 0 && S.reserve <= 0 && S.reloadT < 0) || S.throwT >= 0;
+      if (S.frag !== shownNades[0] || S.smoke !== shownNades[1]) (shownNades[0] = S.frag), (shownNades[1] = S.smoke), hud.setGrenades?.(S.frag, S.smoke);
       // ---- the player
       S.sinceHit += dt;
       if (!S.dead && S.sinceHit > TUNE.regenAfter && S.hp < TUNE.playerHP) S.hp = Math.min(TUNE.playerHP, S.hp + TUNE.regenRate * dt);
@@ -996,6 +1189,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         S.deadT += dt;
         if (S.deadT > 1.4 && !deathShown) {
           deathShown = true;
+          tellProgress();
+          if (S.kills >= 10 && S.shots > 0 && S.hits / S.shots >= 0.45) for (const c of progress.add("accGames")) announce(c);
           hud.showDeath(records.save({ wave: S.wave, kills: S.kills, headshots: S.headshots, shots: S.shots, hits: S.hits, time: S.time - S.startedAt }), S.shots);
         }
       } else deathShown = false;
@@ -1065,7 +1260,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       smokeT -= dt;
       if (heat > 0.15 && smokeT <= 0 && S.time - lastRoundAt < 4) {
         smokeT = 0.09;
-        fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
+        if (hero && player.thirdPerson) hero.muzzle.getWorldPosition(muzzleW);
+        else fx.heldToWorld(vm.muzzle, vm.cam, muzzleW);
         camDir.set(0, 0, -1).applyQuaternion(cam.quaternion);
         fx.muzzleSmoke(muzzleW, camDir, Math.min(1, heat - 0.15));
       }
@@ -1085,3 +1281,4 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   // (deathShown lives in the closure above)
 }
 let deathShown = false;
+const shownNades = [-1, -1];

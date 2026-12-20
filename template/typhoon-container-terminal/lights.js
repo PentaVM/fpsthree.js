@@ -185,6 +185,10 @@ export function buildLights({ scene, list, quality, channels }) {
       }
       return changed;
     },
+    /** Put every flood back on its light at the next update (one went out). */
+    refresh() {
+      assigned = [];
+    },
     shadowCount,
   };
 }

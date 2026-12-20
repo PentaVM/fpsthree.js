@@ -174,7 +174,7 @@ export function buildYard({ scene, atlas, codes, env, uniforms, lines, rand, lod
   const colliders = [];
   for (const s of stacks) {
     if (!s.tiers) continue;
-    colliders.push({ x0: s.x - FT40.L / 2 - 0.05, x1: s.x + FT40.L / 2 + 0.05, z0: s.z - FT40.W / 2 - 0.05, z1: s.z + FT40.W / 2 + 0.05 });
+    colliders.push({ x0: s.x - FT40.L / 2 - 0.05, x1: s.x + FT40.L / 2 + 0.05, z0: s.z - FT40.W / 2 - 0.05, z1: s.z + FT40.W / 2 + 0.05, pen: true });
   }
   return { stacks, meshes, colliders, update, lod: () => ({ near: near.count, far: far.count }), count: boxes.detailed.length + boxes.simple.length + boxes.reefer.length };
 }

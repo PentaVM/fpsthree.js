@@ -65,18 +65,56 @@ export const CURL = {
   Lmag: { fingers: [[0.9, 1.0, 0.6], [1.0, 1.1, 0.7], [1.05, 1.15, 0.7], [1.1, 1.1, 0.7]], thumb: [0.4, 0.4, 0.3], roll: 0.55 },
   open: { fingers: [[0.2, 0.25, 0.15], [0.25, 0.3, 0.2], [0.3, 0.35, 0.2], [0.35, 0.35, 0.2]], thumb: [0.1, 0.1, 0.1], roll: 0.55 },
 };
-const pose = (c) => ({ ...POSE0, palm: () => V(0, 0, 0), roll: c.roll, fingers: c.fingers, thumb: c.thumb });
+export const pose = (c) => ({ ...POSE0, palm: () => V(0, 0, 0), roll: c.roll, fingers: c.fingers, thumb: c.thumb });
 
 // ---------------------------------------------------------------- the skeleton
-function rig(inner, wrapper) {
-  const bone = (n) => inner.getObjectByName("CC_Base_" + n);
-  const B = {
-    hip: bone("Hip_01"), waist: bone("Waist_033"), sp1: bone("Spine01_034"), sp2: bone("Spine02_035"), head: bone("Head_038"),
-    thighL: bone("L_Thigh_03"), calfL: bone("L_Calf_04"), footL: bone("L_Foot_05"),
-    thighR: bone("R_Thigh_018"), calfR: bone("R_Calf_021"), footR: bone("R_Foot_022"),
-    clavL: bone("L_Clavicle_049"), clavR: bone("R_Clavicle_073"),
-    upL: bone("L_Upperarm_050"), upR: bone("R_Upperarm_074"),
-  };
+// A skeleton's names: the bones the code poses, by their role. CC: this
+// soldier (CC_Base_ bones); VALVE: a ValveBiped skeleton (assets/character.glb,
+// character.js). Both models stand y up and face +z, so the same turns pose both.
+export const CC = {
+  find: (inner) => (n) => inner.getObjectByName("CC_Base_" + n),
+  B: {
+    hip: "Hip_01", waist: "Waist_033", sp1: "Spine01_034", sp2: "Spine02_035", head: "Head_038",
+    thighL: "L_Thigh_03", calfL: "L_Calf_04", footL: "L_Foot_05",
+    thighR: "R_Thigh_018", calfR: "R_Calf_021", footR: "R_Foot_022",
+    clavL: "L_Clavicle_049", clavR: "R_Clavicle_073",
+    upL: "L_Upperarm_050", upR: "R_Upperarm_074",
+  },
+  arm: {
+    L: { S: "L_Upperarm_050", E: "L_Forearm_051", H: "L_Hand_055",
+      fingers: [["Index1_059", "Index2_060", "Index3_061"], ["Mid1_056", "Mid2_057", "Mid3_058"], ["Ring1_062", "Ring2_063", "Ring3_064"], ["Pinky1_065", "Pinky2_066", "Pinky3_067"], ["Thumb1_068", "Thumb2_069", "Thumb3_070"]].map((c) => c.map((n) => "L_" + n)) },
+    R: { S: "R_Upperarm_074", E: "R_Forearm_077", H: "R_Hand_081",
+      fingers: [["Index1_091", "Index2_092", "Index3_093"], ["Mid1_082", "Mid2_083", "Mid3_084"], ["Ring1_085", "Ring2_086", "Ring3_087"], ["Pinky1_094", "Pinky2_095", "Pinky3_096"], ["Thumb1_088", "Thumb2_089", "Thumb3_090"]].map((c) => c.map((n) => "R_" + n)) },
+  },
+};
+// (three.js drops the dots from node names: ValveBiped.Bip01_Pelvis is ValveBipedBip01_Pelvis)
+const squash = (n) => n.replace(/[^A-Za-z0-9]/g, "").toLowerCase();
+const vbFingers = (side, a) => a.map((k) => [0, 1, 2].map((j) => `${side}_Finger${k}${j || ""}_0${(side === "L" ? FL : FR)[k] + j}`));
+const FL = { 1: 46, 2: 43, 3: 40, 4: 37, 0: 49 }, FR = { 1: 22, 2: 19, 3: 16, 4: 13, 0: 25 };
+export const VALVE = {
+  find: (inner) => {
+    const map = new Map();
+    inner.traverse((o) => o.isBone && map.set(squash(o.name), o));
+    return (n) => map.get(squash("ValveBiped.Bip01_" + n));
+  },
+  B: {
+    hip: "Pelvis_00", waist: "Spine_01", sp1: "Spine1_02", sp1b: "Spine2_03", sp2: "Spine4_04", neck: "Neck1_05", head: "Head1_06",
+    thighL: "L_Thigh_075", calfL: "L_Calf_076", footL: "L_Foot_077",
+    thighR: "R_Thigh_071", calfR: "R_Calf_072", footR: "R_Foot_073",
+    clavL: "L_Clavicle_032", clavR: "R_Clavicle_08",
+    upL: "L_UpperArm_033", upR: "R_UpperArm_09",
+    wristL: "L_Wrist_053", wristR: "R_Wrist_029", ulnaL: "L_Ulna_052", ulnaR: "R_Ulna_028",
+  },
+  arm: {
+    L: { S: "L_UpperArm_033", E: "L_Forearm_034", H: "L_Hand_035", fingers: vbFingers("L", [1, 2, 3, 4, 0]) },
+    R: { S: "R_UpperArm_09", E: "R_Forearm_010", H: "R_Hand_011", fingers: vbFingers("R", [1, 2, 3, 4, 0]) },
+  },
+};
+
+export function rig(inner, wrapper, P = CC) {
+  const bone = P.find(inner);
+  const B = {};
+  for (const [k, n] of Object.entries(P.B)) B[k] = bone(n) ?? null;
   const inv = inner.matrixWorld.clone().invert();
   const rel = new THREE.Matrix4(), rp = new THREE.Vector3(), rq = new THREE.Quaternion(), rs = new THREE.Vector3();
   const restW = new Map(), restL = new Map(), restP = new Map(), restPos = new Map();
@@ -97,15 +135,12 @@ function rig(inner, wrapper) {
     b.quaternion.copy(Pr).invert().multiply(qa).multiply(Pr).multiply(restL.get(b));
   };
   const mkArm = (side) => {
-    const p = side === "L" ? "L_" : "R_";
     const sign = side === "L" ? +1 : -1;
-    const H = bone(p + "Hand_0" + (side === "L" ? "55" : "81"));
-    const names = side === "L"
-      ? [["Index1_059", "Index2_060", "Index3_061"], ["Mid1_056", "Mid2_057", "Mid3_058"], ["Ring1_062", "Ring2_063", "Ring3_064"], ["Pinky1_065", "Pinky2_066", "Pinky3_067"], ["Thumb1_068", "Thumb2_069", "Thumb3_070"]]
-      : [["Index1_091", "Index2_092", "Index3_093"], ["Mid1_082", "Mid2_083", "Mid3_084"], ["Ring1_085", "Ring2_086", "Ring3_087"], ["Pinky1_094", "Pinky2_095", "Pinky3_096"], ["Thumb1_088", "Thumb2_089", "Thumb3_090"]];
-    const fingers = names.map((c) => c.map((n) => bone(p + n)));
-    const S = bone(p + (side === "L" ? "Upperarm_050" : "Upperarm_074"));
-    const E = bone(p + (side === "L" ? "Forearm_051" : "Forearm_077"));
+    const A = P.arm[side];
+    const H = bone(A.H);
+    const fingers = A.fingers.map((c) => c.map((n) => bone(n)));
+    const S = bone(A.S);
+    const E = bone(A.E);
     // the hand's own frame at rest: fingers toward the knuckles, the palm's normal from the thumb's side
     const f0 = restP.get(fingers[1][0]).clone().sub(restP.get(H)).normalize();
     const t = restP.get(fingers[4][0]).clone().sub(restP.get(fingers[1][0]));
@@ -120,16 +155,33 @@ function rig(inner, wrapper) {
     };
     return arm;
   };
+  // the hips' "up" in their parent's own space, one model unit long: hipDrop
+  // lowers them by metres, whatever the skeleton's units and axes
+  const hipUp = (() => {
+    const pm = new THREE.Matrix4().multiplyMatrices(inv, B.hip.parent.matrixWorld);
+    const r = new THREE.Matrix3().setFromMatrix4(pm).invert();
+    return V(0, 1, 0).applyMatrix3(r);
+  })();
+  const hipRest = restPos.get(B.hip).clone();
+  const unit = wrapper.scale.x; // metres per model unit
+  const hipDrop = (m, side = 0, fwd = 0) => {
+    B.hip.position.copy(hipRest).addScaledVector(hipUp, -m / unit);
+    if (side || fwd) {
+      const pm = new THREE.Matrix4().multiplyMatrices(inv, B.hip.parent.matrixWorld);
+      const r = new THREE.Matrix3().setFromMatrix4(pm).invert();
+      B.hip.position.add(V(side / unit, 0, fwd / unit).applyMatrix3(r));
+    }
+  };
   /** A bone's place in the wrapper's parent's space, as posed now. */
   const where = (b, out = V(0, 0, 0)) => {
     rel.multiplyMatrices(inner.matrixWorld.clone().invert(), b.matrixWorld).decompose(rp, rq, rs);
     return out.copy(rp).applyMatrix4(wrapper.matrix);
   };
-  return { bone, B, restW, restL, restP, restPos, rot, mkArm, where };
+  return { bone, B, restW, restL, restP, restPos, rot, mkArm, where, hipDrop };
 }
 
 /** A stride: thighs swing, knees bend, feet roll; the hips bob. phase in radians, A 0..1. */
-function stride(R, phase, A, crouch = 0) {
+export function stride(R, phase, A, crouch = 0) {
   const { B, rot } = R;
   const swing = Math.sin(phase) * 0.55 * A;
   const kneeL = Math.max(0, -Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1;

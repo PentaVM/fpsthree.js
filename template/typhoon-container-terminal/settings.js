@@ -4,6 +4,8 @@
 // them. Every change is told to whoever listens.
 
 // (v2: the defaults went back to the camera's own look; older saved values are left behind)
+import { CAMOS, RETICLES } from "./challenges.js";
+
 const KEY = "tifon.settings.v2";
 
 /** Each setting: default, and for the menu its label, section and range or choices. */
@@ -22,6 +24,9 @@ export const SPEC = {
   bloom: { def: 1, sec: "Gráficos", label: "Resplandor de luces", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   scopeBlur: { def: 1, sec: "Gráficos", label: "Desenfoque alrededor de la mira", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   // ---- view and weapon
+  view: { def: 1, sec: "Vista y arma", label: "Cámara", choices: [[1, "Tercera persona (dinámica)"], [0, "Primera persona"]] },
+  tpDist: { def: 1, sec: "Vista y arma", label: "Distancia de la cámara (3ª persona)", min: 0.7, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  shoulder: { def: 1, sec: "Vista y arma", label: "Hombro (3ª persona)", choices: [[1, "Derecho"], [-1, "Izquierdo"]] },
   fov: { def: 104, sec: "Vista y arma", label: "Campo de visión", min: 85, max: 115, step: 1, fmt: (v) => v + "°" },
   carry: { def: 2, sec: "Vista y arma", label: "Posición del arma", choices: [[0, "Alta"], [1, "Estándar"], [2, "Compacta"], [3, "Baja (lista)"]] },
   sight: { def: 0, sec: "Vista y arma", label: "Mira al apuntar", choices: [[0, "Telescópica 3,6×"], [1, "Holográfica (telescópica al costado)"]] },
@@ -46,6 +51,9 @@ export const SPEC = {
   hudScale: { def: 1, sec: "Interfaz", label: "Tamaño de la interfaz", min: 0.75, max: 1.4, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   hudOpacity: { def: 0.9, sec: "Interfaz", label: "Opacidad de los botones", min: 0.25, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   fps: { def: false, sec: "Interfaz", label: "Mostrar FPS" },
+  // ---- what the challenges unlock (challenges.js): a locked choice shows, greyed
+  camo: { def: "none", sec: "Desafíos", label: "Camuflaje del fusil", choices: Object.entries(CAMOS).map(([k, c]) => [k, c.name]), locks: "camo" },
+  reticle: { def: "cross", sec: "Desafíos", label: "Retícula de cadera", choices: Object.entries(RETICLES).map(([k, c]) => [k, c.name]), locks: "reticle" },
 };
 
 const listeners = new Set();

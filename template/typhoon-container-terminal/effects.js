@@ -164,6 +164,12 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
   const CARDS = 220;
   const cards = litCards({ map: smokeMap, uniforms, max: CARDS });
   scene.add(cards.mesh);
+  // the grenades' smoke: big, slow, long-lived cards in a pool of their own
+  // (the impacts' puffs come and go too fast to share one with them)
+  const CLOUDS = 260;
+  const clouds = litCards({ map: smokeMap, uniforms, max: CLOUDS });
+  scene.add(clouds.mesh);
+  const cloudList = [];
   const dropMap = mats.dotMap;
   const DROPS = 260;
   const drops = litCards({ map: dropMap, uniforms, max: DROPS });
@@ -335,6 +341,15 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
       h.t = 0;
       h.m.visible = true;
     },
+    /** A spent case out of a port drawn in the world (the third-person rifle): straight into the world's cases. */
+    worldCasing(eject) {
+      eject.updateWorldMatrix(true, false);
+      const q = eject.getWorldQuaternion(new THREE.Quaternion());
+      if (cases.length >= MAXCASE) cases.shift();
+      const v = V(rnd(2.2, 3.2), rnd(1.0, 1.8), rnd(0.2, 0.8)).applyQuaternion(q);
+      const w = V(rnd(-30, -18), rnd(-8, 8), rnd(-6, 6)).applyQuaternion(q);
+      cases.push({ p: V().setFromMatrixPosition(eject.matrixWorld), q: q.multiply(Q.setFromEuler(E.set(0, 0, -Math.PI / 2))), v, w, rest: false, bounces: 0 });
+    },
     /** The magazine let go in a reload: its world matrix and velocity; loaded: rounds still in it. */
     dropMagazine(matrixWorld, vel, loaded = false) {
       const m = mags[magI++ % mags.length];
@@ -346,6 +361,42 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
       m.rest = false;
       m.g.visible = true;
       m.g.userData.round.visible = loaded;
+    },
+    /** A card of grenade smoke: p, { v, s0, s1, grow (s to full size), life, hold (share of life at full), c, a, drag, rise }. */
+    cloud(p, o = {}) {
+      if (cloudList.length >= CLOUDS) cloudList.shift();
+      cloudList.push({ p: p.clone(), v: o.v ? o.v.clone() : V(), age: 0, life: o.life ?? 20, s0: o.s0 ?? 0.4, s1: o.s1 ?? 3, grow: o.grow ?? 3, hold: o.hold ?? 0.7, c: o.c ?? [0.6, 0.6, 0.6], a: o.a ?? 0.8, drag: o.drag ?? 1.2, rise: o.rise ?? 0.05, rot: Math.random() * 6.28, spin: rnd(-0.15, 0.15), glow: o.glow ?? 0 });
+    },
+    /** A frag going off at p: the flash, the fireball, the fragments and grit, the dust and the scorch. */
+    explosion(p) {
+      const g = tmp3.copy(p);
+      const ground = g.y < 0.6;
+      // the flash: a white-hot card that is gone in a blink
+      puff(tmp.copy(g).add(V(0, 0.4, 0)), { v: V(0, 0.5, 0), s0: 1.8, s1: 3.2, c: [0.5, 0.4, 0.3], a: 1, life: 0.12, glow: 30, drag: 1 });
+      for (let i = 0; i < 60; i++) {
+        const v = V(rnd(-1, 1), rnd(ground ? 0.05 : -1, 1), rnd(-1, 1)).normalize().multiplyScalar(rnd(10, 38));
+        spark(g, v, rnd(0.15, 0.7), rnd(2, 4), rnd(0.01, 0.02));
+      }
+      // the fireball: a few glowing cards, gone in a blink
+      for (let i = 0; i < 7; i++) puff(tmp.copy(g).add(V(rnd(-0.4, 0.4), rnd(0.1, 0.7), rnd(-0.4, 0.4))), { v: V(rnd(-2, 2), rnd(1, 3), rnd(-2, 2)), s0: 0.5, s1: rnd(1.6, 2.4), c: [0.35, 0.25, 0.18], a: 0.9, life: rnd(0.3, 0.5), glow: 6, drag: 6 });
+      // dust and smoke thrown up, dark, hanging a while
+      for (let i = 0; i < 14; i++) {
+        const a = Math.random() * 6.28, out = rnd(1, 4.5);
+        api.cloud(tmp.copy(g).add(V(rnd(-0.3, 0.3), rnd(0.2, 1.2), rnd(-0.3, 0.3))), { v: V(Math.cos(a) * out, rnd(0.8, 2.6), Math.sin(a) * out), s0: 0.6, s1: rnd(2.2, 3.6), grow: 1.2, life: rnd(4, 7), hold: 0.25, c: [0.5, 0.47, 0.44], a: 0.85, drag: 1.4, rise: 0.25 });
+      }
+      // grit and water out in a crown, falling back
+      for (let i = 0; i < 46; i++) {
+        const a = Math.random() * 6.28, up = rnd(2, 9), out = rnd(1.5, 7);
+        bit(g, V(Math.cos(a) * out, up, Math.sin(a) * out), { size: rnd(0.008, 0.02), c: Math.random() < 0.5 ? [0.22, 0.21, 0.2] : [0.5, 0.53, 0.56], a: 0.9, life: rnd(1.2, 2.2), stretch: 2 });
+      }
+      if (ground) decal("ground", tmp.set(g.x, 0.003, g.z), UP, rnd(0.9, 1.2));
+    },
+    /** A floodhead shot out at p: a blue-white arc flash, sparks and hot glass raining down. */
+    lampBurst(p) {
+      puff(tmp.copy(p), { v: V(0, 0, 0), s0: 1.2, s1: 2.4, c: [0.45, 0.5, 0.6], a: 1, life: 0.1, glow: 40, drag: 1 });
+      for (let i = 0; i < 50; i++) spark(p, V(rnd(-1, 1), rnd(-0.8, 0.6), rnd(-1, 1)).normalize().multiplyScalar(rnd(2, 9)), rnd(0.8, 2.2), rnd(1.5, 3), rnd(0.008, 0.016));
+      for (let i = 0; i < 26; i++) bit(p, V(rnd(-3, 3), rnd(-1, 2), rnd(-3, 3)), { size: rnd(0.008, 0.02), c: [0.7, 0.75, 0.8], a: 0.9, life: 3.2, stretch: 1 });
+      puff(tmp.copy(p), { v: V(rnd(-0.5, 0.5), 0.3, rnd(-0.5, 0.5)), s0: 0.4, s1: 2.2, c: [0.35, 0.34, 0.33], a: 0.6, life: 3, drag: 1 });
     },
     /** A round arriving at p, on a face whose normal is n. kind: "metal" | "ground" | "body" | "head". dir: the bullet's way. */
     impact(p, n, kind, dir) {
@@ -623,6 +674,47 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
       cards.alpha.needsUpdate = true;
       cards.glow.needsUpdate = true;
 
+      // ---- the grenades' smoke: slow, big, hanging
+      for (let i = cloudList.length - 1; i >= 0; i--) {
+        const p = cloudList[i];
+        p.age += dt;
+        if (p.age >= p.life) {
+          cloudList.splice(i, 1);
+          continue;
+        }
+        p.v.multiplyScalar(Math.exp(-dt * p.drag));
+        p.v.y += dt * p.rise * Math.max(0, 1 - p.age / 4);
+        p.v.x += dt * 0.12; // the gale takes it, slowly
+        p.p.addScaledVector(p.v, dt);
+        if (p.p.y < 0.4) (p.p.y = 0.4), (p.v.y = Math.max(0, p.v.y));
+        p.rot += p.spin * dt;
+        p.d = p.p.distanceToSquared(camPos);
+      }
+      cloudList.sort((a, b) => b.d - a.d);
+      n = 0;
+      for (const p of cloudList) {
+        const k = p.age / p.life;
+        const size = p.s0 + (p.s1 - p.s0) * (1 - Math.exp(-p.age / (p.grow * 0.4)));
+        Q.copy(camQuat).multiply(new THREE.Quaternion().setFromAxisAngle(V(0, 0, 1), p.rot));
+        M.compose(p.p, Q, S.set(size, size, 1));
+        clouds.mesh.setMatrixAt(n, M);
+        clouds.mesh.setColorAt(n, new THREE.Color(p.c[0], p.c[1], p.c[2]));
+        // in quickly, held, out slowly; thinner where the camera is inside it (no wall of grey at the lens)
+        const fade = k < p.hold ? 1 : Math.pow((1 - k) / (1 - p.hold), 1.3);
+        const near = Math.min(1, Math.sqrt(p.d) / Math.max(0.5, size * 0.6));
+        clouds.alpha.array[n] = p.a * Math.min(1, p.age * 3) * fade * (0.35 + 0.65 * near);
+        const gl = p.glow * Math.max(0, 1 - p.age * 3);
+        clouds.glow.array[n * 3] = gl * 4;
+        clouds.glow.array[n * 3 + 1] = gl * 2.2;
+        clouds.glow.array[n * 3 + 2] = gl * 0.8;
+        n++;
+      }
+      clouds.mesh.count = n;
+      clouds.mesh.instanceMatrix.needsUpdate = true;
+      if (clouds.mesh.instanceColor) clouds.mesh.instanceColor.needsUpdate = true;
+      clouds.alpha.needsUpdate = true;
+      clouds.glow.needsUpdate = true;
+
       // ---- droplets and grit: thrown, falling, stretched along their way
       for (let i = bits.length - 1; i >= 0; i--) {
         const b = bits[i];
@@ -668,7 +760,7 @@ export function createEffects({ scene, camera, mats, sound, uniforms }) {
       caseMesh.count = 0;
       for (const m of mags) (m.g.visible = false), (m.t = -1);
       for (const d of Object.values(decals)) (d.n = 0), (d.mesh.count = 0);
-      puffs.length = bits.length = sparks.length = tracers.length = 0;
+      puffs.length = bits.length = sparks.length = tracers.length = cloudList.length = 0;
     },
   };
   return api;

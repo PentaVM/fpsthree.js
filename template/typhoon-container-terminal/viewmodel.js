@@ -152,7 +152,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
   root.name = "viewmodel";
   camera.add(root);
 
-  const rifle = createRifle(mats, { scope: true, suppressor: true });
+  const rifle = createRifle(mats, { scope: true, suppressor: true, camo: true });
   root.add(rifle);
   const arms = createFirstPersonArms(mats);
   root.add(arms.group);
@@ -771,7 +771,7 @@ export function createViewmodel({ camera, mats, fx = null }) {
 // A suppressor keeps most of the fire inside: what shows is a small, short
 // star at its end, a hot glow in its ports, and the first shot after a pause
 // "pops" bigger (the oxygen in the cans burns).
-function suppressedFlash(mats) {
+export function suppressedFlash(mats) {
   const g = new THREE.Group();
   const star = new THREE.Mesh(new THREE.PlaneGeometry(0.09, 0.09), mats.flashStar);
   const star2 = star.clone();

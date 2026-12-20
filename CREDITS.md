@@ -11,6 +11,9 @@ y se quitaron el paseo automático, la tarjeta de título, el modo captura y las
 |---|---|---|---|
 | `ar15.glb` | [Ar15, free to use.](https://sketchfab.com/3d-models/ar15-free-to-use-bc9465e0a2744d6f9131f8e062dc29af) | [BlueOxel](https://sketchfab.com/BlueOxel) | **CC BY-SA 4.0** |
 | `soldier.glb` | [Soldier Full Tactical Gear](https://sketchfab.com/3d-models/soldier-full-tactical-gear-850593a8c7114c188395ba1849a66eb9) | [DanlyVostok](https://sketchfab.com/1799danly) | CC BY 4.0 |
+| `character.glb` | [CODMW2 - Custom Velikan gmod/garry's mod](https://sketchfab.com/3d-models/codmw2-custom-velikan-gmodgarrys-mod-26055dbe945549d5afdd4c421a73cc82) | [Someone](https://sketchfab.com/phamnguyenduyhieu9680) | CC BY 4.0 (según la página del modelo) |
+| `frag.glb` | [Grenade](https://sketchfab.com/3d-models/grenade-0d3ae94a74b747c7b725479acdd4fea2) | [DJMaesen](https://sketchfab.com/bumstrum) | CC BY 4.0 |
+| `smoke.glb` | [M18 Smoke Grenade](https://sketchfab.com/3d-models/m18-smoke-grenade-46343925ad0e47cf927e66da7953c372) | [Vanillatography](https://sketchfab.com/vanillatography) | CC BY 4.0 |
 
 Cambios hechos a los modelos:
 
@@ -27,6 +30,13 @@ Cambios hechos a los modelos:
   Los enemigos se posan por código (IK de brazos, zancada, dedos, caída al morir). Las animaciones del
   soldado no se usan. A `soldier.glb` se le añadió una versión simplificada para la distancia (mallas
   `LOD_*`: una por material, unidas y simplificadas con meshoptimizer, sobre el mismo esqueleto).
+- **Personaje del jugador (`character.glb`, tercera persona):** se juntaron sus 18 materiales en un solo
+  atlas de texturas (4096 px, WebP) y sus mallas en una, sobre el mismo esqueleto; **no se redujo ningún
+  triángulo** (141 313). Se comprimió con meshoptimizer. Se posa por código (IK de piernas y brazos, sin
+  sus animaciones). *Ojo:* el modelo parece un recurso de un videojuego comercial subido por un tercero;
+  la licencia CC BY de la página puede no ser válida. Si vas a publicar el juego, conviene cambiarlo.
+- **Granadas (`frag.glb`, `smoke.glb`):** texturas a WebP 1024 px; la de fragmentación pasó de material
+  especular/brillo a metal/rugosidad; de la de humo (tres granadas en el original) se dejó una.
 
 **Atención, CC BY-SA 4.0 (fusil):** exige dar crédito (arriba) y que las adaptaciones *del modelo* se compartan
 bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribución dentro del juego/tienda.

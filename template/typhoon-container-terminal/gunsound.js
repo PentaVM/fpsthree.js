@@ -169,6 +169,92 @@ export function createGunSound() {
       // the roll down the lanes, late and low
       burst(out, t + 0.22 + dist / 500, 0.9, 500, 90, 0.5, 0.18 * (0.4 + near), "lowpass");
     },
+    /** The pin pulled and the spoon flying off, then the arm's swing. */
+    pin() {
+      if (!live()) return;
+      const out = chain(0.15);
+      out.gain.value = 0.5;
+      const t = ctx.currentTime;
+      ring(out, t, 3100, 0.08, 0.09, [1, 1.7, 2.9]);
+      click(out, t + 0.12, 4200, 0.3, 0.02);
+      ring(out, t + 0.14, 1900, 0.06, 0.25, [1, 2.3, 4.1]); // the spoon, spinning off
+      burst(out, t + 0.32, 0.22, 900, 300, 0.7, 0.5, "lowpass"); // the swing
+    },
+    /** A grenade landing or bouncing off steel. vol 0..1. */
+    bounce(vol = 1, dist = 5, pan = 0, steel = false) {
+      if (!live() || vol < 0.05) return;
+      const out = chain(pan, 0.2);
+      out.gain.value = Math.min(1, vol) * 0.55 / (1 + dist * 0.08);
+      const t = ctx.currentTime;
+      if (steel) ring(out, t, 520 + Math.random() * 120, 0.2, 0.5, [1, 2.4, 3.9, 6.1]);
+      burst(out, t, 0.05, 1400, 500, 1.2, 0.7);
+      thump(out, t, 170, 80, 0.06, 0.6);
+    },
+    /** A frag going off: the crack of it, the blast, the yard rolling it back, the bits coming down. */
+    explosion(dist = 10, pan = 0) {
+      if (!live()) return;
+      const delay = Math.min(1.2, dist / 340);
+      const t = ctx.currentTime + delay;
+      const near = 1 / (1 + dist * 0.035);
+      const out = chain(pan, 1);
+      out.gain.value = Math.min(1, 1.25 * near);
+      const dull = 1 / (1 + dist / 40);
+      burst(out, t, 0.05, 7000 * dull + 900, 1500, 0.6, 1);
+      burst(out, t, 0.5, 2600 * dull + 300, 120, 0.5, 1);
+      burst(out, t + 0.01, 1.6, 700, 50, 0.4, 0.9, "lowpass");
+      thump(out, t, 70, 24, 0.7, 1);
+      thump(out, t + 0.02, 120, 40, 0.3, 0.7);
+      // the roll down the lanes
+      burst(out, t + 0.25 + dist / 400, 2.2, 400, 60, 0.4, 0.45, "lowpass");
+      // fragments and grit pattering down on the steel round about
+      for (let i = 0; i < 9; i++) ring(out, t + 0.35 + Math.random() * 1.1, 1500 + Math.random() * 2600, 0.025 * near, 0.12, [1, 2.2, 3.7]);
+    },
+    /** A floodlight shot out: the lamp's pop, the glass going, an arc's buzz, shards on the steel below. */
+    lampOut(dist = 30, pan = 0) {
+      if (!live()) return;
+      const t = ctx.currentTime + Math.min(0.3, dist / 340);
+      const out = chain(pan, 0.8);
+      out.gain.value = Math.min(1, 1.6 / (1 + dist * 0.03));
+      burst(out, t, 0.03, 5200, 2400, 0.8, 1);
+      thump(out, t, 140, 60, 0.12, 0.6);
+      burst(out, t + 0.01, 0.35, 7000, 3500, 1.5, 0.6, "highpass");
+      // the ballast arcing a moment
+      const o = ctx.createOscillator(), g = ctx.createGain();
+      o.type = "sawtooth";
+      o.frequency.value = 100;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.linearRampToValueAtTime(0.12, t + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      o.connect(g).connect(out);
+      o.start(t);
+      o.stop(t + 0.55);
+      for (let i = 0; i < 10; i++) ring(out, t + 0.9 + Math.random() * 1.2, 2600 + Math.random() * 3000, 0.02, 0.1, [1, 2.3, 4.1]);
+    },
+    /** A container's doors: the locking bars thrown, the hinges' groan, the leaves meeting the stops. */
+    door(open, dist = 1.5, pan = 0) {
+      if (!live()) return;
+      const out = chain(pan, 0.4);
+      out.gain.value = 0.7 / (1 + dist * 0.1);
+      const t = ctx.currentTime;
+      ring(out, t, 820, 0.12, 0.25, [1, 2.7, 4.4]); // the bars' handles
+      click(out, t + 0.05, 2200, 0.4, 0.03);
+      // the groan: a narrow band of noise bending in pitch
+      burst(out, t + 0.12, 0.7, open ? 380 : 520, open ? 520 : 340, 14, 0.5);
+      burst(out, t + 0.18, 0.5, 900, 1250, 18, 0.2);
+      // the end: steel on steel
+      ring(out, t + 0.85, open ? 180 : 140, 0.35, 0.9, [1, 2.1, 3.6, 5.3]);
+      thump(out, t + 0.85, open ? 110 : 90, 50, 0.15, 0.7);
+    },
+    /** A smoke grenade's hiss, rising and falling over its burn (s). */
+    smokeHiss(dist = 5, pan = 0, dur = 6) {
+      if (!live()) return;
+      const out = chain(pan, 0.1);
+      out.gain.value = 0.3 / (1 + dist * 0.08);
+      const t = ctx.currentTime;
+      click(out, t, 1800, 0.5, 0.04); // the fuse's pop
+      burst(out, t + 0.05, dur, 4200, 2600, 0.5, 0.5, "highpass");
+      burst(out, t + 0.05, dur * 0.7, 1500, 900, 0.8, 0.25);
+    },
     /** A round that goes by close: its sonic crack, then the whiz of it passing. */
     crack(pan = 0) {
       if (!live()) return;

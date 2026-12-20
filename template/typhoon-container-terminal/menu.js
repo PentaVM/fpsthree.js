@@ -3,6 +3,7 @@
 // once (settings.js tells main.js); the quality tier is applied on the next
 // start, which the panel offers.
 import { SPEC, settings } from "./settings.js";
+import { CHALLENGES, progress } from "./challenges.js";
 
 // Quick profiles (Gráficos): only what weighs on the frame rate; the look
 // (brightness, grain, lens…) stays as the player left it
@@ -34,7 +35,8 @@ export function createSettingsMenu(root, { onClose, onBench, onEditLayout } = {}
     const id = "set-" + key;
     const v = settings.get(key);
     if (s.choices) {
-      r.innerHTML = `<label for="${id}">${s.label}</label><select id="${id}">${s.choices.map(([val, name]) => `<option value="${val}"${val === v ? " selected" : ""}>${name}</option>`).join("")}</select>`;
+      const locked = (val) => s.locks && !progress.unlocked(s.locks, val);
+      r.innerHTML = `<label for="${id}">${s.label}</label><select id="${id}">${s.choices.map(([val, name]) => `<option value="${val}"${val === v ? " selected" : ""}${locked(val) ? " disabled" : ""}>${locked(val) ? "🔒 " : ""}${name}</option>`).join("")}</select>`;
       r.querySelector("select").addEventListener("change", (e) => {
         const raw = e.target.value;
         const val = typeof s.def === "number" ? Number(raw) : raw;
@@ -97,10 +99,20 @@ export function createSettingsMenu(root, { onClose, onBench, onEditLayout } = {}
       b.addEventListener("click", () => onEditLayout());
       list.append(b);
     }
+    if (current === "Desafíos") {
+      const box = document.createElement("div");
+      box.className = "challenges";
+      box.innerHTML = `<p class="note">${progress.count} de ${CHALLENGES.length} completados. Lo que ganas se elige arriba.</p>` +
+        CHALLENGES.map((c) => {
+          const { have, n, done } = progress.of(c);
+          return `<div class="ch${done ? " done" : ""}"><b>${done ? "✔ " : ""}${c.name}</b><span>${c.text}</span><i style="--p:${((have / n) * 100).toFixed(0)}%"></i><small>${done ? "Desbloqueado: " : `${have} / ${n} · `}${progress.rewardName(c)}</small></div>`;
+        }).join("");
+      list.append(box);
+    }
     if (current === "Controles") {
       const n = document.createElement("p");
       n.className = "note";
-      n.textContent = "Teclado: WASD mover · Mayús correr · C/Ctrl agacharse · clic derecho o Q apuntar · V cambiar de mira · B posición del arma · F revisar el arma · R recargar · Esc/P pausa. Táctil: toca la munición para revisar el arma. Mando: sticks, LT/L3 correr, B agacharse.";
+      n.textContent = "Teclado: WASD mover · Mayús correr · C/Ctrl agacharse (corriendo: deslizarse) · clic derecho o Z apuntar · Q/E asomarse · G granada · H humo · F abrir puerta o revisar el arma · T 1ª/3ª persona · X cambiar de hombro · V cambiar de mira · B posición del arma · R recargar · Esc/P pausa. Táctil: toca la munición para revisar el arma; ◀ ▶ para asomarse. Mando: sticks, LT/L3 correr, B agacharse.";
       list.append(n);
     }
   }

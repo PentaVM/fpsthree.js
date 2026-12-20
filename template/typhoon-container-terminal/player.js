@@ -69,6 +69,25 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   });
   // crouching: wanted (a toggle or a held key), and how far down the body is
   let crouchOn = false, crouchHeld = false, crouchK = 0, runLatched = false, runMoved = false, padCrouch = false;
+  // leaning out (Q/E, or the HUD's arrows): wanted side -1..1 and how far out the body is
+  let leanWant = 0, leanK = 0;
+  // a slide: crouching while running drops the body to the ground for a moment, carried on
+  const slide = { t: 0, dir: new THREE.Vector2(), v: 0, cool: 0 };
+  const SLIDE_T = 0.85;
+  let onSlide = null;
+  const trySlide = () => {
+    if (dead || slide.cool > 0 || speed < 3.6 || move.lengthSq() < 0.2) return false;
+    slide.t = SLIDE_T;
+    slide.v = Math.max(speed, RUN) * 1.3;
+    slide.dir.set(vel.x, vel.z);
+    if (slide.dir.lengthSq() < 1e-4) slide.dir.set(-Math.sin(yaw), -Math.cos(yaw));
+    slide.dir.normalize();
+    slide.cool = 1.2;
+    crouchOn = true;
+    runLatched = false;
+    onSlide?.();
+    return true;
+  };
   // recoil and hits kick the view: a spring that settles back, plus a share that stays
   const kick = { pitch: 0, yaw: 0, roll: 0, vp: 0, vy: 0, vr: 0 };
   // the body's motion as the camera feels it: velocity (world), sideways and forward
@@ -85,6 +104,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     keys.add(e.code);
     if (e.repeat) return;
     if (e.code === "KeyC" || e.code === "ControlLeft") {
+      if (trySlide()) return;
       if (cfg.crouchToggle) crouchOn = !crouchOn;
       else crouchHeld = true;
     }
@@ -116,7 +136,12 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
   const tmpQ = new THREE.Quaternion();
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
   let gustNow = 0;
+  // the storm's swell right now (main.js): squalls push harder than lulls
+  let windK = 1;
   return {
+    set windK(v) {
+      windK = v;
+    },
     get gust() {
       return gustNow;
     },
@@ -177,6 +202,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       if (crouchOn) runLatched = false;
     },
     toggleCrouch() {
+      if (trySlide()) return true;
       crouchOn = !(crouchOn || crouchHeld);
       crouchHeld = false;
       if (crouchOn) runLatched = false;
@@ -186,6 +212,23 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     get crouch() {
       return crouchK;
     },
+    /** Lean out to a side: -1 left, 0 straight, 1 right. */
+    set lean(v) {
+      leanWant = Math.max(-1, Math.min(1, v || 0));
+    },
+    /** How far out the body leans now, -1..1. */
+    get leanAmount() {
+      return leanK;
+    },
+    /** In a slide: 0..1 (how much of it is left, eased). */
+    get slideAmount() {
+      return slide.t > 0 ? Math.min(1, slide.t / 0.2, (SLIDE_T - slide.t) / 0.08 + 0.3) : 0;
+    },
+    set onSlide(f) {
+      onSlide = f;
+    },
+    /** The camera is behind the body (main.js): leaning and the chest's sway are the body's, not the lens's. */
+    thirdPerson: false,
     /** The run, latched by the HUD's button or a toggled key. */
     get runLatched() {
       return runLatched;
@@ -196,7 +239,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
     },
     /** Height of the chest camera now (for whoever aims at it). */
     get eyeHeight() {
-      return EYE - CROUCH_DROP * crouchK;
+      return EYE - CROUCH_DROP * crouchK - this.slideAmount * 0.38;
     },
     get aiming() {
       return aiming;
@@ -363,7 +406,16 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
         // quick to set off and quicker to stop: the feet answer the stick
         speed += (target - speed) * (1 - Math.exp(-dt / (target > speed ? 0.11 : 0.07)));
         const px = pos.x, pz = pos.z;
-        if (len > 0.01) {
+        slide.cool = Math.max(0, slide.cool - dt);
+        if (slide.t > 0) {
+          // sliding: carried along the way the run went, slowing on the wet concrete
+          slide.t = Math.max(0, slide.t - dt);
+          slide.v *= Math.exp(-dt * 1.6);
+          speed = slide.v;
+          pos.x += slide.dir.x * slide.v * dt;
+          pos.z += slide.dir.y * slide.v * dt;
+          if (slide.t === 0) speed = Math.min(speed, CROUCH_WALK);
+        } else if (len > 0.01) {
           const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
           const rx = Math.cos(yaw), rz = -Math.sin(yaw);
           const vx = (fx * mz + rx * mx) / Math.max(len, 1e-3), vz = (fz * mz + rz * mx) / Math.max(len, 1e-3);
@@ -414,7 +466,7 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       yawC += (yaw - yawC) * kc;
       pitchC += (pitch - pitchC) * kc;
       // wind: slow lean plus gust-driven buffeting
-      const gust = Math.max(0, smoothNoise(t * 0.33, 11)) * storm;
+      const gust = Math.max(0, smoothNoise(t * 0.33, 11)) * storm * windK;
       gustNow = gust;
       const buffet = calm ? 0 : (smoothNoise(t * 9.7, 2) * 0.6 + smoothNoise(t * 15.3, 4) * 0.4) * gust * 0.004;
       const lean = calm ? 0 : smoothNoise(t * 0.7, 9) * storm * 0.006;
@@ -434,11 +486,24 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       const tremor = (f, o) => Math.sin(t * f + o) * sh;
       // crouching: down, with a small dip past the bottom as the knees take the weight
       const dip = Math.sin(Math.min(1, crouchK) * Math.PI) * 0.025 * (crouchOn || crouchHeld ? 1 : -0.4);
-      camera.position.set(pos.x, EYE - CROUCH_DROP * crouchK - dip + bob - land * 0.006, pos.z).addScaledVector(right, sway);
+      // leaning: out to the side round a corner, not while running or sliding, and not into a wall
+      {
+        let want = dead || speed > 3.4 || slide.t > 0 ? 0 : leanWant;
+        if (want) {
+          probe.set(pos.x + right.x * want * 0.5, 0, pos.z + right.z * want * 0.5);
+          const px = probe.x, pz = probe.z;
+          collide(probe, 0.18);
+          const got = Math.hypot(probe.x - pos.x, probe.z - pos.z) / 0.5;
+          if (Math.hypot(probe.x - px, probe.z - pz) > 1e-4) want *= Math.max(0, Math.min(1, got - 0.15));
+        }
+        leanK += (want - leanK) * (1 - Math.exp(-dt / 0.11));
+      }
+      const slideK = this.slideAmount;
+      camera.position.set(pos.x, EYE - CROUCH_DROP * crouchK - dip + bob - land * 0.006 - slideK * 0.38, pos.z).addScaledVector(right, sway + leanK * 0.42);
       eul.set(
         pitchC + kick.pitch + Math.sin(phase) * 0.004 * amp - land * 0.006 + dyn.nod + buffet * 0.7 + tremor(91, 0) * 0.0035,
         yawC + kick.yaw + Math.sin(phase * 0.5) * 0.012 * amp + buffet + tremor(77, 1.3) * 0.003,
-        kick.roll + Math.sin(phase * 0.5) * 0.012 * amp + lean + buffet * 1.3 + dyn.tilt + tremor(63, 2.1) * 0.005,
+        kick.roll + Math.sin(phase * 0.5) * 0.012 * amp + lean + buffet * 1.3 + dyn.tilt + tremor(63, 2.1) * 0.005 - leanK * 0.16 * (this.thirdPerson ? 0.35 : 1) + slideK * 0.06,
       );
       tmpQ.setFromEuler(eul);
       camera.quaternion.copy(tmpQ);

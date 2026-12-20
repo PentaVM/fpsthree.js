@@ -269,7 +269,75 @@ void main() {
  * userData { mag, bolt, charge, trigger, dust, scope, suppressor, muzzle, eject, ocular, lens }.
  * opts: scope (the riflescope), suppressor, ocular (the eyepiece with its reticle).
  */
-export function createRifle(mats, { scope = true, suppressor = true, ocular = scope, shadows = false } = {}) {
+// ---- the player's camouflage (challenges.js): blotches laid over the
+// rifle's own paint in its own frame, so they ride with it. One set of
+// uniforms for every rifle the player carries (in the hands and on the body).
+export const CAMO = {
+  uCamoK: { value: 0 },
+  uCamoA: { value: new THREE.Color() },
+  uCamoB: { value: new THREE.Color() },
+  uCamoC: { value: new THREE.Color() },
+  uCamoMetal: { value: 0 },
+};
+/** Put a camouflage on: { cols: [a, b, c], metal } or null for the rifle as it came. */
+export function setCamo(c) {
+  CAMO.uCamoK.value = c?.cols ? 1 : 0;
+  if (!c?.cols) return;
+  CAMO.uCamoA.value.setHex(c.cols[0]);
+  CAMO.uCamoB.value.setHex(c.cols[1]);
+  CAMO.uCamoC.value.setHex(c.cols[2]);
+  CAMO.uCamoMetal.value = c.metal || 0;
+}
+const camoCache = new Map();
+function camoMaterial(m) {
+  if (m.name === "Glass_Low" || m.transparent) return m;
+  if (camoCache.has(m)) return camoCache.get(m);
+  const c = m.clone();
+  const before = m.onBeforeCompile;
+  c.onBeforeCompile = (sh, r) => {
+    before?.call(m, sh, r);
+    Object.assign(sh.uniforms, CAMO);
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nvarying vec3 vCamoP;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvCamoP = position;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        "#include <common>",
+        `#include <common>
+varying vec3 vCamoP;
+uniform float uCamoK; uniform vec3 uCamoA; uniform vec3 uCamoB; uniform vec3 uCamoC; uniform float uCamoMetal;
+float tt_ch(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float tt_cn(vec3 p) {
+  vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(mix(tt_ch(i), tt_ch(i + vec3(1,0,0)), f.x), mix(tt_ch(i + vec3(0,1,0)), tt_ch(i + vec3(1,1,0)), f.x), f.y),
+             mix(mix(tt_ch(i + vec3(0,0,1)), tt_ch(i + vec3(1,0,1)), f.x), mix(tt_ch(i + vec3(0,1,1)), tt_ch(i + vec3(1,1,1)), f.x), f.y), f.z);
+}`,
+      )
+      .replace(
+        "#include <color_fragment>",
+        `#include <color_fragment>
+if (uCamoK > 0.5) {
+  vec3 q = vCamoP * 17.0;
+  float a = tt_cn(q) * 0.65 + tt_cn(q * 2.3 + 7.0) * 0.35;
+  float b = tt_cn(q * 1.7 + 19.0);
+  vec3 camo = a < 0.4 ? uCamoA : (b < 0.5 ? uCamoB : uCamoC);
+  // the paint over the metal: its shading and wear kept (darker parts stay dark)
+  float lum = dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11));
+  diffuseColor.rgb = camo * min(1.3, 0.85 + 1.4 * lum);
+}`,
+      )
+      .replace(
+        "#include <metalnessmap_fragment>",
+        `#include <metalnessmap_fragment>
+if (uCamoK > 0.5) metalnessFactor = mix(metalnessFactor * 0.4, 1.0, uCamoMetal);`,
+      );
+  };
+  c.customProgramCacheKey = () => "tt-rifle-camo";
+  camoCache.set(m, c);
+  return c;
+}
+
+export function createRifle(mats, { scope = true, suppressor = true, ocular = scope, shadows = false, camo = false } = {}) {
   if (!PROTO) throw new Error("rifle model not loaded");
   const g = new THREE.Group();
   g.name = "ar15";
@@ -296,7 +364,7 @@ export function createRifle(mats, { scope = true, suppressor = true, ocular = sc
   for (const p of PROTO.parts) {
     if (p.part === "scope" && !scope) continue;
     if (p.part === "suppressor" && !suppressor) continue;
-    const m = new THREE.Mesh(p.geo, mats.adopt(p.mat));
+    const m = new THREE.Mesh(p.geo, camo ? camoMaterial(mats.adopt(p.mat)) : mats.adopt(p.mat));
     m.castShadow = shadows;
     if (p.glass) m.renderOrder = 5;
     groups[p.part].inner.add(m);
