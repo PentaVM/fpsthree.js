@@ -2,7 +2,8 @@
 
 Una terminal de contenedores de noche, en pleno tifón, vista desde una cámara de pecho (lente gran angular,
 lluvia sobre la imagen, niebla volumétrica, suelo mojado reflectante). Llevas un AR-15 con silenciador, mira
-telescópica (aumento 3,6×, retícula iluminada) y mira holográfica, con tus propios brazos y cuerpo de soldado,
+telescópica (aumento 3,6×, retícula iluminada) y mira holográfica, con tus propios brazos y cuerpo de soldado
+(o cualquiera de las otras 28 armas del **Arsenal**: fusiles, tiradores con visor, subfusiles, escopetas y pistolas),
 y te enfrentas a oleadas de soldados con IA que te buscan por el patio y te disparan. Vida para ti y para
 ellos; recompensas entre oleadas.
 
@@ -96,6 +97,25 @@ agacha, se asoma, se desliza, recarga, lanza granadas y cae al morir; los dispar
 expansiva (también te hiere a ti). La de humo suelta una nube densa durante 9 s que tapa la vista: los
 soldados no te ven ni te disparan a través de ella.
 
+**Arsenal** (Pausa → Ajustes → Arsenal): llevas un arma principal y una pistola, y en partida cambias entre
+ellas con `1`/`2`, la rueda del ratón o el botón ⇄. Cada arma tiene su cadencia, daño, dispersión, retroceso,
+cargador, sonido y modo de fuego (automático, semiautomático, ráfaga de 3 o corredera), y se ve con sus
+triángulos y texturas originales, a escala real respecto de las manos. Las miras de hierro son las del propio
+modelo (la línea de mira pasa por sus aberturas); las que tienen óptica apuntan por ella.
+
+| Grupo | Armas |
+|---|---|
+| Fusiles de asalto | AR-15 SPR (telescópica 3,6× y holográfica, supresor), AK-47, AK Táctico (punto rojo), M4A1, M16A2 (ráfaga de 3), FN SCAR-L, HK G36C, HK G36K (visor 3× del asa), L85A2 (bullpup), Steyr AUG A3 (bullpup, visor 1,5×), SIG 556 |
+| Tiradores | M14 EBR, SVD Dragunov (visor 4×), SR-25 (visor 4×), Barrett M82A1 (.50 BMG, visor 6×) |
+| Subfusiles | Uzi, HK MP5, HK UMP45, KRISS Vector, CZ Scorpion EVO 3 |
+| Escopetas | M1014 (semiautomática), Remington 31, Remington 870 y Mossberg Maverick 88 (corredera: se acciona tras cada disparo) |
+| Pistolas | Glock 18 (automática), Beretta M9, Desert Eagle, Beretta 93R (ráfaga de 3), TTI Combat Master |
+
+Las pistolas se recargan con corredera y las escopetas cartucho a cartucho. Las manos son articuladas (tres
+falanges por dedo): el índice entra en el guardamonte sobre el gatillo y la mano de apoyo se cierra sobre el
+guardamanos, o sobre la mano de tiro en las pistolas. En primera persona, al lanzar una granada la mano
+derecha suelta el arma, saca la granada del chaleco y la lanza por arriba mientras el arma baja en la izquierda.
+
 **Movimiento**: `Q`/`E` (o ◀ ▶) para **asomarte** por una esquina; agacharte corriendo hace un
 **deslizamiento**. **Balas que atraviesan**: el acero de un contenedor es fino, una bala lo cruza de lado a
 lado (no a lo largo) y llega con algo más de la mitad del daño. **Reflectores**: tres disparos a la cabeza
@@ -130,6 +150,7 @@ npm run dev          # http://127.0.0.1:5173/
 | Agacharse / deslizarse | `C` o `Ctrl` (corriendo = deslizamiento) |
 | Asomarse | `Q` / `E` (mantener) |
 | Granada / humo | `G` / `H` |
+| Arma principal / pistola | `1` / `2` o rueda del ratón |
 | Abrir puerta · revisar el arma | `F` |
 | Tercera / primera persona · cambiar de hombro | `T` · `X` |
 | Mira · posición del arma · minimapa | `V` · `B` · `M` |
@@ -142,8 +163,8 @@ Mando: palanca izquierda mueve, derecha mira, `LT` corre.
 Horizontal. **Pulgar izquierdo**: palanca flotante en la mitad izquierda (empújala al borde para correr).
 **Pulgar derecho**: arrastra para mirar; **FUEGO** dispara (mantén y arrastra el mismo pulgar para seguir
 apuntando mientras disparas); **APUNTAR** alterna mira; **RECARGAR**; **II** pausa. También: **CORRER**,
-**AGACHAR** (corriendo = deslizarse), **GRANADA** y **HUMO** (con las que te quedan), **◀ ▶** asomarse,
-**3ª/1ª** cambia la cámara, y **ABRIR/CERRAR** aparece junto a la puerta de un contenedor.
+**AGACHAR** (corriendo = deslizarse), **GRANADA** y **HUMO** (con las que te quedan), **⇄** cambia entre el arma
+principal y la pistola, **◀ ▶** asomarse, **3ª/1ª** cambia la cámara, y **ABRIR/CERRAR** aparece junto a la puerta de un contenedor.
 
 ## Parámetros útiles (URL)
 
@@ -200,9 +221,10 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),
   `character.js` (el personaje en tercera persona: IK de piernas, postura de tiro, recarga, lanzamiento).
-- `weapons.js` + `assets/weapons/*.glb` (el arsenal: AK-47, M4A1, SCAR-L, M14, escopeta M1014, Glock 18,
-  Beretta M9 y Desert Eagle, con su cadencia, daño, retroceso, sonido y mira de hierro). Se eligen en
-  Ajustes → Arsenal (principal y pistola); en partida se cambia con 1/2, la rueda o el botón ⇄.
+- `weapons.js` + `assets/weapons/*.glb` (el arsenal: las 29 armas de la tabla de arriba, con su cadencia, daño,
+  retroceso, modo de fuego, sonido, mira y visor). La lista del menú Arsenal está en `settings.js`.
+  `grenades.js` (granadas), `challenges.js` + `records.js` (desafíos y récords), `doors.js` (puertas de los
+  contenedores) y `lamps.js` (reflectores que se apagan).
 - `_vm.html` admite `&w=<arma>` (p. ej. `&w=m9&reload=0.9`) y `&shells=n` (recarga de escopeta);
   `_guns.html` (solo desarrollo) muestra las armas con sus piezas y miras.
 - `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
@@ -210,8 +232,10 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento
   de la recarga (`?view=side&reload=1.2`).
 - `scripts/` servidor de desarrollo y `build-www.mjs`; `scripts/anim/retarget.mjs` regenera `locomotion.json`
-  desde los clips originales (instrucciones en su cabecera); `scripts/weapons/bake.mjs` saca las armas del
-  pack original y genera `assets/weapons/` (`node scripts/weapons/bake.mjs`, con el pack en `template/_rawguns/`
-  o en la ruta de `LPP`).
+  desde los clips originales (instrucciones en su cabecera); `scripts/weapons/bake.mjs` saca las armas de
+  sus paquetes originales y genera `assets/weapons/` (`node scripts/weapons/bake.mjs`). Los paquetes no van en el
+  repositorio: se buscan en `template/_rawguns/` o en la ruta de las variables `LPP`, `OBUR1`, `OBUR2`, `OBUR8`,
+  `RIFLE1` y `REM31`; `scripts/weapons/guns.mjs` dice de qué paquete sale cada arma, cómo se coloca y qué piezas
+  se mueven.
 
 Créditos y licencias de los modelos: ver `CREDITS.md`.
