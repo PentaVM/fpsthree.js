@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="JSONHolder" format=3]
+
+[ext_resource type="Script" path="res://scripts/json_holder.gd" id="1_37e22"]
+
+[resource]
+script = ExtResource("1_37e22")
+data = {
+"gun": [91.6366, -3.9293, 13.0482, 0.0, -12.7394, -56.1951, 72.5451, 0.0, 4.8378, -73.5502, -56.1242, 0.0, -4.0553, 4.9838, 10.2472, 1.0],
+"muzzle": [0.0, 0.0, -0.4568]
+}

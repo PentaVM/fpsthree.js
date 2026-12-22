@@ -4,6 +4,18 @@ extends CanvasLayer
 ## right, and buttons for firing, aiming, reloading, crouching and running.
 
 var player: Node
+var game: Node
+var _status: Label
+var _banner: Label
+var _banner_sub: Label
+var _banner_t := 0.0
+var _hit_t := 0.0
+var _hit_kill := false
+var _hit_head := false
+var _hurt_t := 0.0
+var _hurt_dir := 0.0
+var _death: Control
+var _death_text: Label
 var mobile := false
 var _root: Control
 var _ammo: Label
@@ -55,6 +67,39 @@ func _ready() -> void:
 	_fps.add_theme_font_size_override("font_size", 14)
 	_fps.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
 	_root.add_child(_fps)
+	_status = Label.new()
+	_status.position = Vector2(20, 52)
+	_status.add_theme_font_size_override("font_size", 18)
+	_status.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_root.add_child(_status)
+	_banner = Label.new()
+	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner.position = Vector2(-300, 90)
+	_banner.size = Vector2(600, 60)
+	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner.add_theme_font_size_override("font_size", 44)
+	_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_root.add_child(_banner)
+	_banner_sub = Label.new()
+	_banner_sub.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	_banner_sub.position = Vector2(-300, 145)
+	_banner_sub.size = Vector2(600, 30)
+	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_banner_sub.add_theme_font_size_override("font_size", 20)
+	_banner_sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
+	_root.add_child(_banner_sub)
+	_death = ColorRect.new()
+	(_death as ColorRect).color = Color(0.25, 0, 0, 0.55)
+	_death.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_death.visible = false
+	_root.add_child(_death)
+	_death_text = Label.new()
+	_death_text.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_death_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_death_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	_death_text.add_theme_font_size_override("font_size", 30)
+	_death.add_child(_death_text)
 	if mobile:
 		var t := Control.new()
 		t.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -75,7 +120,40 @@ func _layout() -> void:
 		"run": Rect2(40 * u, s.y - 360 * u, r * 1.3, r * 1.3),
 	}
 
+func banner(title: String, sub: String) -> void:
+	_banner.text = title
+	_banner_sub.text = sub
+	_banner_t = 3.0
+
+func set_status(t: String) -> void:
+	_status.text = t
+
+func hit_marker(head: bool, kill := false) -> void:
+	_hit_t = 0.25 if not kill else 0.45
+	_hit_kill = kill
+	_hit_head = head
+
+## Hit by a round from `from`: the screen's edge reddens on that side.
+func hurt(from: Vector3) -> void:
+	_hurt_t = 0.6
+	var cam: Camera3D = player.cam
+	var d := from - cam.global_position
+	var r := cam.global_basis.x
+	var f := -cam.global_basis.z
+	_hurt_dir = atan2(d.dot(r), d.dot(f))
+	if mobile:
+		Input.vibrate_handheld(60)
+
+func death(wave: int, kills: int, heads: int) -> void:
+	_death.visible = true
+	_death_text.text = "HAS MUERTO\n\nOleada %d · Bajas %d · A la cabeza %d\n\n%s para volver a empezar" % [wave, kills, heads, "Toca" if mobile else "Haz clic"]
+
 func _input(e: InputEvent) -> void:
+	if game and game.dead and game.dead_t > 2.0 and ((e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed)):
+		_death.visible = false
+		game.restart()
+		get_viewport().set_input_as_handled()
+		return
 	if not mobile or player == null:
 		return
 	if e is InputEventScreenTouch:
@@ -140,14 +218,33 @@ func _process(_dt: float) -> void:
 			player.running = false
 		get_meta("touch").queue_redraw()
 	_ammo.text = "%d / %d" % [player.mag, player.reserve]
+	if mobile:
+		# on a phone the buttons take the bottom right: the rounds go up top
+		_ammo.position = Vector2(get_viewport().get_visible_rect().size.x - 230, 14)
 	_hp.value = player.health
 	_fps.text = "%d FPS" % Engine.get_frames_per_second()
 	_cross.queue_redraw()
+	_banner_t -= _dt
+	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
+	_banner_sub.modulate.a = _banner.modulate.a
+	_hit_t -= _dt
+	_hurt_t -= _dt
 
 func _draw_cross() -> void:
 	if player == null:
 		return
 	var c := _cross.get_viewport_rect().size * 0.5
+	# a hit: the marker's four ticks (red for a kill)
+	if _hit_t > 0.0:
+		var hc := Color(1, 0.2, 0.15, 1) if _hit_kill else Color(1, 1, 1, 0.95)
+		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			_cross.draw_line(c + d * 7.0, c + d * (15.0 if _hit_head else 12.0), hc, 2.0)
+	# hurt: a red arc at the edge toward the shooter
+	if _hurt_t > 0.0:
+		var s := _cross.get_viewport_rect().size
+		var rr := minf(s.x, s.y) * 0.42
+		var a0 := _hurt_dir - PI / 2.0
+		_cross.draw_arc(c, rr, a0 - 0.35, a0 + 0.35, 24, Color(0.9, 0.05, 0.03, 0.7 * minf(1.0, _hurt_t / 0.3)), 10.0)
 	var a: float = player.aim
 	var gap: float = lerpf(14.0, 6.0, a) + player.spread * 14.0
 	var col := Color(1, 1, 1, 0.85 * (1.0 - a))

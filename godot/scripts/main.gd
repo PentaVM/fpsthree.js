@@ -11,6 +11,7 @@ var mobile := false
 var args := {}
 var cam: Camera3D
 var player: CharacterBody3D
+var game: Node3D
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -77,6 +78,23 @@ func _ready() -> void:
 	hud.mobile = mobile
 	hud.player = player
 	add_child(hud)
+	player.set_meta("spawn", world.spawn.pos)
+	if args.has("bakeanims"):
+		preload("res://scripts/enemy.gd").bake = true
+	game = Node3D.new()
+	game.set_script(preload("res://scripts/game.gd"))
+	game.name = "Game"
+	add_child(game)
+	game.setup(player, hud, world.solids)
+	hud.game = game
+	if args.has("enemyat"):
+		var ea: PackedFloat64Array = PackedFloat64Array(Array(args.enemyat.split(",")).map(func(s): return float(s)))
+		var de: Node = game.debug_spawn(Vector2(ea[0], ea[1]))
+		if args.has("freeze"):
+			de.set_meta("frozen", true)
+			de.rotation.y = de.yaw
+	if args.has("noenemies"):
+		game.set_process(false)
 	# checks: drive the player from the command line
 	player.aiming = args.has("aim")
 	player.crouching = args.has("crouch")
@@ -96,6 +114,13 @@ func _ready() -> void:
 		var m := JSONHolder.new()
 		m.data = h.meta
 		print("meta ", ResourceSaver.save(m, "res://anims/hero_meta.tres"))
+		var E = preload("res://scripts/enemy.gd")
+		for n in E.baked_library.get_animation_list():
+			E.baked_library.get_animation(n).compress()
+		print("soldier lib ", ResourceSaver.save(E.baked_library, "res://anims/soldier.res", ResourceSaver.FLAG_COMPRESS))
+		var m2 := JSONHolder.new()
+		m2.data = E.baked_meta
+		print("soldier meta ", ResourceSaver.save(m2, "res://anims/soldier_meta.tres"))
 		get_tree().quit()
 		OS.kill(OS.get_process_id())
 	if args.has("shot"):
@@ -106,6 +131,21 @@ func shot(path: String) -> void:
 		await get_tree().process_frame
 		print("frame ", i, " ", Time.get_ticks_msec())
 	await RenderingServer.frame_post_draw
+	if game and game.enemies.size() > 0 and args.has("enemyat"):
+		var e = game.enemies[0]
+		var hb: int = e._bone_like("CC_Base_Head")
+		print("ENEMY pos ", e.global_position, " vis ", e.visible, " alive ", e.alive, " hp ", e.hp, " downed ", e.downed, " kills ", game.kills, " mag ", player.mag, " head ", e.skel.global_transform * e.skel.get_bone_global_pose(hb).origin, " tilt ", e.tilt.transform, " skel scale ", e.skel.global_transform.basis.get_scale())
+		for z in e._zones:
+			print("  zone ", z[0].get_meta("zone"), " at ", z[0].global_position, " layer ", z[0].collision_layer, " shape ", z[4].shape)
+		var mz: Vector3 = player.hero.muzzle_xform().origin
+		var tgt: Vector3 = e.skel.global_transform * e.skel.get_bone_global_pose(e._bone_like("CC_Base_Spine02")).origin
+		var q := PhysicsRayQueryParameters3D.create(mz, mz + (tgt - mz).normalized() * 50.0, 1 | 16)
+		q.collide_with_areas = true
+		print("  ray muzzle->chest ", get_world_3d().direct_space_state.intersect_ray(q), " aimpoint ", player.aim_point(), " muzzle ", mz)
+		for mi in e.find_children("*", "MeshInstance3D", true, false):
+			if mi.visible and not mi.name.begins_with("LOD"):
+				print("  mesh ", mi.name, " aabb ", mi.get_aabb(), " gpos ", mi.global_position)
+				break
 	get_viewport().get_texture().get_image().save_png(path)
 	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name())
 	get_tree().quit()
@@ -140,6 +180,14 @@ func setup_environment() -> void:
 	env.fog_light_color = Color(0.09, 0.075, 0.065)
 	env.fog_density = 0.012
 	env.fog_sky_affect = 0.3
+	if mobile:
+		# no volumetric fog on phones: a brighter, warmer depth fog stands in for the
+		# lamps' glow in the rain, and a little more exposure
+		env.fog_light_color = Color(0.2, 0.15, 0.11)
+		env.fog_density = 0.02
+		env.fog_light_energy = 1.0
+		env.tonemap_exposure = float(args.get("exposure", "1.3"))
+		env.glow_intensity = 0.9
 	if not mobile:
 		env.volumetric_fog_enabled = true
 		env.volumetric_fog_density = float(args.get("fogd", "0.015"))

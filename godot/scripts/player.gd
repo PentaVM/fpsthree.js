@@ -29,6 +29,8 @@ var mag := MAG
 var reserve := 150
 var reload_t := -1.0
 var health := 100.0
+var dead := false
+const SHOT_MASK := 1 | 16 # the yard and the soldiers' hit zones
 var spread := 0.0
 var _cool := 0.0
 var _kick := Vector2.ZERO
@@ -51,6 +53,8 @@ func _ready() -> void:
 	cs.position.y = 0.9
 	add_child(cs)
 	floor_snap_length = 0.3
+	collision_layer = 2
+	collision_mask = 1 | 4
 	hero = Node3D.new()
 	hero.set_script(load("res://scripts/hero.gd"))
 	add_child(hero)
@@ -186,6 +190,10 @@ func _physics_process(dt: float) -> void:
 		running = Input.is_physical_key_pressed(KEY_SHIFT)
 	if has_meta("force_move"):
 		move_input = get_meta("force_move")
+	if dead:
+		move_input = Vector2.ZERO
+		firing = false
+		aiming = false
 	aim = move_toward(aim, 1.0 if aiming and reload_t < 0.0 else 0.0, dt * 5.0)
 	crouch = move_toward(crouch, 1.0 if crouching else 0.0, dt * 4.0)
 	var run := running and not aiming and move_input.y > 0.3 and reload_t < 0.0
@@ -215,7 +223,7 @@ func _physics_process(dt: float) -> void:
 			mag += n
 			reserve -= n
 			reload_t = -1.0
-	elif firing and _cool <= 0.0:
+	elif firing and _cool <= 0.0 and not dead:
 		if mag > 0:
 			_fire()
 			_cool = 60.0 / RPM
@@ -241,8 +249,7 @@ func _place_camera(dt: float) -> void:
 	var right := Vector3(cos(yaw), 0, -sin(yaw))
 	var pivot := global_position + Vector3(0, 1.42 - 0.36 * crouch + 0.24 + 0.1 - 0.18 * a, 0) + right * side
 	# keep the lens off the walls behind
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, pivot.y - global_position.y, 0), pivot - f * (dist + 0.2))
-	q.exclude = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, pivot.y - global_position.y, 0), pivot - f * (dist + 0.2), 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var d := dist
 	if hit:
@@ -257,8 +264,8 @@ func _place_camera(dt: float) -> void:
 func aim_point() -> Vector3:
 	var from := cam.global_position
 	var dir := -cam.global_transform.basis.z
-	var q := PhysicsRayQueryParameters3D.create(from + dir * (_cam_dist + 0.4), from + dir * 300.0)
-	q.exclude = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(from + dir * (_cam_dist + 0.4), from + dir * 300.0, SHOT_MASK)
+	q.collide_with_areas = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	return hit.position if hit else from + dir * 300.0
 
@@ -273,16 +280,18 @@ func _fire() -> void:
 	var ang := randf() * TAU
 	var r := sqrt(randf()) * s
 	dir = (b * Vector3(cos(ang) * r, sin(ang) * r, -1.0)).normalized()
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * RANGE)
-	q.exclude = [get_rid()]
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * RANGE, SHOT_MASK)
 	q.collide_with_areas = true
 	var hit := get_world_3d().direct_space_state.intersect_ray(q)
 	var end: Vector3 = hit.position if hit else from + dir * RANGE
 	spread = minf(1.0, spread + 0.11)
+	# the kick (game.js player.jolt): up and a little sideways; about half of it
+	# stays, the rest springs back
 	var k := 1.0 - aim * 0.35
-	pitch += randf_range(0.010, 0.016) * k
-	yaw += randf_range(-0.005, 0.005) * k
-	_kick.y += 0.006 * k
+	var up := randf_range(0.010, 0.016) * k
+	pitch += up * 0.45
+	yaw += randf_range(-0.005, 0.005) * k * 0.45
+	_kick.y += up * 0.55
 	_flash_t = 0.05
 	_flash.global_position = from
 	_flash_mesh.global_position = from - dir * 0.02
@@ -295,12 +304,13 @@ func _fire() -> void:
 	im.surface_add_vertex(end)
 	im.surface_end()
 	_tracer_t = 0.03
-	if hit:
+	if hit and not (hit.collider is Area3D):
 		_sparks.global_position = hit.position + hit.normal * 0.02
 		_sparks.direction = Vector3(0, 0, 1)
 		_sparks.global_basis = Basis.looking_at(-hit.normal) if absf(hit.normal.y) < 0.99 else Basis.looking_at(-hit.normal, Vector3.FORWARD)
 		_sparks.restart()
+	if hit:
 		var c: Object = hit.collider
-		if c and c.has_method("take_hit"):
-			c.take_hit(hit, dir, 34.0)
+		if c is Area3D and c.has_meta("enemy"):
+			c.get_meta("enemy").take_hit(c.get_meta("zone"), c.get_meta("of"), c.get_meta("k"), dir, hit.position)
 	shot_fired.emit(from, end, hit)
