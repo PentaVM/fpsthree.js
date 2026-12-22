@@ -343,6 +343,10 @@ static func _maps(w: Node3D, soup: Array) -> void:
 		mi.transform = Transform3D(l.transform.basis, l.transform * Vector3(0, 0, -4))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		mi.layers = OWN[i]
+		# (it stands for all the lamp sees: taken for the two metres it measures, the engine leaves it
+		# out whenever the eye looks at none of what lies behind those, and the light goes through walls)
+		var far := l.spot_range
+		mi.custom_aabb = AABB(Vector3(-far, -far, -far), Vector3(far, far, far) * 2.0)
 		mi.set_meta("shade", true)
 		w.add_child(mi)
 		l.shadow_caster_mask = none | OWN[i]
