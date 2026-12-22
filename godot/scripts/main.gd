@@ -22,7 +22,6 @@ var weather: Weather
 var mirror: SubViewport
 var air: Air
 var meter: Meter
-const NIGHT := -8.5 # (what the meter reads in the lanes: where there is none)
 var _lum := INF # the light the camera's exposure has settled on (log2)
 var assist: Assist
 var bench: Bench
@@ -260,8 +259,8 @@ func _expose(dt: float) -> void:
 		return
 	var seen := meter.value if meter else INF
 	if seen == INF:
-		seen = _lum if _lum != INF else NIGHT
-	if _lum == INF or args.has("shot"):
+		seen = _lum
+	if args.has("shot"):
 		_lum = seen
 	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
 	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(float(weather.now["grey"])) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
@@ -287,7 +286,43 @@ func _expose(dt: float) -> void:
 			storm.from_sky()
 	env.tonemap_exposure = gain / pre
 
+## «Resolución dinámica» (main.js govern): off unless the player asks for it. A step down when
+## the frames come late, a step up after a calm spell; the picture's own size is never touched.
+var _gov := {"k": 1.0, "n": 0, "sum": 0.0, "skip": 2, "calm": 0, "wait": 4}
+func _govern(dt: float) -> void:
+	if not Settings.v["dynamicRes"] or dt <= 0.0 or dt > 0.25 or args.has("shot"):
+		return
+	_gov.n += 1
+	_gov.sum += dt
+	if _gov.sum < 1.2:
+		return
+	var mean: float = _gov.sum / _gov.n
+	_gov.n = 0
+	_gov.sum = 0.0
+	if _gov.skip > 0:
+		_gov.skip -= 1
+		return
+	var was: float = _gov.k
+	if mean > 0.0182:
+		_gov.calm = 0
+		_gov.k = maxf(0.7, was - (0.15 if mean > 0.025 else 0.08))
+	elif mean < 0.0172:
+		_gov.calm += 1
+		if _gov.calm >= _gov.wait and was < 1.0:
+			_gov.calm = 0
+			_gov.wait = mini(20, _gov.wait * 2)
+			_gov.k = minf(1.0, was + 0.08)
+	if _gov.k != was:
+		_gov.skip = 1
+		_scale()
+
+func _scale() -> void:
+	var r: float = Settings.v["resolution"] * (_gov.k if Settings.v["dynamicRes"] else 1.0)
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if r < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
+	get_viewport().scaling_3d_scale = r
+
 func _process(dt: float) -> void:
+	_govern(dt)
 	if args.has("trace"):
 		print("frame %d at %d ms" % [Engine.get_process_frames(), Time.get_ticks_msec()])
 	# this start has proved itself: the next may use the renderer the player chose
@@ -328,10 +363,8 @@ func apply(k: String) -> void:
 		_post_m.set_shader_parameter("lift", v["clarity"])
 	if all or k in ["hour", "weather"]:
 		weather.apply()
-	if all or k == "resolution":
-		var r: float = v["resolution"]
-		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if r < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
-		get_viewport().scaling_3d_scale = r
+	if all or k in ["resolution", "dynamicRes"]:
+		_scale()
 	for p in [["sharpen", "sharpen"], ["grain", "grain"], ["vignette", "vig"], ["lens", "lens"]]:
 		_post_m.set_shader_parameter(p[1], v[p[0]])
 	wet_lens()
@@ -346,6 +379,12 @@ func apply(k: String) -> void:
 		Looks.set_camo(c.get("cols", []), c.get("metal", 0.0))
 	if k == "quality":
 		Quality.write(v["quality"])
+
+## The light has changed at a stroke: the camera takes it to be this until it has looked.
+func lum(to: float) -> void:
+	_lum = to
+	if meter:
+		meter.value = INF
 
 func wet_lens() -> void:
 	_post_m.set_shader_parameter("wet", Settings.v["wetLens"] if weather.wet else 0.0)

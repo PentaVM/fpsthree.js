@@ -8,12 +8,13 @@ const MOVERS := 1 | 2 | Floods.PLAIN | Floods.MIRRORED | 1 << 10 # what moves an
 const CASTERS := MOVERS | 1 << 8 # and all the yard (tools/shade.gd), for a light from anywhere
 const TO_SUN := Vector3(0.52, 0.60, -0.61)
 
-## haze: the light of the air by day; sun: its strength; air: how much of the storm's haze hangs in it
+## haze: the light of the air by day; sun: its strength; air: how much of the storm's haze hangs in it;
+## grey: what the camera makes of the light it meters; lum: what it first takes that to be
 const KINDS := {
-	"noche lluvia": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.955, "air": 1.0, "curtain": 1.0, "gaps": 0.0, "grey": 0.03},
-	"noche seco": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.0, "air": 0.42, "curtain": 0.0, "gaps": 1.0, "grey": 0.034},
-	"dia lluvia": {"haze": Vector3(0.056, 0.062, 0.067), "sun": 0.0, "wet": 0.955, "air": 1.15, "curtain": 1.0, "gaps": 0.0, "grey": 0.11},
-	"dia seco": {"haze": Vector3(0.085, 0.1, 0.115), "sun": 1.0, "wet": 0.0, "air": 0.14, "curtain": 0.0, "gaps": 0.0, "grey": 0.15},
+	"noche lluvia": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.955, "air": 1.0, "curtain": 1.0, "gaps": 0.0, "grey": 0.03, "lum": -8.8},
+	"noche seco": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.0, "air": 0.42, "curtain": 0.0, "gaps": 1.0, "grey": 0.034, "lum": -9.0},
+	"dia lluvia": {"haze": Vector3(0.056, 0.062, 0.067), "sun": 0.0, "wet": 0.955, "air": 1.15, "curtain": 1.0, "gaps": 0.0, "grey": 0.11, "lum": -7.0},
+	"dia seco": {"haze": Vector3(0.085, 0.1, 0.115), "sun": 1.0, "wet": 0.0, "air": 0.14, "curtain": 0.0, "gaps": 0.0, "grey": 0.15, "lum": -6.3},
 }
 
 var main: Node3D
@@ -76,3 +77,4 @@ func apply() -> void:
 		rain.process_mode = Node.PROCESS_MODE_INHERIT if wet else Node.PROCESS_MODE_DISABLED
 		rain.rings.render_target_update_mode = SubViewport.UPDATE_ALWAYS if wet else SubViewport.UPDATE_DISABLED
 	main.wet_lens()
+	main.lum(now["lum"])

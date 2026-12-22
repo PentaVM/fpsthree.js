@@ -127,7 +127,7 @@ static func label(s: String, size := 14, col := INK, f: Font = null, center := f
 func _btn(parent: Node, s: String, f: Callable, main := false, w := 250.0) -> Button:
 	var b := Button.new()
 	b.text = s
-	b.custom_minimum_size = Vector2(w, 40)
+	b.custom_minimum_size = Vector2(w, 42 if hud.touch else 38)
 	b.add_theme_font_override("font", Hud.FB)
 	if main:
 		b.add_theme_stylebox_override("normal", _box(Color(0.608, 0.82, 0.42, 0.18), Hud.GREEN))
@@ -159,6 +159,21 @@ func pause() -> void:
 	var h := label("PAUSA", 38, INK, Hud.FT, true)
 	v.add_child(h)
 	var go := _btn(v, "Continuar", resume, true)
+	# the hour and the weather, there and then: the yard behind changes as they are touched
+	var sky := HBoxContainer.new()
+	sky.add_theme_constant_override("separation", 6)
+	sky.alignment = BoxContainer.ALIGNMENT_CENTER
+	v.add_child(sky)
+	for k in ["hour", "weather"]:
+		var pair := []
+		for e in [["noche", "Noche"], ["dia", "Día"]] if k == "hour" else [["lluvia", "Lluvia"], ["seco", "Sin lluvia"]]:
+			var b := _btn(sky, e[1], func() -> void:
+				Settings.put(k, e[0])
+				for o in pair:
+					_tab_look(o[0], o[1] == e[0]), false, 40)
+			b.add_theme_font_size_override("font_size", 13)
+			pair.append([b, e[0]])
+			_tab_look(b, Settings.v[k] == e[0])
 	_btn(v, "Ajustes", settings.bind("pause"))
 	_btn(v, "Arsenal", func() -> void:
 		_sec = "Arsenal"
@@ -249,8 +264,10 @@ func _rows() -> void:
 	match _sec:
 		"Arsenal":
 			_guns()
+		"Escenario":
+			_note("Cambian al momento, también en plena partida. De día los focos están apagados y los soldados te ven de lejos en todo el patio; de noche, donde rompas un foco te verán peor. Sin lluvia todos ven más lejos.")
 		"Gráficos":
-			_note("Ultra usa el mismo motor gráfico en el móvil y en el PC: niebla volumétrica, reflejos y sombras de todos los focos. Si tu móvil no llega a buena velocidad, prueba «Alta». La calidad cambia al reiniciar el juego." + (" Ahora: %s." % ("Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta")))
+			_note("«Alta» y «Ultra» dibujan el mismo juego con dos motores: «Alta» es el pensado para móviles y el más rápido; «Ultra», el de PC. El cambio entra al reiniciar el juego." + (" Ahora: %s." % ("Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta")))
 			var h := HBoxContainer.new()
 			_list.add_child(h)
 			_btn(h, "Prueba de rendimiento (20 s)", func() -> void:
@@ -382,6 +399,7 @@ func _challenge(c: Dictionary) -> Control:
 
 func _row(k: String) -> Control:
 	var s: Array = Settings.SPEC[k]
+	var tall := 42 if hud.touch else 34
 	var p := _panel()
 	var v := VBoxContainer.new()
 	p.add_child(v)
@@ -397,14 +415,14 @@ func _row(k: String) -> Control:
 		b.toggle_mode = true
 		b.button_pressed = Settings.v[k]
 		b.text = "Sí" if Settings.v[k] else "No"
-		b.custom_minimum_size = Vector2(64, 34)
+		b.custom_minimum_size = Vector2(64, tall)
 		b.toggled.connect(func(on: bool) -> void:
 			b.text = "Sí" if on else "No"
 			Settings.put(k, on))
 		h.add_child(b)
 	elif s[3][0] is Array: # a list
 		var b := OptionButton.new()
-		b.custom_minimum_size = Vector2(minf(size.x * (0.26 if size.x > 700 else 0.5), 330.0), 34)
+		b.custom_minimum_size = Vector2(minf(size.x * (0.26 if size.x > 700 else 0.5), 330.0), tall)
 		b.fit_to_longest_item = false
 		b.clip_text = true
 		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -438,7 +456,7 @@ func _row(k: String) -> Control:
 		sl.max_value = s[3][1]
 		sl.step = s[3][2]
 		sl.value = Settings.v[k]
-		sl.custom_minimum_size.y = 24
+		sl.custom_minimum_size.y = 32 if hud.touch else 24
 		sl.value_changed.connect(func(x: float) -> void:
 			Settings.put(k, int(x) if s[0] is int else x)
 			o.text = Settings.show(k))
