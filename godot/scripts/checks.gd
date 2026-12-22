@@ -442,6 +442,100 @@ func cpu() -> void:
 			n.process_mode = Node.PROCESS_MODE_INHERIT
 		main.set_process(true)
 
+## What a fight costs: the frame at rest, with the dead on the ground (--dead=<n>), firing at the yard and
+## firing over the dead, each measured for --each frames. Headless it tells the game's own time; drawn, the
+## card's too, and with --out= it keeps a picture of each.
+func strain() -> void:
+	var vps := {"main": main.get_viewport().get_viewport_rid(), "mirror": main.mirror.get_viewport_rid()}
+	for v: RID in vps.values():
+		RenderingServer.viewport_set_measure_render_time(v, true)
+	var each := int(main.args.get("each", "8"))
+	var fps := float(main.args.get("rate", "30"))
+	var measure := func(what: String) -> void:
+		var p := 0.0
+		var top := 0.0
+		var gpu := {"main": 0.0, "mirror": 0.0}
+		var cpu := {"main": 0.0, "mirror": 0.0}
+		var left := [0, 0, 0]
+		print("== ", what)
+		for i in each:
+			G.hp = Game.HP
+			G.mag = maxi(G.mag, 20)
+			var t0 := Time.get_ticks_usec()
+			await get_tree().process_frame
+			var a := (Time.get_ticks_usec() - t0) / 1000.0
+			p += a
+			top = maxf(top, a)
+			for n: String in vps:
+				gpu[n] += RenderingServer.viewport_get_measured_render_time_gpu(vps[n])
+				cpu[n] += RenderingServer.viewport_get_measured_render_time_cpu(vps[n])
+		var row := {}
+		for n: String in vps:
+			var r := []
+			for t in [RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]:
+				r.append(RenderingServer.viewport_get_render_info(vps[n], t, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME))
+				r.append(RenderingServer.viewport_get_render_info(vps[n], t, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME))
+			row[n] = r
+		left = [Fx.I.puffs.size(), Fx.I.bits.size(), Fx.I.sparks.size()]
+		say(what, "frame %.2f (worst %.2f) ms" % [p / each, top], "gpu %.0f + %.0f cpu %.2f + %.2f ms" % [gpu["main"] / each, gpu["mirror"] / each, cpu["main"] / each, cpu["mirror"] / each], "draws/tris %s" % row, "smoke, drops, sparks %s bodies awake %d, pipelines made %s" % [left, _awake(), _compiled()])
+		if main.args.has("out"):
+			await snap(what)
+	var dt := 1.0 / fps
+	for k: String in String(main.args.get("off", "")).split(",", false):
+		if k == "enemies":
+			for e in G.enemies:
+				e.process_mode = Node.PROCESS_MODE_DISABLED
+		else:
+			main.get_node(k).process_mode = Node.PROCESS_MODE_DISABLED
+	await frames(int(main.args.get("first", "8")))
+	var f0 := Vector3(-sin(P.yaw), 0, -cos(P.yaw))
+	var side := Vector3(-f0.z, 0, f0.x)
+	var at := func(m: float, s: float, h: float) -> Vector3: return P.global_position + f0 * m + side * s + Vector3(0, h, 0)
+	if not main.args.has("list"):
+		await measure.call("rest")
+	if main.args.has("yard"): # (fired at the yard first)
+		_aim_at(at.call(9.0, float(main.args.get("yard", "0")), 0.1))
+		main.hud.firing = true
+		await frames(int(1.6 / dt))
+		await measure.call("fire")
+		main.hud.firing = false
+		_aim_at(at.call(9.0, 0.0, 1.0))
+	var foes := []
+	if main.args.get("dead", "5") == "0":
+		return
+	for i in int(main.args.get("dead", "5")):
+		var q: Vector3 = at.call(3.2 + 1.5 * i, -1.3 if i % 2 else 1.1, 0.0)
+		var e := G.debug_spawn(q.x, q.z)
+		e.frozen = true
+		foes.append(e)
+	await frames(4)
+	for e: Enemy in foes:
+		for k in 3: # (as three rounds would leave him)
+			Fx.I.impact(e.global_position + Vector3(0, 1.2, 0), -f0, "body", f0)
+		G.kill(e, e.global_position + Vector3(0, 1.3, 0), f0 * 25.0, false)
+	await frames(int(0.4 / dt))
+	await measure.call("falling")
+	await frames(int(float(main.args.get("lie", "1.6")) / dt))
+	await measure.call("dead")
+	if main.args.has("list"):
+		await seen()
+		return
+	_aim_at(at.call(7.0, 0.3, 0.1))
+	main.hud.firing = true
+	await frames(int(1.6 / dt))
+	await measure.call("fireover")
+	main.hud.firing = false
+
+## Pipelines built so far, by what asked for them (the last two stop the frame that needs them).
+func _compiled() -> Array:
+	return [RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_MESH, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SURFACE, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW, RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION].map(func(k: int) -> int: return RenderingServer.get_rendering_info(k))
+
+func _awake() -> int:
+	var n := 0
+	for rb: RigidBody3D in main.find_children("*", "RigidBody3D", true, false):
+		n += int(not rb.sleeping and not rb.freeze)
+	return n
+
 ## Who throws a shadow, and with how many triangles.
 func casters() -> void:
 	var rows := []
