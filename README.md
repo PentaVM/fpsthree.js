@@ -130,8 +130,19 @@ cabeza, granadas, bajas a través de contenedores, reflectores, deslizamientos, 
 desde dentro de un contenedor…) desbloquean **camuflajes del fusil** (Tormenta, Óxido, Naval, Arena,
 Tifón, Oro) y **retículas** (Punto, Círculo, Cruz fina, Ángulos). Se guardan en el dispositivo.
 
-Por el patio hay conos, bidones, cajas y garrafas con física de sólido rígido (masa, rebote, fricción,
-vuelco, choques entre ellos y contra los muros): se pueden derribar a tiros o empujarlos al andar.
+**Física real** ([Rapier](https://rapier.rs), en WebAssembly, a 60 pasos por segundo): los contenedores,
+pilas, mástiles, techos y el muelle son sólidos de su altura real. Por el patio hay conos, bidones, cajas y
+garrafas con masa, rebote, fricción y vuelco, que chocan entre ellos y contra los muros: se derriban a tiros,
+salen volando con las granadas y se empujan al andar. Las granadas rebotan y ruedan contra todo lo que hay.
+
+**Ragdoll**: al morir, cada enemigo pasa a ser un cuerpo físico de 12 piezas (pelvis, abdomen, pecho, cabeza,
+brazos, antebrazos, muslos y espinillas, unos 85 kg en total) unidas por articulaciones con su rango real:
+rodillas y codos que solo doblan hacia un lado, caderas y hombros con más giro hacia delante que hacia atrás,
+cuello y columna con poco juego. El impacto que lo mata empuja la parte alcanzada (cabeza, pecho o piernas,
+según el arma) y conserva la velocidad que llevaba si iba corriendo; cae doblando las rodillas, se queda
+apoyado contra un contenedor, rueda por el suelo. Las granadas lanzan los cuerpos, las balas los mueven, y su
+fusil cae aparte como un objeto más. Los cuerpos se quedan 45 s (o hasta que el soldado hace falta para la
+siguiente oleada: se recicla primero el que lleva más tiempo y está fuera de la vista).
 
 ## Jugar en el ordenador
 
@@ -216,7 +227,7 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
   `viewmodel.js` + `armsrig.js` + `grasp.js` (fusil y brazos en pantalla, agarre con colisión, recarga), `rifle.js` (el AR-15 y su mira),
   `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
-  humo, sangre, impactos, trazadoras), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
+  humo, sangre, impactos, trazadoras), `physics.js` (el mundo físico, Rapier), `ragdoll.js` (los cuerpos de los caídos), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
   cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),
@@ -227,6 +238,8 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
   contenedores) y `lamps.js` (reflectores que se apagan).
 - `_vm.html` admite `&w=<arma>` (p. ej. `&w=m9&reload=0.9`) y `&shells=n` (recarga de escopeta);
   `_guns.html` (solo desarrollo) muestra las armas con sus piezas y miras.
+- `_rag.html` (solo desarrollo): un soldado y un contenedor para probar el ragdoll:
+  `__drop({ J: [0, 0, 25], at: "chest" | "head" | "legs", vel, blast })`, `__run(s)` y `__view("side")`.
 - `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
   y `__view(...)` / `__game(...)` para verlo desde cualquier ángulo o desde la cámara del juego.
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento

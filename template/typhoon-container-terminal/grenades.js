@@ -2,7 +2,9 @@
 // "M18 Smoke Grenade" by Vanillatography (CREDITS.md), in assets/frag.glb and
 // assets/smoke.glb.
 //   thrown   along the view, with the body's own way added; they fly, bounce
-//            off the containers' steel and the apron, roll and come to rest
+//            off the containers' steel and the apron, land on top of a stack,
+//            knock into the loose things and the bodies, roll and come to
+//            rest on their side (rigid bodies in the physics world, physics.js)
 //   the frag goes off on its fuse: a flash and a fireball, fragments, grit,
 //            dust, a scorch; it hurts whoever it can see (game.js), pushes the
 //            loose things over, shakes the view
@@ -11,15 +13,15 @@
 //            gale: the soldiers cannot see through it (smokeBlocks)
 import * as THREE from "three";
 import { gltfLoader } from "./rifle.js";
-import { QUAY_Z } from "./structures.js";
+import { GROUP, groups } from "./physics.js";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 
 export const GRENADE = {
-  frag: { url: "./assets/frag.glb", height: 0.1, fuse: 2.9, r: 0.035 },
-  smoke: { url: "./assets/smoke.glb", height: 0.145, fuse: 1.4, r: 0.03, burn: 9, linger: 14, radius: 4.6 },
+  frag: { url: "./assets/frag.glb", height: 0.1, fuse: 2.9, r: 0.035, mass: 0.4 },
+  smoke: { url: "./assets/smoke.glb", height: 0.145, fuse: 1.4, r: 0.03, mass: 0.5, burn: 9, linger: 14, radius: 4.6 },
 };
 const PROTO = {};
 export async function loadGrenadeModels() {
@@ -62,17 +64,24 @@ export function makeGrenade(kind, mats) {
 }
 
 /**
- * scene, mats, fx (effects.js), sound (gunsound.js), rayWall/wallN (game.js's
- * yard queries), hear(x, z) -> { dist, pan } from the player.
+ * scene, mats, fx (effects.js), sound (gunsound.js), physics (physics.js),
+ * hear(x, z) -> { dist, pan } from the player.
  */
-export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear }) {
+export function createGrenades({ scene, mats, fx, sound, physics, hear }) {
+  const { RAPIER } = physics;
   const flying = [];
   const pool = { frag: [], smoke: [] };
+  const member = groups(GROUP.NADE, GROUP.STATIC | GROUP.PROP | GROUP.BODY | GROUP.GUN);
   for (const kind of ["frag", "smoke"])
     for (let i = 0; i < 4; i++) {
       const m = makeGrenade(kind, mats);
       m.visible = false;
       scene.add(m);
+      // its body: a short cylinder (it lies on its side), fast enough to need continuous collision
+      const k = GRENADE[kind];
+      const rb = physics.world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setCcdEnabled(true).setLinearDamping(0.08).setAngularDamping(1.2).setEnabled(false));
+      physics.world.createCollider(RAPIER.ColliderDesc.cylinder(k.height / 2, k.r).setMass(k.mass).setRestitution(0.38).setFriction(0.75).setCollisionGroups(member), rb);
+      m.userData.rb = rb;
       pool[kind].push(m);
     }
   const light = new THREE.PointLight(0xffa65a, 0, 40, 2);
@@ -81,11 +90,11 @@ export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear })
   scene.add(light);
   let lightT = 0;
   const clouds = []; // the smoke's sight-blocking discs: { x, z, r, age, life, burnT }
-  const step = V(), qa = new THREE.Quaternion(), ax = V();
 
+  const idle = (g) => ((g.mesh.visible = false), g.rb.setEnabled(false));
   function explode(g, onBlast) {
     const p = g.p;
-    g.mesh.visible = false;
+    idle(g);
     fx.explosion(p);
     light.position.copy(p).setY(p.y + 0.6);
     light.intensity = 6000;
@@ -109,7 +118,14 @@ export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear })
       if (old >= 0) flying.splice(old, 1);
       mesh.visible = true;
       mesh.position.copy(p);
-      flying.push({ kind, mesh, p: p.clone(), v: v.clone(), w: V(rnd(-14, 14), rnd(-6, 6), rnd(-14, 14)), t: 0, rest: false, burnT: -1, emitT: 0, done: false, bounces: 0 });
+      const rb = mesh.userData.rb;
+      rb.setEnabled(true);
+      rb.setTranslation(p, false);
+      rb.setRotation(mesh.quaternion, false);
+      rb.setLinvel(v, false);
+      rb.setAngvel({ x: rnd(-14, 14), y: rnd(-6, 6), z: rnd(-14, 14) }, true);
+      physics.snap(rb);
+      flying.push({ kind, mesh, rb, p: p.clone(), v: v.clone(), t: 0, rest: false, burnT: -1, emitT: 0, done: false, bounces: 0, quiet: 0 });
     },
     /** Is the line from a to b (on the ground) through a smoke cloud? */
     smokeBlocks(ax0, az0, bx, bz) {
@@ -146,68 +162,24 @@ export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear })
       for (let i = flying.length - 1; i >= 0; i--) {
         const g = flying[i];
         g.t += dt;
-        // ---- the flight, in small steps
+        // ---- the flight: the physics moves it (physics.js); here, what it sounds like
         if (!g.rest) {
-          const n = Math.ceil(dt / (1 / 120));
-          const h = dt / n;
-          const r = GRENADE[g.kind].r;
-          for (let k = 0; k < n; k++) {
-            g.v.y -= 9.8 * h;
-            step.copy(g.v).multiplyScalar(h);
-            // the containers' sides (they stand up to about nine metres)
-            if (g.p.y < 8.5 && (step.x || step.z)) {
-              const t = rayWall(g.p.x, g.p.z, step.x, step.z, 1);
-              if (t < 1) {
-                const nx = wallN.x, nz = wallN.z;
-                const vn = g.v.x * nx + g.v.z * nz;
-                g.p.x += step.x * t + nx * 0.02;
-                g.p.z += step.z * t + nz * 0.02;
-                g.p.y += step.y;
-                if (vn < 0) {
-                  g.v.x -= 1.4 * vn * nx;
-                  g.v.z -= 1.4 * vn * nz;
-                  g.v.multiplyScalar(0.7);
-                  g.w.set(rnd(-12, 12), rnd(-6, 6), rnd(-12, 12));
-                  const { dist, pan } = hear(g.p.x, g.p.z);
-                  sound.bounce(Math.min(1, -vn / 8), dist, pan, true);
-                }
-                continue;
-              }
-            }
-            g.p.add(step);
-            const gy = (g.p.z < QUAY_Z ? -3 : 0) + r;
-            if (g.p.y < gy) {
-              g.p.y = gy;
-              if (g.v.y < -1.4) {
-                const { dist, pan } = hear(g.p.x, g.p.z);
-                sound.bounce(Math.min(1, -g.v.y / 9), dist, pan, false);
-                g.v.y *= -0.32;
-                g.v.x *= 0.62;
-                g.v.z *= 0.62;
-                g.w.multiplyScalar(0.6);
-                g.bounces++;
-              } else {
-                // rolling on the wet concrete, slowing
-                g.v.y = 0;
-                const f = Math.exp(-h * 3.5);
-                g.v.x *= f;
-                g.v.z *= f;
-                if (g.v.x * g.v.x + g.v.z * g.v.z < 0.01) (g.rest = true), g.v.set(0, 0, 0);
-              }
-            }
+          const a = g.rb.translation(), r = g.rb.rotation(), v = g.rb.linvel();
+          g.p.set(a.x, a.y, a.z);
+          g.mesh.quaternion.set(r.x, r.y, r.z, r.w);
+          // a knock: the way it was going turned hard in a frame
+          const dvx = v.x - g.v.x, dvy = v.y - g.v.y, dvz = v.z - g.v.z, dv = Math.hypot(dvx, dvy, dvz);
+          if (dv > 1.6 && g.v.length() > 1.2 && g.quiet <= 0) {
+            const { dist, pan } = hear(g.p.x, g.p.z);
+            const wall = Math.abs(dvy) < Math.hypot(dvx, dvz);
+            sound.bounce(Math.min(1, dv / 9), dist, pan, wall);
+            g.bounces++;
+            g.quiet = 0.06;
           }
-          const wl = g.w.length();
-          if (wl > 1e-3) g.mesh.quaternion.premultiply(qa.setFromAxisAngle(ax.copy(g.w).divideScalar(wl), wl * dt));
-          if (g.p.y <= r + 0.001) g.w.multiplyScalar(Math.exp(-dt * 3));
-        } else {
-          // at rest: it rolls over onto its side (a can, a ball with a lever: neither stands)
-          ax.set(0, 1, 0).applyQuaternion(g.mesh.quaternion);
-          if (Math.abs(ax.y) > 0.03) {
-            const hz = V(ax.x, 0, ax.z);
-            if (hz.lengthSq() < 1e-4) hz.set(1, 0, 0);
-            qa.setFromUnitVectors(ax, hz.normalize());
-            g.mesh.quaternion.premultiply(new THREE.Quaternion().slerp(qa, Math.min(1, dt * 8)));
-          }
+          g.quiet -= dt;
+          g.v.set(v.x, v.y, v.z);
+          if (g.rb.isSleeping() || (g.t > 0.5 && g.v.lengthSq() < 0.0025)) g.rest = true;
+          if (g.p.y < -6) g.rest = true; // (into the sea)
         }
         g.mesh.position.copy(g.p);
         // ---- the fuse
@@ -232,7 +204,7 @@ export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear })
                 c: [0.72, 0.73, 0.75], a: 1.5, drag: 0.9, rise: 0.07,
               });
             }
-            if (g.burnT > GRENADE.smoke.burn + 0.5) (g.mesh.visible = false), flying.splice(i, 1);
+            if (g.burnT > GRENADE.smoke.burn + 0.5) idle(g), flying.splice(i, 1);
           }
         }
       }
@@ -249,7 +221,7 @@ export function createGrenades({ scene, mats, fx, sound, rayWall, wallN, hear })
       }
     },
     clear() {
-      for (const g of flying) g.mesh.visible = false;
+      for (const g of flying) idle(g);
       flying.length = 0;
       clouds.length = 0;
       light.intensity = 0;

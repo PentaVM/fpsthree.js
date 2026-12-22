@@ -1,0 +1,92 @@
+// lookdev: a soldier's ragdoll (ragdoll.js) on a patch of apron beside a container.
+// window.__drop(o): a fresh soldier at (o.x, o.z) facing o.yaw, killed by a
+//   round o.J (N s, world) at o.at ("head" | "chest" | "legs") with velocity o.vel;
+//   o.blast: a grenade's push from that point instead.
+// window.__run(seconds): steps the physics and poses him.
+// window.__view(name, d, h): front | side | back | top | an angle
+import * as THREE from "three";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { loadRifleModel } from "./rifle.js";
+import { loadSoldierModel, createModelSoldier, useRagdolls, CC } from "./soldiermodel.js";
+import { loadPhysics, createPhysics, GROUP } from "./physics.js";
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true;
+document.body.append(renderer.domElement);
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x6a7078);
+const env = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environment = env;
+const dl = new THREE.DirectionalLight(0xffffff, 2.2);
+dl.position.set(2, 6, 3);
+dl.castShadow = true;
+dl.shadow.mapSize.set(2048, 2048);
+Object.assign(dl.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4 });
+scene.add(dl);
+scene.add(new THREE.HemisphereLight(0xdde4ee, 0x404040, 1.2));
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), new THREE.MeshStandardMaterial({ color: 0x555a60, roughness: 0.9 }));
+ground.rotation.x = -Math.PI / 2;
+ground.receiveShadow = true;
+scene.add(ground);
+const grid = new THREE.GridHelper(30, 60, 0x222222, 0x3a3d42);
+grid.position.y = 0.002;
+scene.add(grid);
+// a container on its side of the patch: 2.44 wide, 2.59 tall, 6.06 long, at x = 2.2
+const box = { cx: 2.2 + 1.22, cz: 0, hx: 1.22, hz: 3.03, ry: 0, ref: { h: 2.59 } };
+const cm = new THREE.Mesh(new THREE.BoxGeometry(2.44, 2.59, 6.06), new THREE.MeshStandardMaterial({ color: 0x8a3a2a, roughness: 0.7 }));
+cm.position.set(box.cx, 1.295, box.cz);
+cm.castShadow = cm.receiveShadow = true;
+scene.add(cm);
+await Promise.all([loadPhysics(), loadRifleModel(), loadSoldierModel()]);
+const { createActorMaterials } = await import("./actors.js");
+const mats = createActorMaterials({ renderer, env, uniforms: {}, plain: true });
+const physics = createPhysics({ solids: [box], extent: 40, quayZ: -30 });
+useRagdolls(physics);
+// (the player's capsule out of the way)
+physics.player({ x: 50, y: 0, z: 50 });
+const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.05, 100);
+let sol = null;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+window.__drop = (o = {}) => {
+  if (sol) sol.reset(), scene.remove(sol.root);
+  sol = createModelSoldier(mats, 0);
+  scene.add(sol.root);
+  sol.root.traverse((m) => m.isMesh && (m.castShadow = true));
+  sol.root.position.set(o.x ?? 0, 0, o.z ?? 0);
+  sol.root.rotation.y = o.yaw ?? 0;
+  // a few frames of standing, aiming
+  for (let i = 0; i < 10; i++) sol.update(1 / 60, { speed: o.speed ?? 0, aim: 1, pitch: 0 });
+  sol.root.updateWorldMatrix(true, true);
+  const part = { head: CC.B.head, chest: CC.B.sp2, legs: CC.B.calfL, belly: CC.B.waist }[o.at ?? "chest"];
+  let bone = null;
+  sol.root.traverse((b) => b.isBone && b.name.includes(part) && !bone && (bone = b));
+  const point = bone ? bone.getWorldPosition(V(0, 0, 0)) : V(0, 1.3, 0);
+  const J = o.J ? V(...o.J) : V(0, 0, 0);
+  sol.die(V(0, 0, 1), o.at === "head", { vel: o.vel ? V(...o.vel) : V(0, 0, 0), point, J });
+  if (o.blast) physics.blast(V(...o.blast), o.blastK ?? 14, 8.5, GROUP.BODY | GROUP.GUN, true);
+  return { point: point.toArray(), parts: sol.ragdoll?.parts.length };
+};
+window.__run = (secs = 1) => {
+  for (let t = 0; t < secs - 1e-9; t += 1 / 60) {
+    physics.step(1 / 60);
+    sol.update(1 / 60, {});
+  }
+  sol.root.updateMatrixWorld(true);
+  const p = sol.ragdoll.where();
+  return { pelvis: p.toArray().map((v) => +v.toFixed(2)), asleep: sol.ragdoll.parts.every((P) => P.rb.isSleeping()), ys: sol.ragdoll.parts.map((P) => P.name + ":" + P.rb.translation().y.toFixed(2)).join(" ") };
+};
+window.__view = (name = "front", d = 4, h = 1.6) => {
+  const c = sol ? sol.ragdoll.where() : V(0, 0.5, 0);
+  if (name === "top") camera.position.set(c.x, 6, c.z + 0.01);
+  else {
+    const a = { front: 0, side: Math.PI / 2, back: Math.PI, left: -Math.PI / 2 }[name] ?? Number(name);
+    camera.position.set(c.x + Math.sin(a) * d, h, c.z + Math.cos(a) * d);
+  }
+  camera.lookAt(c.x, 0.3, c.z);
+  renderer.render(scene, camera);
+};
+window.__physics = physics;
+window.__sol = () => sol;
+window.__THREE = THREE;
+window.__ready = true;

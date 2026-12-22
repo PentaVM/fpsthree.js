@@ -8,6 +8,7 @@
 // http://127.0.0.1:5173/ is template/typhoon-container-terminal/index.html.
 // The same page is also at /template/typhoon-container-terminal/.
 // /vendor/three/ is three@0.186.1 (build/ at the root, examples/jsm/ at addons/).
+// /vendor/rapier/ is @dimforge/rapier3d-compat (the physics engine, physics.js).
 // /vendor/fonts/ is Archivo Variable and Inter Variable from the fontsource
 // packages named in package.json. Scene modules are not rewritten.
 
@@ -23,6 +24,7 @@ const sharedDir = join(root, "template", "_shared");
 const templateDir = join(root, "template");
 const threeBuild = join(root, "node_modules", "three", "build");
 const threeAddons = join(root, "node_modules", "three", "examples", "jsm");
+const rapierDir = join(root, "node_modules", "@dimforge", "rapier3d-compat");
 const fontFiles = [
   join(root, "node_modules", "@fontsource-variable", "archivo", "files"),
   join(root, "node_modules", "@fontsource-variable", "inter", "files"),
@@ -68,6 +70,7 @@ const required = [
   join(threeBuild, "three.core.js"),
   join(threeAddons, "utils", "BufferGeometryUtils.js"),
   join(threeAddons, "geometries", "RoundedBoxGeometry.js"),
+  join(rapierDir, "rapier.mjs"),
   ...fontStyles,
   join(fontFiles[0], "archivo-latin-wdth-normal.woff2"),
   join(fontFiles[0], "archivo-latin-wdth-italic.woff2"),
@@ -155,6 +158,7 @@ async function resolvePath(parts) {
     if (parts[2] === "addons") return fileIn(threeAddons, parts.slice(3));
     return fileIn(threeBuild, parts.slice(2));
   }
+  if (parts[0] === "vendor" && parts[1] === "rapier") return fileIn(rapierDir, parts.slice(2));
   if (parts[0] === "vendor" && parts[1] === "fonts") {
     if (parts.length === 3 && parts[2] === "fonts.css") return { css: fontCss };
     if (parts.length === 4 && parts[2] === "files") {

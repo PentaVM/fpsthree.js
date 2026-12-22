@@ -32,7 +32,7 @@ Cambios hechos a los modelos:
   la boca de la vaina (casquillos expulsados). Los brazos del jugador son las mangas y guantes del
   soldado (`soldier.glb`), posados con IK y con los dedos cerrados contra la malla del fusil (los vértices
   del guante hacen de colisión); su cuerpo es el mismo soldado sin cabeza, brazos ni pecho.
-  Los enemigos se posan por código (IK de brazos, zancada, dedos, caída al morir). Las animaciones del
+  Los enemigos se posan por código (IK de brazos, zancada, dedos) y al morir caen como ragdoll (física). Las animaciones del
   soldado no se usan. A `soldier.glb` se le añadió una versión simplificada para la distancia (mallas
   `LOD_*`: una por material, unidas y simplificadas con meshoptimizer, sobre el mismo esqueleto).
 - **Personaje del jugador (`character.glb`, tercera persona):** se juntaron sus 18 materiales en un solo
@@ -72,6 +72,7 @@ bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribuci
 ## Software
 
 - three.js 0.186.1, MIT (© three.js authors).
+- Rapier (`@dimforge/rapier3d-compat` 0.19.3), motor de física, Apache 2.0 (© Dimforge EURL).
 - Archivo Variable e Inter Variable (@fontsource-variable), SIL Open Font License 1.1.
 - Capacitor (empaquetado Android), MIT.
 - Código del juego original: © SkillBay, MIT (ver `LICENSE`).

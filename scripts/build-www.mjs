@@ -44,6 +44,8 @@ if (bundle) {
   await cp(join(root, "template", "_shared"), join(out, "_shared"), { recursive: true });
   await cp(join(nm, "three", "build"), join(out, "vendor", "three"), { recursive: true });
   await cp(join(nm, "three", "examples", "jsm"), join(out, "vendor", "three", "addons"), { recursive: true });
+  await mkdir(join(out, "vendor", "rapier"), { recursive: true });
+  await cp(join(nm, "@dimforge", "rapier3d-compat", "rapier.mjs"), join(out, "vendor", "rapier", "rapier.mjs"));
 }
 let css = "/* Archivo Variable and Inter Variable (@fontsource-variable), SIL Open Font License 1.1 */\n";
 for (const [pkg, file] of [["archivo", "wdth.css"], ["archivo", "wdth-italic.css"], ["inter", "wght.css"], ["inter", "wght-italic.css"]])

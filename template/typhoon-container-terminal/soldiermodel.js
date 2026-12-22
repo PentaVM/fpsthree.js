@@ -4,7 +4,9 @@
 // headset, goggles and gloves, in metres, facing +z. The pose is made in code
 // every frame. One skeleton, three uses:
 //   createModelSoldier   an enemy: stride, lean into the aim, arms solved to
-//                        his rifle's grips, a fall that follows the shot
+//                        his rifle's grips; dead, a ragdoll (ragdoll.js) and
+//                        his rifle dropped as a body of its own (or, with no
+//                        physics, a fall that follows the shot)
 //   createPlayerBody     the player's own body, seen when looking down: the
 //                        same soldier without head or arms, legs on the stride
 //   createFirstPersonArms the player's arms: the jacket's sleeves and the
@@ -15,6 +17,8 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { createRifle, gltfLoader } from "./rifle.js";
 import { armFromBones, solveArm, POSE0 } from "./armsrig.js";
 import { measureHand } from "./grasp.js";
+import { createRagdoll } from "./ragdoll.js";
+import { GROUP, groups } from "./physics.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const Qn = () => new THREE.Quaternion();
@@ -228,6 +232,12 @@ function cloneFor(mats, { lod = false } = {}) {
   return inner;
 }
 
+// The physics world the dead fall in (physics.js): set by the game.
+let PHYS = null;
+export function useRagdolls(physics) {
+  PHYS = physics;
+}
+
 // ---------------------------------------------------------------- an enemy
 export function createModelSoldier(mats, variant = 0) {
   const root = new THREE.Group();
@@ -260,6 +270,9 @@ export function createModelSoldier(mats, variant = 0) {
   const rifle = createRifle(mats, { scope: false, suppressor: false });
   rifle.scale.setScalar(SOLDIER.rifleScale);
   root.add(rifle);
+  // its size, for the body it becomes when he drops it (in its own frame, scaled)
+  rifle.updateWorldMatrix(true, true);
+  const rifleBox = new THREE.Box3().setFromObject(rifle);
   const flash = muzzleFlash(mats, 1.6);
   rifle.userData.muzzle.add(flash);
 
@@ -304,7 +317,8 @@ export function createModelSoldier(mats, variant = 0) {
       S.recoil = Math.max(0, S.recoil - dt * 8);
       S.hurt = Math.max(0, S.hurt - dt * 3);
       if (S.dead) {
-        dying(dt);
+        if (S.rag) ragdollFrame();
+        else dying(dt);
         return;
       }
       S.aim += (aim - S.aim) * (1 - Math.exp(-dt / 0.18));
@@ -362,12 +376,26 @@ export function createModelSoldier(mats, variant = 0) {
       S.hurt = 1;
       S.hurtDir = side;
     },
-    /** He falls. dir: the bullet's way in the root's frame (x, z); head: dropped where he stood. */
-    die(dir = V(0, 0, 1), head = false) {
+    /**
+     * He falls. dir: the bullet's way in the root's frame (x, z); head: dropped
+     * where he stood. With physics: vel his velocity (world), and the round's
+     * push J (N s, world) at the point it hit.
+     */
+    die(dir = V(0, 0, 1), head = false, { vel = null, point = null, J = null } = {}) {
       if (S.dead) return;
       S.dead = true;
       S.fall = 0;
       flash.update(0);
+      if (PHYS) {
+        // the fingers let go; the rest of him is where it was, and from here the physics has him
+        for (const arm of [armL, armR]) for (const f of [...arm.fingers.flat(), ...arm.thumb]) f.quaternion.copy(restL.get(f));
+        root.updateWorldMatrix(true, true);
+        S.rag = createRagdoll(PHYS, { R, inner, armL, armR }, { vel: vel ?? V(0, 0, 0) });
+        if (point && J) S.rag.hit(point, J);
+        dropRifle(vel, J);
+        S.fall = 1;
+        return;
+      }
       const d = V(dir.x, 0, dir.z);
       if (d.lengthSq() < 1e-6) d.set(0, 0, 1);
       d.normalize();
@@ -398,7 +426,13 @@ export function createModelSoldier(mats, variant = 0) {
       gun.rest.setFromEuler(new THREE.Euler(0, rifle.rotation.y + (Math.random() - 0.5) * 2.5, Math.random() < 0.5 ? Math.PI / 2 : -Math.PI / 2, "YXZ"));
       gun.settled = false;
     },
+    /** The ragdoll while he lies dead (ragdoll.js), or null. */
+    get ragdoll() {
+      return S.rag ?? null;
+    },
     reset() {
+      if (S.rag) S.rag.dispose(), (S.rag = null);
+      if (gunBody) PHYS?.remove(gunBody), (gunBody = null), rifle.scale.setScalar(SOLDIER.rifleScale);
       S.dead = false;
       S.fall = 0;
       S.death = null;
@@ -409,6 +443,41 @@ export function createModelSoldier(mats, variant = 0) {
       for (const b of [B.waist, B.sp1, B.sp2, B.head]) b.quaternion.copy(restL.get(b));
     },
   };
+
+  // ---- dead, with physics: the rifle a body of its own, the bones on the ragdoll
+  let gunBody = null;
+  const gm = new THREE.Matrix4(), gp = V(0, 0, 0), gq = Qn(), gs = V(1, 1, 1), rootInv = new THREE.Matrix4();
+  function dropRifle(vel, J) {
+    const { RAPIER, world } = PHYS;
+    rifle.matrixWorld.decompose(gp, gq, gs);
+    const c = rifleBox.getCenter(V(0, 0, 0)), h = rifleBox.getSize(V(0, 0, 0)).multiplyScalar(0.5);
+    // out of the hands, falling with him, a little turned by the shot
+    const v = vel ?? V(0, 0, 0);
+    gunBody = world.createRigidBody(
+      RAPIER.RigidBodyDesc.dynamic().setTranslation(gp.x, gp.y, gp.z).setRotation(gq)
+        .setLinvel(v.x + (J ? J.x * 0.02 : 0), v.y + 0.4, v.z + (J ? J.z * 0.02 : 0))
+        .setAngvel({ x: (Math.random() - 0.5) * 5, y: (Math.random() - 0.5) * 4, z: (Math.random() - 0.5) * 6 })
+        .setLinearDamping(0.1).setAngularDamping(0.6).setCcdEnabled(true),
+    );
+    world.createCollider(
+      RAPIER.ColliderDesc.cuboid(Math.max(0.01, h.x), Math.max(0.01, h.y), Math.max(0.01, h.z)).setTranslation(c.x, c.y, c.z)
+        .setMass(3.4).setFriction(0.7).setRestitution(0.15)
+        .setCollisionGroups(groups(GROUP.GUN, GROUP.STATIC | GROUP.PROP | GROUP.BODY | GROUP.PLAYER | GROUP.NADE))
+        .setActiveHooks(RAPIER.ActiveHooks.FILTER_CONTACT_PAIRS),
+      gunBody,
+    );
+    // (it starts in his hands: it passes through him, not through the others)
+    if (S.rag) PHYS.own(gunBody, S.rag.id);
+    gs.setScalar(1); // (the box is measured with the rifle's scale already in it)
+    rootInv.copy(root.matrixWorld).invert();
+    PHYS.track(gunBody, (p, q) => {
+      gm.compose(p, q, gs).premultiply(rootInv).decompose(rifle.position, rifle.quaternion, rifle.scale);
+      rifle.scale.setScalar(SOLDIER.rifleScale);
+    });
+  }
+  function ragdollFrame() {
+    S.rag.pose();
+  }
 
   const tq = Qn();
   function dying(dt) {

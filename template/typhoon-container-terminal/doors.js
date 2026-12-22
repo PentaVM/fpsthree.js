@@ -100,7 +100,7 @@ export function buildDoors({ scene, env, uniforms, stacks, near = { x: 40, z: -4
     const rot = (lx, lz) => ({ x: cx + lx * Math.cos(ry) + lz * Math.sin(ry), z: cz - lx * Math.sin(ry) + lz * Math.cos(ry) });
     const solid = (lx, lz, hx, hz, extra = {}) => {
       const p = rot(lx, lz);
-      const c = { cx: p.x, cz: p.z, hx, hz, ry, pen: true, ...extra };
+      const c = { cx: p.x, cz: p.z, hx, hz, ry, pen: true, h: H, ...extra };
       colliders.push(c);
       return c;
     };
@@ -125,6 +125,8 @@ export function buildDoors({ scene, env, uniforms, stacks, near = { x: 40, z: -4
   return {
     boxes,
     colliders,
+    /** Each box's roof, for the physics (physics.js). */
+    roofs: boxes.map((b) => ({ cx: b.cx, cz: b.cz, ry: b.ry, hx: L / 2, hz: W / 2, y: H })),
     /** The game's solids, so the doors can switch their own (game.js). */
     bind(solids, snd) {
       sound = snd;

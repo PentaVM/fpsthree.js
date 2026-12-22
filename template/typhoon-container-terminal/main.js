@@ -10,7 +10,7 @@ import { BRIEF } from "./config.js";
 import { makeAtlas } from "./boxes.js";
 import { buildYard } from "./yard.js";
 import { createMirror, buildGround, makeLabels } from "./ground.js";
-import { buildMasts, buildCrane, buildQuay, buildSea, MASTS } from "./structures.js";
+import { buildMasts, buildCrane, buildQuay, buildSea, MASTS, QUAY_Z } from "./structures.js";
 import { lightList, buildLights, lightUniforms, buildGlare } from "./lights.js";
 import { createLamps } from "./lamps.js";
 import { buildDoors } from "./doors.js";
@@ -32,6 +32,7 @@ import { createViewmodel, VM_LAYER, FOV_HIP, SCOPE_MAG } from "./viewmodel.js";
 import { loadWeapons, WEAPON } from "./weapons.js";
 import { createEffects } from "./effects.js";
 import { createPhysProps } from "./physprops.js";
+import { loadPhysics, createPhysics } from "./physics.js";
 import { createGame } from "./game.js";
 import { createHud } from "./hud.js";
 import { createMinimap } from "./minimap.js";
@@ -288,7 +289,7 @@ async function build() {
   const post = createPost({ renderer, quality, uniforms, lightU, air, glow });
   // twenty-foot boxes with doors that open, in the empty slots by the lanes (doors.js)
   const doors = buildDoors({ scene, env, uniforms, stacks: yard.stacks });
-  const colliders = [...yard.colliders, ...crane.colliders, ...props.colliders, ...MASTS.map((m) => ({ x0: m.x - 0.9, x1: m.x + 0.9, z0: m.z - 0.9, z1: m.z + 0.9 })), ...doors.colliders];
+  const colliders = [...yard.colliders, ...crane.colliders, ...props.colliders, ...MASTS.map((m) => ({ x0: m.x - 0.9, x1: m.x + 0.9, z0: m.z - 0.9, z1: m.z + 0.9, h: 30 })), ...doors.colliders];
   const player = createPlayer({ camera, canvas, colliders, storm, calm: reducedMotion && !captureMode });
   if (shotParam !== null) player.setShot(shotParam);
   // lookdev only: ?shot=1&cam=x,y,z,lx,ly,lz frames any spot
@@ -300,7 +301,8 @@ async function build() {
   const sound = createSound({ storm, rand: seeded(hashSeed(BRIEF.storm + " sound")) });
   // the game: the rifle and arms the camera carries, the soldiers, the screen
   setStep("Loading the rifle, the arms and the soldiers");
-  await Promise.all([loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadLocomotion(), loadGrenadeModels(), loadWeapons()]);
+  const [physicsOk] = await Promise.all([loadPhysics(), loadRifleModel(), loadSoldierModel(), loadCharacterModel(), loadLocomotion(), loadGrenadeModels(), loadWeapons()]);
+  if (!physicsOk) throw new Error("the physics engine (WebAssembly) did not start");
   // the guns carried (Ajustes → Arsenal)
   const loadout = [WEAPON[settings.get("primary")] ? settings.get("primary") : "ar15", WEAPON[settings.get("secondary")] ? settings.get("secondary") : "g18"];
   setStep("Equipping");
@@ -364,9 +366,11 @@ async function build() {
       hud.toast("POSICIÓN DEL ARMA: " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA (LISTA)"][vm.carry], 1.4);
     },
   });
+  // the physics world (physics.js): the yard's solids as tall as they stand, the 20 ft boxes' roofs
+  const physics = createPhysics({ solids: player.solids, roofs: doors.roofs, quayZ: QUAY_Z });
   // loose things down the lane from where the player starts: they fall, roll and fly when shot or walked into
   const loose = createPhysProps({
-    scene, mats, solids: player.solids, sound: gun,
+    scene, mats, physics, solids: player.solids, sound: gun,
     spots: [
       { kind: "cone", x: 34.5, z: -6.2, ry: 0.3 }, { kind: "cone", x: 33.8, z: -2.9, ry: 1.2 }, { kind: "cone", x: 31, z: -6.6, ry: 2 },
       { kind: "cone", x: 27.5, z: -2.6, ry: 0.7 }, { kind: "cone", x: 24, z: -6.4, ry: 2.6, down: true }, { kind: "cone", x: 20.5, z: -3.0, ry: 0.1 },
@@ -379,7 +383,7 @@ async function build() {
   // the mast heads can be shot out (lamps.js)
   const lamps = createLamps({ scene, list, lightU, lights, air, fx, sound: gun, onOut: () => (renderer.shadowMap.needsUpdate = true) });
   doors.bind(player.solids, gun);
-  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, props: loose, haptics, hero, lamps, doors, loadout });
+  const game = createGame({ scene, camera, player, hud, sound: gun, vm, mats, fx, physics, props: loose, haptics, hero, lamps, doors, loadout });
   hud.setWeapon(WEAPON[loadout[0]], WEAPON[loadout[1]]);
   player.onSlide = () => gun.gear(1, 0);
   // the radar in the corner: the yard's walls from the soldiers' own path grid
@@ -389,7 +393,7 @@ async function build() {
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
   shareSkeletons(scene);
   singlePassFlat(scene);
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors };
+  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors, physics };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):
@@ -718,6 +722,11 @@ function render(t, dt, draws) {
   world.player.update(dt, time, DURATION);
   thirdPersonCamera(dt);
   camera.updateMatrixWorld();
+  // the physics first (physics.js): the bodies the game poses this frame are where the last steps left them
+  if (!world.game.paused) {
+    world.physics.player(world.player.position);
+    world.physics.step(dt);
+  }
   world.game.update(dt);
   world.vm.update(dt, { aiming: world.player.aiming, speed: world.player.speed, phase: world.player.stepPhase, running: world.player.speed > 3.4, motion: world.player.motion, events: world.game.vmEvent, crouch: world.player.crouch });
   world.fx.update(dt, world.vm.cam);

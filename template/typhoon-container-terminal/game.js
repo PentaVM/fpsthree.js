@@ -10,7 +10,8 @@
 // Soldiers move on a grid of the yard's free ground, found by A*.
 import { WEAPON } from "./weapons.js";
 import * as THREE from "three";
-import { createModelSoldier } from "./soldiermodel.js";
+import { createModelSoldier, useRagdolls } from "./soldiermodel.js";
+import { GROUP } from "./physics.js";
 import { gapTo } from "./engine.js";
 import { QUAY_Z } from "./structures.js";
 import { records } from "./records.js";
@@ -35,7 +36,7 @@ const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
 const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
-export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, props = null, haptics = null, hero = null, lamps = null, doors = null, loadout = ["ar15", "g18"] }) {
+export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, physics, props = null, haptics = null, hero = null, lamps = null, doors = null, loadout = ["ar15", "g18"] }) {
   // ---- the guns carried: a primary and a sidearm; GUN is the one in the hands.
   // Each keeps its own rounds (S.mag and S.reserve are the one in the hands').
   const kit = { guns: loadout.slice(), slot: 0, ammo: {} };
@@ -279,6 +280,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
 
   // ------------------------------------------------------------ enemies
   const enemies = [];
+  // the dead fall as ragdolls in the physics world (ragdoll.js)
+  if (physics) useRagdolls(physics);
   const tmpV = V(0, 0, 0), tmpA = V(0, 0, 0), tmpB = V(0, 0, 0), camPos = V(0, 0, 0), camDir = V(0, 0, 0);
   for (let i = 0; i < TUNE.pool; i++) {
     const sol = createModelSoldier(mats, i);
@@ -328,6 +331,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
   }
   function activate(e) {
     e.alive = true;
+    e.lx = e.lz = undefined;
+    e.vx = e.vz = 0;
     e.hp = TUNE.enemyHP;
     e.state = "hunt";
     e.sees = false;
@@ -749,7 +754,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
 
   // ------------------------------------------------------------ grenades (grenades.js)
   const nades = createGrenades({
-    scene, mats, fx, sound, rayWall, wallN,
+    scene, mats, fx, sound, physics,
     hear: (x, z) => ({ dist: Math.hypot(x - player.position.x, z - player.position.z), pan: panFor(x, z) }),
   });
   const throwDir = V(0, 0, 0), throwP = V(0, 0, 0);
@@ -816,6 +821,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     if (pd < 25) haptics?.hurt(20 * k);
     hud.suppress?.(0.4 * k);
     props?.blast(p, 80, 7.5);
+    // the dead (and those it just killed) thrown, their rifles too: a change of speed, the same for every part
+    physics?.blast(p, 8, 8, GROUP.BODY | GROUP.GUN, true);
   }
 
   // ------------------------------------------------------------ the player's rifle
@@ -921,6 +928,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     // a floodhead up on its mast
     const lamp = lamps?.raycast(rayOrigin, rayDir, tBest);
     if (lamp) (tBest = lamp.t), (target = null), (surface = "lamp");
+    // a body on the ground, or a dropped rifle (physics.js): the round pushes it
+    const fallen = physics?.raycast(rayOrigin, rayDir, tBest, GROUP.BODY | GROUP.GUN);
+    if (fallen) (tBest = fallen.t), (target = null), (surface = "fallen");
     hitP.copy(rayOrigin).addScaledVector(rayDir, tBest);
     // where the muzzle is drawn, carried into the world (effects.js)
     if (third) hero.muzzle.getWorldPosition(muzzleW);
@@ -949,7 +959,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       // the bullet's way in his own frame, and the side it came from
       const c = Math.cos(target.yaw), sn = Math.sin(target.yaw);
       const lx = rayDir.x * c - rayDir.z * sn, lz = rayDir.x * sn + rayDir.z * c;
-      if (kill) killEnemy(target, V(lx, 0, lz), part === "head");
+      if (kill) killEnemy(target, V(lx, 0, lz), part === "head", { point: hitP.clone(), J: rayDir.clone().multiplyScalar(roundPush()) });
       else {
         target.sol.flinch(clamp(-lx * 2, -1, 1));
         target.stagger = 0.35;
@@ -962,6 +972,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         S.lightsOut++;
         hud.toast("REFLECTOR APAGADO · ZONA A OSCURAS", 1.6);
       }
+    } else if (surface === "fallen") {
+      const gun = (fallen.collider.collisionGroups() >>> 16) & GROUP.GUN;
+      fx.impact(hitP, fallen.normal, gun ? "metal" : "body", rayDir);
+      if (i < 2) sound.impact(tBest, 0, gun ? "metal" : "body");
+      fallen.collider.parent()?.applyImpulseAtPoint(tmpV.copy(rayDir).multiplyScalar(roundPush() * (gun ? 0.25 : 0.6)), hitP, true);
     } else if (surface === "prop") {
       const kind = props.shoot(prop, rayDir);
       fx.impact(hitP, prop.normal, kind, rayDir);
@@ -1015,17 +1030,34 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
     sound.hitConfirm?.(true, true);
   };
 
-  function killEnemy(e, dir = V(0, 0, -1), head = false) {
+  /** How hard the gun in the hands' round pushes what it hits (N s): more for a heavy round, shared by a shotgun's pellets. */
+  const roundPush = () => (14 + 12 * GUN.recoil) / Math.sqrt(GUN.pellets || 1);
+  function killEnemy(e, dir = V(0, 0, -1), head = false, hit = {}) {
     if (doors?.inside(player.position.x, player.position.z)) S.boxKills++;
     e.alive = false;
     e.hp = 0;
     e.deadT = 0;
     e.dying = true;
-    e.sol.die(dir, head);
+    e.sol.die(dir, head, { vel: V(e.vx || 0, 0, e.vz || 0), ...hit });
     S.kills++;
     corpses.push(e);
   }
   const corpses = [];
+  // the dead lie where they fell for a while; the pool's soldiers are few, so
+  // when one is needed the longest dead (out of sight if possible) is taken
+  const CORPSE_T = 45;
+  function bury(e) {
+    e.dying = false;
+    e.sol.root.visible = false;
+    e.sol.reset();
+    const k = corpses.indexOf(e);
+    if (k >= 0) corpses.splice(k, 1);
+  }
+  function oldestCorpse() {
+    let best = null;
+    for (const e of corpses) if (e.deadT > 4 && (!best || (!e.sol.root.visible && best.sol.root.visible) || (e.sol.root.visible === best.sol.root.visible && e.deadT > best.deadT))) best = e;
+    return best;
+  }
 
   function startReload() {
     if (S.dead || S.reloadT >= 0 || S.throwT >= 0 || S.mag >= GUN.mag + 1 || S.reserve <= 0 || vm.reloading || S.switchT > 0) return;
@@ -1168,6 +1200,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
       S.paused = v ?? !S.paused;
       return S.paused;
     },
+    get paused() {
+      return S.paused;
+    },
     /** Test hook: put a soldier at (x, z), facing the player. */
     spawnAt(x, z) {
       const e = enemies.find((o) => !o.alive && !o.dying);
@@ -1284,8 +1319,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
           S.spawnT -= dt;
           const cap = Math.min(TUNE.pool, 3 + Math.ceil(S.wave / 2));
           if (S.queue > 0 && S.spawnT <= 0 && alive() < cap) {
-            const e = enemies.find((o) => !o.alive && !o.dying);
+            const e = enemies.find((o) => !o.alive && !o.dying) ?? oldestCorpse();
             if (e && spawnEnemy(e)) {
+              if (e.dying) bury(e);
               activate(e);
               S.queue--;
               S.spawnT = 1.2;
@@ -1307,14 +1343,18 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, pr
         const r = e.sol.root;
         if (e.dying) {
           e.deadT += dt;
-          if (e.deadT > 9) {
-            e.dying = false;
-            r.visible = false;
-            const k = corpses.indexOf(e);
-            if (k >= 0) corpses.splice(k, 1);
+          if (e.deadT > CORPSE_T) {
+            bury(e);
             continue;
           }
+          // where the body lies now (the radar, the culling)
+          const rag = e.sol.ragdoll;
+          if (rag) rag.where(tmpA), (e.x = tmpA.x), (e.z = tmpA.z);
         } else {
+          // his velocity, for the fall if he is shot running
+          if (e.lx !== undefined && dt > 0) (e.vx = (e.x - e.lx) / dt), (e.vz = (e.z - e.lz) / dt);
+          e.lx = e.x;
+          e.lz = e.z;
           r.position.set(e.x, 0, e.z);
           r.rotation.y = e.yaw;
         }
