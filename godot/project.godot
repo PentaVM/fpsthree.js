@@ -44,6 +44,18 @@ anti_aliasing/quality/screen_space_aa=1
 
 [shader_globals]
 
+g_cells={
+"type": "sampler2D",
+"value": "res://world/noise_cells.res"
+}
+g_fbm={
+"type": "sampler2D",
+"value": "res://world/noise_fbm.res"
+}
+g_fbm3={
+"type": "sampler2D",
+"value": "res://world/noise_fbm3.res"
+}
 g_pre={
 "type": "float",
 "value": 1.0

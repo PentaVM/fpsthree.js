@@ -47,6 +47,7 @@ func setup(world: Node3D) -> void:
 	work.omni_range = 11.0
 	work.shadow_enabled = true
 	add_child(work)
+	Weigh.add(work)
 	Rain.sparks.append(work)
 
 func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:

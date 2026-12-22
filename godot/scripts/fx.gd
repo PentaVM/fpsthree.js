@@ -94,6 +94,7 @@ func _ready() -> void:
 	_decal_mm = _layer(DECALS, _decal_mat, 0)
 	_flash_light = OmniLight3D.new()
 	_flash_light.light_color = Color(1.0, 0.62, 0.32)
+	Weigh.add(_flash_light)
 	_flash_light.omni_range = 45.0
 	_flash_light.omni_attenuation = 1.4
 	_flash_light.shadow_enabled = true

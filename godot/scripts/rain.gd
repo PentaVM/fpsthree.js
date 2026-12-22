@@ -44,7 +44,7 @@ func _lamps(world: Node3D) -> void:
 		if c is SpotLight3D:
 			_spots.append(c)
 			_full.append(c.light_energy)
-			var k: Color = c.light_color.srgb_to_linear()
+			var k := Weigh.own(c)
 			col.append(Vector3(k.r, k.g, k.b) * c.light_energy * PI)
 			turn.append(c.global_basis.orthonormalized().inverse())
 			var a := deg_to_rad(c.spot_angle)
@@ -90,7 +90,7 @@ func _process(_dt: float) -> void:
 	var cut := PackedVector4Array()
 	for l in lit:
 		var p := l.global_position
-		var k := l.light_color.srgb_to_linear() * l.light_energy * PI
+		var k := Weigh.own(l) * l.light_energy * PI
 		at.append(Vector4(p.x, p.y, p.z, 1.0 / l.omni_range))
 		col.append(Vector4(k.r, k.g, k.b, l.omni_attenuation))
 		cut.append(l.get_meta("cut") if l.has_meta("cut") else Vector4(0, 0, 0, 1))

@@ -32,6 +32,7 @@ func _ready() -> void:
 	light.position = Vector3(0, 0, -0.12)
 	light.visible = false
 	add_child(light)
+	Weigh.add(light)
 	Rain.sparks.append(light)
 	visible = false
 

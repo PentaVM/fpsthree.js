@@ -9,6 +9,7 @@ uniform sampler2D ta : filter_linear_mipmap, repeat_disable;
 uniform sampler2D tb : filter_linear_mipmap, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 uniform float density = 1.0;
+global uniform float g_pre;
 varying flat vec4 cust; // frame 0..1, alpha, heat, seed
 varying flat vec2 cs;
 varying flat vec3 tint;
@@ -56,7 +57,7 @@ void fragment() {
 	SPECULAR = 0.0;
 	// burning: orange where it is hottest, dying to nothing
 	float h = b.a * cust.z;
-	EMISSION = vec3(h, h * h * 0.16 + h * 0.22, h * h * 0.018 + h * 0.03);
+	EMISSION = vec3(h, h * h * 0.16 + h * 0.22, h * h * 0.018 + h * 0.03) * g_pre;
 }
 void light() {
 	// the lamp's way in the picture's own turn

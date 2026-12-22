@@ -63,6 +63,8 @@ func _ready() -> void:
 	var nades := _add(Grenades.new(), "Grenades") as Grenades
 	var lamps := _add(Lamps.new(), "Lamps") as Lamps
 	lamps.setup(world)
+	for l in world.find_children("*", "Light3D", true, false):
+		Weigh.add(l)
 	if not (args.has("nofog") or args.has("bare")):
 		air = _add(Air.new(), "Air") as Air
 		air.setup(world, lamps)
@@ -86,9 +88,6 @@ func _ready() -> void:
 	if RenderingServer.get_rendering_device():
 		if RenderingServer.get_current_rendering_method() == "mobile" or args.has("pre"):
 			pre = 32.0
-			cam_attr = CameraAttributesPractical.new()
-			player.cam.attributes = cam_attr
-			mirror.cam.attributes = cam_attr
 			mirror.use_debanding = true
 			get_viewport().use_debanding = true
 			get_viewport().msaa_3d = Viewport.MSAA_4X # (it has no smoothing over time; a phone's chip does this in its tiles)
@@ -234,7 +233,9 @@ func shot(path: String) -> void:
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
 	if args.has("mirrorshot"):
-		mirror.get_texture().get_image().save_png(path.replace(".png", "_mirror.png"))
+		var mi: Image = mirror.get_texture().get_image()
+		mi.convert(Image.FORMAT_RGBF) # (light, not a picture: as it is, in floats)
+		FileAccess.open(path.replace(".png", "_mirror.raw"), FileAccess.WRITE).store_buffer(mi.get_data())
 	print(">> meter ", meter.value if meter else INF, " exposure ", env.tonemap_exposure)
 	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method())
 	get_tree().quit()
@@ -242,7 +243,6 @@ func shot(path: String) -> void:
 
 var _weighed := false
 var pre := 0.0 # what the light is written times (0: as it is)
-var cam_attr: CameraAttributesPractical
 
 ## The camera body's exposure (post.js): the metered light pulled to a dark night's grey,
 ## slowly opening up into the dark, quicker to stop down for a flood.
@@ -264,23 +264,20 @@ func _expose(dt: float) -> void:
 		env.tonemap_exposure = gain
 		return
 	# (and two and a half times that: its steps finer in the dark, its white still past the curve's shoulder)
-	# held while it is near enough, the rest made up at the end: whenever it moves the engine works
-	# out all the light the sky gives again, which costs more than the whole of the picture
 	var want := gain * 2.5 if not args.has("pre") else float(args["pre"])
+	if absf(pre / want - 1.0) > 0.004 or not _weighed:
+		_weighed = true
+		pre = want
+		meter.pre = pre
+		Weigh.by(pre)
+		RenderingServer.global_shader_parameter_set("g_pre", pre)
+		# (touching the haze has the engine work out all the light of that sky again: in steps, then,
+		# and on the mirror's sky alone, a small one that does it by parts)
+		if absf(mirror_env.fog_light_energy / pre - 1.0) > 0.12:
+			mirror_env.fog_light_energy = pre
+		if storm:
+			storm.from_sky()
 	env.tonemap_exposure = gain / pre
-	# (a tenth either way, no more: a wider hold would coarsen the steps of the dark)
-	if absf(pre / want - 1.0) < 0.1 and _weighed:
-		return
-	_weighed = true
-	pre = want
-	env.tonemap_exposure = gain / pre
-	meter.pre = pre
-	if storm:
-		storm.weigh = pre
-	RenderingServer.global_shader_parameter_set("g_pre", pre)
-	RenderingServer.camera_attributes_set_exposure(cam_attr.get_rid(), 1.0, pre)
-	for e: Environment in [env, mirror_env]: # (what that leaves out; the sky's own light: sky.gdshader)
-		e.fog_light_energy = pre
 
 func _process(dt: float) -> void:
 	if args.has("trace"):
@@ -430,7 +427,10 @@ func setup_environment() -> void:
 	mirror_env.sdfgi_enabled = false
 	mirror_env.glow_enabled = false
 	if RenderingServer.get_current_rendering_method() == "mobile": # (a picture in floats, as the mirror's, gets the sky's light there twice)
-		mirror_env.ambient_light_energy *= 0.5
+		mirror_env.background_energy_multiplier = 0.5
+		(mirror_env.sky.sky_material as ShaderMaterial).set_shader_parameter("seen", 2.0)
+		mirror_env.sky.radiance_size = Sky.RADIANCE_SIZE_128
+		mirror_env.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	mirror_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	mirror_env.tonemap_exposure = 1.0
 	mirror_env.fog_enabled = true

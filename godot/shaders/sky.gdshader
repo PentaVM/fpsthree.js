@@ -15,6 +15,7 @@ uniform int mast_count = 0;
 uniform vec4 mast_pos[12];   // xyz, w unused
 uniform vec3 mast_col[12];
 uniform float env_gain = 1.0;
+uniform float seen = 1.0; // the visible sky's (main.gd: what its environment gives less of, or more)
 uniform float deck = 1.0; // the cloud deck's own light
 void sky() {
 	vec3 d = EYEDIR;
@@ -51,7 +52,9 @@ void sky() {
 			if (dot(d, m / dist) > cos(r)) add += mast_col[i] * 25.0 / 9.0;
 		}
 		col += add;
-		col *= env_gain / g_pre; // (weighed when it is read: main.gd _expose)
+		col *= env_gain * seen / g_pre; // (drawn at the environment's energy of that moment, and read at the one of each)
+	} else {
+		col *= seen;
 	}
 	COLOR = col;
 }

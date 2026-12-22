@@ -76,6 +76,12 @@ func show_gun(id: String) -> void:
 			sm = sm.duplicate()
 			sm.set_shader_parameter("studio", 1.0)
 			m.material_override = sm
+		for i in (m as MeshInstance3D).mesh.get_surface_count():
+			var lit := (m as MeshInstance3D).get_active_material(i) as ShaderMaterial
+			if lit and lit.get_shader_parameter("emission") is Vector3 and lit.get_shader_parameter("emission") != Vector3.ZERO:
+				lit = lit.duplicate()
+				lit.set_shader_parameter("studio", 1.0)
+				m.set_surface_override_material(i, lit)
 		var t := Transform3D.IDENTITY
 		var k: Node = m
 		while k != null and k is Node3D:

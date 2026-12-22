@@ -327,7 +327,7 @@ void fragment() {
 	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
 	float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
 	// (the web's floor under it, for the lights far off; from above, water gives back what it does: little)
-	EMISSION = tt_refl / g_pre * mix(fr, 1.0, 0.25 * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
+	EMISSION = tt_refl * mix(fr, 1.0, 0.25 * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
 	SPECULAR = 0.35;
 }

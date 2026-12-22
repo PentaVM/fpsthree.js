@@ -14,19 +14,20 @@ float tt_hash13(vec3 p3) {
 	p3 += dot(p3, p3.zyx + 31.32);
 	return fract((p3.x + p3.y) * p3.z);
 }
+// The noise itself is read, not worked out: a lattice of cells, and tiles of thirty-two with
+// their octaves already added up (tools/bake_noise.py).
+global uniform sampler2D g_cells : filter_linear, repeat_enable;
+global uniform sampler2D g_fbm : filter_linear_mipmap, repeat_enable;
+global uniform sampler2D g_fbm3 : filter_linear_mipmap, repeat_enable;
 float tt_noise(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
-	vec2 u = f * f * (3.0 - 2.0 * f);
-	return mix(mix(tt_hash12(i), tt_hash12(i + vec2(1.0, 0.0)), u.x),
-			mix(tt_hash12(i + vec2(0.0, 1.0)), tt_hash12(i + vec2(1.0, 1.0)), u.x), u.y);
+	return textureLod(g_cells, (i + f * f * (3.0 - 2.0 * f) + 0.5) / 256.0, 0.0).r;
 }
-float tt_fbm(vec2 p) {
-	float s = 0.0, a = 0.5;
-	for (int i = 0; i < 5; i++) { s += a * tt_noise(p); p = p * 2.03 + 17.1; a *= 0.5; }
-	return s;
+float tt_noise3(vec3 p) {
+	vec3 i = floor(p), f = fract(p);
+	f = f * f * (3.0 - 2.0 * f);
+	vec2 c = textureLod(g_cells, (i.xy + vec2(37.0, 17.0) * i.z + f.xy + 0.5) / 256.0, 0.0).rg;
+	return mix(c.r, c.g, f.z);
 }
-float tt_fbm3(vec2 p) {
-	float s = 0.0, a = 0.5;
-	for (int i = 0; i < 3; i++) { s += a * tt_noise(p); p = p * 2.07 + 11.3; a *= 0.5; }
-	return s;
-}
+float tt_fbm(vec2 p) { return texture(g_fbm, p / 32.0, -0.5).r; }
+float tt_fbm3(vec2 p) { return texture(g_fbm3, p / 32.0, -0.5).r; }

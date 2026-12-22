@@ -8,7 +8,6 @@ const EVERY := 24.0
 var game: Game
 var env: Environment
 var others: Array[Environment] = [] # (what else sees the sky: the wet ground's mirror)
-var weigh := 1.0 # what the lighter renderer weighs its lights by (main.gd _expose): not this one
 var time := 0.0
 var swell := 1.0
 var power := 0.0
@@ -30,6 +29,7 @@ func setup(g: Game, e: Environment) -> void:
 	_next = 2.5 + randf() * 3.0
 	_light = DirectionalLight3D.new()
 	_light.light_color = Color(0.75, 0.82, 1.0)
+	Weigh.add(_light)
 	_light.shadow_enabled = true
 	_light.directional_shadow_max_distance = 90.0
 	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
@@ -87,13 +87,16 @@ func _channel(st: SurfaceTool, a: Vector3, b: Vector3, side: Vector3, w: float, 
 		p = q
 
 ## The lit cloud over everything, not only what it throws a shadow from: k of its blue added
-## to what the sky already gives. (energy * mix(colour, sky, part) = own * (k * colour + sky))
-func _from_sky(v: Environment, k: float) -> void:
-	if not v.has_meta("own"):
-		v.set_meta("own", v.ambient_light_energy)
-		v.ambient_light_color = Color(0.7, 0.8, 1.0)
-	v.ambient_light_sky_contribution = 1.0 / (1.0 + k)
-	v.ambient_light_energy = float(v.get_meta("own")) * (1.0 + k)
+## to what the sky already gives. The engine: mix(colour * ambient energy, sky * background energy, part).
+func from_sky() -> void:
+	var k := power * 0.09
+	for v: Environment in [env] + others:
+		if not v.has_meta("own"):
+			v.set_meta("own", v.background_energy_multiplier)
+			v.ambient_light_color = Color(0.7, 0.8, 1.0)
+		v.ambient_light_sky_contribution = 1.0 / (1.0 + k)
+		v.background_energy_multiplier = float(v.get_meta("own")) * (1.0 + k) * Weigh.k
+		v.ambient_light_energy = v.background_energy_multiplier
 
 func _process(dt: float) -> void:
 	time += dt
@@ -114,8 +117,7 @@ func _process(dt: float) -> void:
 	_light.visible = power > 0.0
 	if power > 0.0 or _lit:
 		_lit = power > 0.0
-		for v: Environment in [env] + others:
-			_from_sky(v, power * 0.09 * weigh)
+		from_sky()
 	if power > 0.0:
 		_light.light_energy = power * 0.9
 		_light.look_at_from_position(Vector3.ZERO, -Vector3(_dir.x, maxf(_dir.y, 0.45) * 1.3, _dir.z))
