@@ -373,6 +373,8 @@ func apply(k: String) -> void:
 	Sfx.volume(v["volume"])
 	player.vm.sway = v["weaponSway"]
 	player.vm.sight = v["sight"]
+	for g: Dictionary in player.hero.guns.values():
+		Weapons.wear(g["parts"], v["sight"])
 	player.vm.carry = v["carry"]
 	if k in ["primary", "secondary"]:
 		game.loadout()

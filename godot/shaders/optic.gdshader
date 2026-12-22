@@ -7,7 +7,8 @@ global uniform float g_pre; // (main.gd _expose: what the lighter renderer's lig
 uniform float studio = 0.0; // 1: on the arsenal's turntable, a world of its own (showcase.gd)
 uniform int kind = 0;
 uniform float aim = 0.0;
-uniform float radius = 0.015;
+uniform float radius = 0.015; // (kinds 1 and 3: the tangent of the ring's angle, or of the dot's)
+uniform vec2 window = vec2(1.0); // half the size of the glass a lit mark is seen through
 uniform vec3 lit : source_color = vec3(1.0, 0.04, 0.02);
 uniform float gain = 9.0;
 uniform int reticle = 0; // what is drawn in it: 0 duplex, 1 dot, 2 circle and dot, 3 chevron, 4 cross
@@ -56,22 +57,35 @@ void fragment() {
 		ALBEDO = (mix(glass * K * 0.35, lit * gain * (dt + halo) * 0.35 + haze * K, aim)) * mix(g_pre, 1.0, studio);
 		ALPHA = mix(1.0, clamp(a + 0.05 * r, 0.0, 1.0), aim);
 	} else if (kind == 1 || kind == 3) {
-		float f = fwidth(r);
-		float ring = 0.0, tick = 0.0, glow = exp(-r * r / 0.02) * 0.35;
-		float dt = 1.0 - smoothstep(0.06 - f, 0.06 + f, r);
-		if (kind == 1 && reticle != 1) {
+		if (kind == 3 && length(p2) > window.x) discard;
+		// the mark is as far as what is aimed at: where in the picture depends on the gun's direction alone
+		vec3 ax = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(0.0, 0.0, -1.0, 0.0))).xyz);
+		vec3 ux = normalize((VIEW_MATRIX * (MODEL_MATRIX * vec4(1.0, 0.0, 0.0, 0.0))).xyz);
+		vec3 ray = normalize(VERTEX);
+		p = vec2(dot(ray, ux), dot(ray, cross(ux, ax))) / max(dot(ray, ax), 0.05) / radius;
+		r = length(p);
+		float f = max(fwidth(r), 1e-4);
+		float l, glow;
+		if (kind == 3 || reticle == 1) {
+			float o = kind == 3 ? 1.0 : 0.13;
+			l = 1.0 - smoothstep(o - f * 0.5, o + f * 0.5, r);
+			glow = exp(-r * r / (o * o * 3.5)) * 0.22;
+		} else {
+			float dt = 1.0 - smoothstep(0.085 - f * 0.5, 0.085 + f * 0.5, r);
+			float ring = 0.0, tick = 0.0;
+			glow = exp(-r * r / 0.02) * 0.12;
 			if (reticle == 3) {
-				dt = max(line(p.y + abs(p.x) * 1.4 - 0.05, 0.05) * step(abs(p.x), 0.4), 0.0);
+				dt = line(p.y + abs(p.x) * 1.4 - 0.05, 0.05) * step(abs(p.x), 0.4);
 			} else if (reticle == 4) {
 				ring = max(line(p.x, 0.03) * step(abs(p.y), 1.0) * step(0.2, abs(p.y)), line(p.y, 0.03) * step(abs(p.x), 1.0) * step(0.2, abs(p.x)));
 			} else {
-				ring = 1.0 - smoothstep(0.085 - f, 0.085 + f, abs(r - 1.0));
+				ring = 1.0 - smoothstep(0.05 - f * 0.5, 0.05 + f * 0.5, abs(r - 1.0));
 				vec2 q = abs(p);
 				tick = max(step(q.x, 0.05) * step(1.0, q.y) * step(q.y, 1.28), step(q.y, 0.05) * step(1.0, q.x) * step(q.x, 1.28)) * 0.9;
-				glow += exp(-pow(r - 1.0, 2.0) / 0.01) * 0.25;
+				glow += exp(-pow(r - 1.0, 2.0) / 0.008) * 0.08;
 			}
+			l = max(max(ring, dt), tick);
 		}
-		float l = max(max(ring, dt), tick);
 		float a = clamp((l + glow) * aim, 0.0, 1.0);
 		if (a < 0.004) discard;
 		ALBEDO = (lit * gain * 0.75) * mix(g_pre, 1.0, studio);

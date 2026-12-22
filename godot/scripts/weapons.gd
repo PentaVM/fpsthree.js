@@ -63,6 +63,14 @@ static func secondaries() -> Array:
 	return ids.filter(func(i: String) -> bool: return def(i)["slot"] == "secondary")
 
 ## A gun's model: { root, mag, slide, muzzle, eject, scope, suppressor, trigger, bolt, dust, round } (parts it has).
+## The AR-15 wears one of two sights at a time: the riflescope or the holographic one. This
+## came at three quarters of its true size and at the far end of the handguard, where the eye
+## can make nothing of it: it stands on the receiver, right ahead of the eye, as large as it is.
+const HOLO_FOOT := Vector3(-0.00045, 0.031, -0.3642)
+const HOLO_AT := Vector3(-0.00045, 0.031, -0.055)
+const HOLO_SIZE := 1.3
+const HOLO_GLASS := Vector3(-0.0004, 0.0592, -0.3521) # its window, toward the eye, in the model as it came
+const HOLO_WINDOW := Vector2(0.0230, 0.0206)
 const MOVING := ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trigger", "bolt", "dust", "round", "charge", "sights"]
 
 static func make(id: String, camo := false, held := false) -> Dictionary:
@@ -80,4 +88,27 @@ static func make(id: String, camo := false, held := false) -> Dictionary:
 				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for k: String in shades:
 			root.get_node(k).add_child(Meld.shade(shades[k], true))
+	if id == "ar15":
+		var h := Node3D.new()
+		h.name = "holo"
+		for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+			var n: String = mi.mesh.surface_get_material(0).resource_name if mi.mesh.surface_get_material(0) else ""
+			if n == "Sight_Low" or n == "Glass_Low":
+				mi.owner = null
+				mi.reparent(h, false)
+				mi.position -= HOLO_FOOT
+		h.position = HOLO_AT
+		h.scale = Vector3.ONE * HOLO_SIZE
+		root.add_child(h)
+		o["holo"] = h
 	return o
+
+## Which sight is on the AR-15's rail: 0 the riflescope, 1 the holographic one.
+static func wear(parts: Dictionary, sight: int) -> void:
+	if parts.get("holo") and parts["scope"]:
+		parts["holo"].visible = sight == 1
+		parts["scope"].visible = sight == 0
+
+## The middle of the holographic sight's window, in the gun's space.
+static func holo() -> Vector3:
+	return HOLO_AT + (HOLO_GLASS - HOLO_FOOT) * HOLO_SIZE

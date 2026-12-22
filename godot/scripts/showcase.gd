@@ -67,6 +67,7 @@ func show_gun(id: String) -> void:
 	for c in _turn.get_children():
 		c.queue_free()
 	var g := Weapons.make(id, Settings.v["camo"] != "none")
+	Weapons.wear(g, int(Settings.v["sight"]))
 	var root: Node3D = g["root"]
 	var box := AABB()
 	var first := true

@@ -20,6 +20,7 @@ const HEAD_DOWN := 0.45
 const HEAD_TILT := 0.4
 const EYE := Vector3(-1.25, 3.1, 3.25) # the right eye from the head bone (model units)
 const RELIEF := 0.075
+const KNUCKLE := 0.0915 # from the wrist to the middle knuckle, in the first person's hands
 const CLAV := {"protR": 0.07, "protL": 0.16, "liftR": 0.2, "liftL": 0.04}
 const ONE_HAND := Vector3(-0.3, -0.36, -0.16)
 const PORT := Vector3(0.0, -0.16, -0.36)
@@ -28,8 +29,6 @@ const RELOAD := Vector3(0.07, -0.1, -0.34)
 const WELD := 0.75
 const RELEASE := 0.56 # the grenade leaves the hand (of the throw)
 
-static var LFAR := Rig.hand_frame(Vector3(0.86, 0.12, -0.5), Vector3(0.12, 1, 0.1), Vector3(-0.06, -0.068, -0.36))
-static var HAND_ON_MAG := Rig.hand_frame(Vector3(0.15, -0.35, -0.92), Vector3(1, 0.05, 0.15), Vector3(-0.046, 0.02, 0.05))
 # the right hand through a throw: [t, fingers' way, palm's normal, place], in the chest's frame
 const THROW := [
 	[0.0], [0.17, Vector3(0.1, -0.9, -0.3), Vector3(-0.9, 0, -0.3), Vector3(0.12, -0.26, -0.15)],
@@ -71,8 +70,6 @@ var dead := false
 var _grip_ar: Vector3
 var _butt: Vector3
 var _ocular: Vector3
-var _pistol_l: Transform3D
-var _pp := {}
 var _slide: Gait.Pose
 var _twist_bones := []
 var _spine := []
@@ -147,13 +144,6 @@ func _ready() -> void:
 			var arm: Rig.Arm = e[1]
 			var ax := (rig.rest_w[arm.E].inverse() * (rig.rest_p[arm.H] - rig.rest_p[arm.E])).normalized()
 			_twist_bones.append([rig.B[e[0]], arm, e[2], ax])
-	# a pistol: the support hand's heel on the left grip panel, its fingers round the firing hand's
-	_pistol_l = Rig.hand_frame(Vector3(0.15, -0.28, -0.95), Vector3(0.95, 0.15, 0.1), _grip_ar + Vector3(-0.037, 0.035, 0.047))
-	_pp = {
-		"R": Rig.pose([[0.1, 0.25, 0.2], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], [-0.6, 0.0, 0.0]),
-		"Rfire": Rig.pose([[0.35, 0.75, 0.45], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], [-0.6, 0.0, 0.0]),
-		"L": Rig.pose([[0.95, 1.2, 0.7], [1.05, 1.3, 0.75], [1.1, 1.3, 0.75], [1.15, 1.25, 0.7]], [-0.6, -0.2, 0.0]),
-	}
 	# a slide: down on the hip, leaning back, the left leg out ahead, the right folded under
 	_slide = Gait.Pose.new()
 	_slide.hip = Vector3(0.02, 0.3, -0.05)
@@ -198,6 +188,7 @@ func _gun_for(id: String) -> Dictionary:
 		return guns[id]
 	var parts := Weapons.make(id, true)
 	Optics.fit(parts, Weapons.data[id])
+	Weapons.wear(parts, int(Settings.v["sight"]))
 	var kit: Dictionary = Weapons.data[id]
 	var holder := Node3D.new()
 	holder.name = id
@@ -212,13 +203,39 @@ func _gun_for(id: String) -> Dictionary:
 	flash.size = 1.0 if kit["ar"] else (0.55 if kind == "pistol" else (1.2 if kind == "shotgun" else 0.9))
 	parts["muzzle"].add_child(flash)
 	_layer(parts["root"])
-	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id}
+	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "hands": _hands_on(kit, off)}
 	guns[id] = g
 	_cast(holder)
 	return g
 
+## Where his hands hold this gun: as the first person's do (weapons.json), knuckles on knuckles,
+## on a gun of its own size and with hands of his.
+func _hands_on(kit: Dictionary, off: Vector3) -> Dictionary:
+	var k: float = kit["scale"]
+	var z := Vector3.ZERO if kit["ar"] else Vector3(0, 0, kit["def"].get("carryZ", 0.0))
+	var o := {}
+	for s in ["R", "L", "mag"]:
+		var arm := arm_r if s == "R" else arm_l
+		var x: Transform3D = kit["grip"][s]
+		var mine := (rig.rest_p[arm.fingers[1][0]] - rig.rest_p[arm.H]).length() * rig.unit
+		var at := (x.origin - (z if s != "mag" else Vector3.ZERO)) / k + (off if s != "mag" else Vector3.ZERO)
+		o[s] = Transform3D(x.basis.orthonormalized(), at + x.basis.orthonormalized().y * (KNUCKLE - mine))
+	for s in ["R", "Rfire", "L", "Lmag"]:
+		var p: PackedFloat32Array = kit["poses"][s].duplicate()
+		var th: PackedFloat32Array = {"R": Rig.CURL_R, "Rfire": Rig.CURL_RFIRE, "L": Rig.CURL_L, "Lmag": Rig.CURL_LMAG}[s]
+		for i in [12, 13, 14]: # (their thumbs do not turn about the same axis)
+			p[i] = th[i]
+		p[19] = th[19]
+		if s == "L" and p[3] + p[4] + p[5] > 1.9: # closed round a grip or the other hand: along it, not through
+			p[12] = -0.42
+			p[13] = -0.1
+			p[14] = 0.0
+		o["p" + s] = p
+	return o
+
 func set_weapon(id: String) -> void:
 	var g := _gun_for(id)
+	Weapons.wear(g["parts"], int(Settings.v["sight"]))
 	if gun.size() > 0:
 		if gun["id"] == id:
 			return
@@ -398,14 +415,12 @@ func update(dt: float, o: Dictionary) -> void:
 	rifle.transform = rm
 
 	# ---- the hands
-	var hm_r := rm * Rig.GRIP_R
-	var hm_l := rm * _pistol_l if pistol else Rig.mix_x(rm * Rig.GRIP_L, rm * LFAR, 0.35 + sh1 * 0.65)
-	var left_pose: PackedFloat32Array = _pp["L"] if pistol else Rig.CURL_L
-	var right_pose: PackedFloat32Array
-	if s_last_fire < 0.12:
-		right_pose = _pp["Rfire"] if pistol else Rig.CURL_RFIRE
-	else:
-		right_pose = _pp["R"] if pistol else Rig.CURL_R
+	var hands: Dictionary = gun["hands"]
+	var hm_r: Transform3D = rm * hands["R"]
+	var hm_l: Transform3D = rm * hands["L"]
+	var left_pose: PackedFloat32Array = hands["pL"]
+	var right_pose: PackedFloat32Array = hands["pRfire"] if s_last_fire < 0.12 else hands["pR"]
+	var on_mag: Transform3D = hands["mag"]
 	var mag_out := false
 	if reloading:
 		var c: Vector3 = gun["magC"]
@@ -414,7 +429,7 @@ func update(dt: float, o: Dictionary) -> void:
 		var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()), in_chest.call(Vector3(-0.11, 0, 0)) + Vector3(0, -0.36, -0.12))
 		var seg := func(a: float, b: float) -> float: return _ease(clampf((ru - a) / (b - a), 0.0, 1.0))
 		if ru < 0.12:
-			hm_l = Rig.mix_x(hm_l, home * HAND_ON_MAG, seg.call(0.0, 0.12))
+			hm_l = Rig.mix_x(hm_l, home * on_mag, seg.call(0.0, 0.12))
 		elif ru < 0.8:
 			var mg: Transform3D
 			if ru < 0.22:
@@ -427,13 +442,13 @@ func update(dt: float, o: Dictionary) -> void:
 				mg = Rig.mix_x(pouch, low, seg.call(0.5, 0.72))
 			else:
 				mg = Rig.mix_x(low, home, seg.call(0.72, 0.8))
-			hm_l = mg * HAND_ON_MAG
+			hm_l = mg * on_mag
 			mag_out = true
-			left_pose = Rig.CURL_LMAG
+			left_pose = hands["pLmag"]
 			if loose:
 				loose.transform = mg
 		else:
-			hm_l = Rig.mix_x(home * HAND_ON_MAG, hm_l, seg.call(0.8, 1.0))
+			hm_l = Rig.mix_x(home * on_mag, hm_l, seg.call(0.8, 1.0))
 	nades["frag"].visible = false
 	nades["smoke"].visible = false
 	var pole_r: Vector3 = in_chest.call(Vector3(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1))
@@ -454,7 +469,7 @@ func update(dt: float, o: Dictionary) -> void:
 		var w_down := _smooth(0.6, 0.7, tu) * (1.0 - _smooth(0.85, 1.0, tu))
 		pole_r = pole_r * (1.0 - w_draw - w_over - w_down) + in_chest.call(Vector3(0.6, 0.25, 0.35)) * w_draw + in_chest.call(Vector3(0.55, 0.3, -0.15)) * w_over + in_chest.call(Vector3(0.3, -0.7, -0.1)) * w_down
 		var in_hand := tu > 0.16 and tu < RELEASE
-		right_pose = Rig.CURL_LMAG if in_hand else (Rig.CURL_OPEN if tu > 0.06 and tu < 0.9 else Rig.CURL_R)
+		right_pose = Rig.CURL_LMAG if in_hand else (Rig.CURL_OPEN if tu > 0.06 and tu < 0.9 else hands["pR"])
 		if in_hand:
 			var g: Node3D = nades[o.get("throw_kind", "frag")]
 			g.visible = true

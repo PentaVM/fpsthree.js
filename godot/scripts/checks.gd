@@ -81,6 +81,93 @@ func _first(gun := "") -> void:
 	P.third = 0.0
 	await frames(24)
 
+## The hands on the gun from close by, as a visitor sees them (not through the gun's own lens):
+## --gun=ar15 --do=hip,aim,holo,reload40 --from=l,r,u,b,f --hand=L,R,G (which hand, or the whole gun)
+func grip() -> void:
+	var id: String = main.args.get("gun", "ar15")
+	await _first(id)
+	var c := Camera3D.new()
+	c.fov = 30
+	c.near = 0.02
+	c.cull_mask = P.cam.cull_mask
+	c.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	main.add_child(c)
+	for p: Array in [[Vector3(-0.6, 0.6, 0.4), 1.0], [Vector3(0.7, 0.3, 0.5), 0.8], [Vector3(0.1, -0.8, 0.0), 0.6], [Vector3(-0.2, 0.4, -0.9), 0.6]]:
+		var l := OmniLight3D.new()
+		l.omni_range = 4.0
+		l.light_energy = p[1]
+		l.set_meta("at", p[0])
+		l.light_cull_mask = 0xFFFFFFFF
+		c.add_child(l)
+	var V: ViewModel = P.vm
+	for d in String(main.args.get("do", "hip")).split(","):
+		Settings.put("sight", 1 if d == "holo" else 0)
+		main.hud.aim = d in ["aim", "holo"]
+		await frames(30)
+		if d.begins_with("reload"): # reload40: at 40 % of it
+			G.mag = 1
+			G.reserve = 60
+			G.reload()
+			await frames(int(G.reload_len * 0.3 * float(d.trim_prefix("reload"))))
+		var cam := P.cam
+		P.set_process(false)
+		P.set_physics_process(false)
+		V.set_process(false)
+		Looks.lens(0.0, Vector4.ZERO)
+		c.make_current()
+		say("camera", get_viewport().get_camera_3d() == c, V.visible)
+		for hand in String(main.args.get("hand", "L")).split(","):
+			var g := V.gun.global_transform
+			var at := g * Vector3(0, 0, -0.1)
+			if hand in ["L", "R"]:
+				var arm := V.arm_l if hand == "L" else V.arm_r
+				at = V.global_transform * V.rig.where(arm.fingers[1][0])
+			var far := float(main.args.get("far", "0.62" if hand != "G" else "1.7"))
+			for f in String(main.args.get("from", "l,r")).split(","):
+				var o: Vector3 = {"l": Vector3(-1, 0.15, 0.1), "r": Vector3(1, 0.15, 0.1), "u": Vector3(-0.2, -1, 0.1), "o": Vector3(0.05, 1, 0.25), "b": Vector3(-0.25, 0.3, 1), "f": Vector3(-0.3, 0.1, -1), "lf": Vector3(-0.8, 0.2, -0.7), "lb": Vector3(-0.8, 0.3, 0.7), "rb": Vector3(0.8, 0.3, 0.7), "rf": Vector3(0.8, 0.2, -0.7)}[f]
+				c.look_at_from_position(at + g.basis.orthonormalized() * o.normalized() * far, at, g.basis.y if f not in ["u", "o"] else -g.basis.z)
+				for l in c.get_children():
+					l.global_position = at + c.global_basis * (l.get_meta("at") as Vector3)
+				await frames(2)
+				await snap("%s_%s_%s" % [d, hand, f])
+		cam.current = true
+		P.set_process(true)
+		P.set_physics_process(true)
+		V.set_process(true)
+	main.hud.aim = false
+
+## Every gun's hands within the arms' reach, and no wrist bent past what one can: what falls short,
+## in mm, and the wrists' bend, in degrees.
+func reach() -> void:
+	await _first("ar15")
+	var V: ViewModel = P.vm
+	for id: String in String(main.args.get("gun", ",".join(Weapons.ids))).split(","):
+		var second: bool = Weapons.def(id)["slot"] == "secondary"
+		Settings.put("secondary" if second else "primary", id)
+		G.loadout()
+		G.switch_gun(1 if second else 0)
+		var out := [id]
+		for d in ["hip", "aim", "reload"]:
+			main.hud.aim = d == "aim"
+			await frames(40)
+			var most := {"L": 0.0, "R": 0.0}
+			if d == "reload":
+				G.mag = 1
+				G.reserve = 60
+				G.reload()
+			for i in (int(G.reload_len * 30.0) if d == "reload" else 1):
+				await frames(1)
+				for s in ["L", "R"]:
+					most[s] = maxf(most[s], V.short.get(s, 0.0) * 1000.0)
+			out.append(d)
+			for s in ["L", "R"]:
+				var arm := V.arm_l if s == "L" else V.arm_r
+				var fore := (V.rig.where(arm.H) - V.rig.where(arm.E)).normalized()
+				var hand := (V.rig.where(arm.fingers[1][0]) - V.rig.where(arm.H)).normalized()
+				out.append("%s %.0f mm %.0f°" % [s, most[s], rad_to_deg(fore.angle_to(hand))])
+		say(" ".join(out))
+	main.hud.aim = false
+
 ## The gun through its paces: --gun=ar15 --do=hip,aim,holo,reload,dry,frag,smoke,inspect,run,fire
 func vmgun() -> void:
 	var id: String = main.args.get("gun", "ar15")
@@ -177,6 +264,16 @@ func lookhero() -> void:
 	c.cull_mask = P.cam.cull_mask
 	main.add_child(c)
 	c.current = true
+	var close: bool = main.args.has("near") # the hands from close by: --near=l,r,u,lf
+	if close:
+		c.fov = 26
+		for p: Array in [[Vector3(-0.6, 0.6, 0.4), 0.8], [Vector3(0.7, 0.3, 0.5), 0.7], [Vector3(0.1, -0.8, 0.0), 0.5]]:
+			var l := OmniLight3D.new()
+			l.omni_range = 4.0
+			l.light_energy = p[1]
+			l.position = p[0]
+			l.light_cull_mask = 0xFFFFFFFF
+			c.add_child(l)
 	for d in String(main.args.get("do", "stand,aim")).split(","):
 		main.hud.aim = d == "aim" or d == "aimcrouch"
 		P.crouch_on = d.contains("crouch")
@@ -195,6 +292,16 @@ func lookhero() -> void:
 			n = 4
 		await frames(30 if n == 1 else 8)
 		for i in n:
+			if close:
+				var g: Node3D = P.hero.rifle
+				for f in String(main.args["near"]).split(","):
+					var o: Vector3 = {"l": Vector3(-1, 0.15, 0.1), "r": Vector3(1, 0.15, 0.1), "u": Vector3(-0.2, -1, 0.1), "lf": Vector3(-0.8, 0.2, -0.7), "rf": Vector3(0.8, 0.2, -0.7), "rb": Vector3(0.8, 0.3, 0.7)}[f]
+					var at := g.global_transform * Vector3(0, -0.02, float(main.args.get("z", "-0.1")))
+					c.look_at_from_position(at + g.global_basis.orthonormalized() * o.normalized() * float(main.args.get("far", "1.1")), at, g.global_basis.y if f != "u" else -g.global_basis.z)
+					await frames(1)
+					await snap("%s%d%s" % [d, i, f])
+				await frames(10)
+				continue
 			for a in [0.6, -1.9]:
 				var o := P.global_position + Vector3(0, 0.9, 0)
 				if P.hero.dead:

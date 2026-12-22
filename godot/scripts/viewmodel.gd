@@ -13,8 +13,8 @@ const FOV_AIM := 34.0
 const FOV_HOLO := 46.0
 const SCOPE_MAG := 3.6
 const EYE_RELIEF := 0.085
-const FLIP_HINGE := Vector3(0.013, 0.031, 0)
-const FLIP_ANGLE := -PI * 0.6
+const HOLO_EYE := 0.175 # from the eye to the holographic sight's window
+const SWAP := 0.5 # s to change one sight for the other, the gun held low
 const VM_LAYERS := 16
 const PUMP := {"start": 0.14, "back": 0.29, "hold": 0.33, "home": 0.47, "T": 0.52}
 const THROW_T := 1.1
@@ -29,6 +29,8 @@ const INSPECT := [[0.0, 0, 0, 0, 0, 0, 0], [0.55, -0.03, 0.03, 0.03, 0.1, -0.22,
 	[2.0, -0.02, 0.03, 0.03, 0.16, 0.22, 0.55], [2.6, -0.015, 0.032, 0.032, 0.2, 0.26, 0.62], [3.05, -0.01, 0.055, 0.04, 0.42, 0.05, -0.08], [3.6, 0, 0, 0, 0, 0, 0]]
 const POLE_R := Vector3(0.7, -1, 0.3)
 const POLE_L := Vector3(-0.15, -1, -0.35)
+const STRETCH := 0.965 # of an arm's length: how far it goes out before the shoulder follows
+const PISTOL_ARM := 0.93
 const POLE_THROW := Vector3(0.9, -0.35, 0.5)
 const SPRINT := {"pos": Vector3(0.07, -0.12, -0.26), "yaw": 0.55, "pitch": -0.2, "roll": 0.3}
 const SH_AIM := Vector3(0.02, -0.12, 0.03)
@@ -60,6 +62,12 @@ var arm_r: Rig.Arm
 var _mid: Vector3
 var _hand_bones := {}
 var _cuffs := {}
+var _holds := 0.0 # the left hand closed on a magazine
+var _loose := 0.0 # the left arm away from a pistol: its shoulder where it hangs
+var short := {} # how far an arm's reach falls from what its hand holds, m
+var _sleeves := {} # by the hand's scale
+var _sleeve_mi: MeshInstance3D
+var _sleeve_from: Mesh
 var _kits := {}
 var K := {} # the kit in the hands
 var gun: Node3D
@@ -173,7 +181,83 @@ func _arm(side: String) -> Rig.Arm:
 		_cuffs[side] = [cuff, cuff.scale]
 	return a
 
+## The sleeves came three times as wide at the wrist as the wrist in them, which seemed to float
+## there apart from its arm. They close on the glove, whatever its size in this gun's hands.
+func _snug(k: float) -> void:
+	var key := snappedf(k, 0.01)
+	if not _sleeves.has(key):
+		_sleeves[key] = _sleeve(key)
+	if _sleeve_mi:
+		_sleeve_mi.mesh = _sleeves[key]
+
+func _sleeve(k: float) -> Mesh:
+	for mi: MeshInstance3D in arms.find_children("*", "MeshInstance3D", true, false):
+		if mi.skin and not String(mi.name).begins_with("hand"):
+			_sleeve_mi = mi
+			break
+	if _sleeve_from == null:
+		_sleeve_from = _sleeve_mi.mesh
+	var skin := _sleeve_mi.skin
+	var o := ArrayMesh.new()
+	for s in _sleeve_from.get_surface_count():
+		var a := _sleeve_from.surface_get_arrays(s)
+		var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+		var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+		var per := bones.size() / v.size()
+		for side in ["L", "R"]:
+			var arm := arm_l if side == "L" else arm_r
+			var to := Transform3D.IDENTITY # from the mesh to the body at rest: one for the whole forearm
+			var mine := {}
+			for i in skin.get_bind_count():
+				var b := skin.get_bind_bone(i)
+				if b < 0:
+					b = rig.skel.find_bone(skin.get_bind_name(i))
+				if rig.skel.get_bone_name(b).contains("CC_Base_%s_ForearmTwist" % side):
+					mine[i] = true
+					to = rig.K * rig.skel.get_bone_global_rest(b) * skin.get_bind_pose(i)
+			var back := to.affine_inverse()
+			var e: Vector3 = rig.rest_p[arm.E]
+			var ax: Vector3 = rig.rest_p[arm.H] - e
+			var long := ax.length()
+			ax /= long
+			# its middle, slice after slice
+			var mid := PackedVector3Array()
+			var cnt := PackedInt32Array()
+			mid.resize(15)
+			cnt.resize(15)
+			var at := {}
+			for i in v.size():
+				var w := 0.0
+				for q in per:
+					if mine.has(bones[i * per + q]):
+						w += weights[i * per + q]
+				if w < 0.5:
+					continue
+				var p := to * v[i] - e
+				var t := p.dot(ax) / long
+				at[i] = [p - ax * (t * long), t]
+				var c := clampi(int(t * 10.0) + 3, 0, 14)
+				mid[c] += at[i][0]
+				cnt[c] += 1
+			for c in 15:
+				mid[c] = mid[c] / cnt[c] if cnt[c] > 5 else Vector3.ZERO
+			for i: int in at:
+				var t: float = at[i][1]
+				var x := clampf(t * 10.0 + 2.5, 0.0, 13.0)
+				var c := mid[int(x)].lerp(mid[int(x) + 1], fposmod(x, 1.0)) if cnt[int(x) + 1] > 5 else mid[int(x)]
+				var f := _smooth(t, 0.15, 0.97)
+				var r := lerpf(lerpf(1.0, 0.82, _smooth(t, -0.3, 0.3)), 0.5 * k, f)
+				var off: Vector3 = at[i][0]
+				v[i] = back * (e + ax * (t * long) + c * (1.0 - f) + (off - c) * r)
+		a[Mesh.ARRAY_VERTEX] = v
+		o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, _sleeve_from.surface_get_format(s) & ~Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+		o.surface_set_material(s, _sleeve_from.surface_get_material(s))
+	o.custom_aabb = _sleeve_from.custom_aabb if _sleeve_from is ArrayMesh else AABB()
+	return o
+
 func _hand_scale(k: float) -> void:
+	_snug(k)
 	for s in _hand_bones:
 		rig.skel.set_bone_pose_scale(_hand_bones[s][0], _hand_bones[s][1] * k)
 	for s in _cuffs:
@@ -182,17 +266,25 @@ func _hand_scale(k: float) -> void:
 func _place(at: Vector3) -> void:
 	wrapper.position = at - wrapper.transform.basis * _mid
 
-func _solve(side: String, hand: Transform3D, pole: Vector3, pose: PackedFloat32Array, after := Vector3.ZERO) -> void:
+## An arm to its hand. A shoulder comes forward for what the arm alone does not reach (a long
+## handguard), and falls back behind a pistol held out, whose arms go nearly straight.
+func _solve(side: String, hand: Transform3D, pole: Vector3, pose: PackedFloat32Array, loose := 0.0) -> void:
 	var arm := arm_l if side == "L" else arm_r
-	var to := wrapper.transform.affine_inverse()
-	var r := rig.solve(arm, to, rig.where(arm.S), hand, pole, pose)
-	if after == Vector3.ZERO:
-		return
-	# moved from where the hand ended up, not from where it was sent
-	var sm := to * rig.where(arm.S)
-	var short: Vector3 = (wrapper.transform.basis * (r[0] - sm)).normalized() * (r[2] - r[1]) * rig.unit
-	hand.origin += short + after
-	rig.solve(arm, to, rig.where(arm.S), hand, pole, pose)
+	var sk := rig.skel
+	sk.set_bone_pose_position(arm.S, rig.rest_pos[arm.S])
+	var s := rig.where(arm.S)
+	var rd := (wrapper.transform.basis.orthonormalized().inverse() * hand.basis.orthonormalized()).get_rotation_quaternion() * arm.frame0.inverse()
+	var wrist := hand.origin - wrapper.transform.basis * (rd * (rig.rest_p[arm.H] - rig.rest_p[arm.W]))
+	var full := (arm.l1 + arm.l2) * rig.unit
+	var d := s.distance_to(wrist)
+	var by := maxf(0.0, d - full * STRETCH)
+	if K["kind"] == "pistol":
+		by += minf(0.0, d - full * PISTOL_ARM) * (1.0 - loose)
+	if absf(by) > 1e-4:
+		var to_s := (wrapper.transform * rig.K * sk.get_bone_global_pose(rig.parent[arm.S])).affine_inverse()
+		sk.set_bone_pose_position(arm.S, to_s * (s + (wrist - s) * (by / maxf(d, 1e-4))))
+	var r := rig.solve(arm, wrapper.transform.affine_inverse(), rig.where(arm.S), hand, pole, pose)
+	short[side] = (r[1] - r[2]) * rig.unit
 
 # ---------------------------------------------------------------- the guns
 func _held(n: Node3D) -> void:
@@ -314,10 +406,10 @@ func reloading() -> bool:
 func magnification() -> float:
 	if not K["ar"]:
 		return K["ironMag"]
-	return lerpf(SCOPE_MAG, tan(deg_to_rad(FOV_HIP / 2)) / tan(deg_to_rad(FOV_HOLO / 2)), _ease(sight_k))
+	return tan(deg_to_rad(FOV_HIP / 2)) / tan(deg_to_rad(FOV_HOLO / 2)) if sight_k > 0.5 else SCOPE_MAG
 
 func scope_share() -> float:
-	return 1.0 - _ease(sight_k) if K["ar"] else (1.0 if K["scopeEye"] else 0.0)
+	return float(sight_k <= 0.5) if K["ar"] else (1.0 if K["scopeEye"] else 0.0)
 
 func _eye() -> Vector2: # the eyepiece: radius, relief
 	return Vector2(K["scopeEye"]["r"], K["scopeEye"]["relief"]) if K["scopeEye"] else Vector2(Weapons.RIFLE["scopeR"], EYE_RELIEF)
@@ -427,7 +519,9 @@ func _reload_pose(u: float, to_gun: Transform3D) -> Array:
 	var P := _plan
 	var g: Dictionary = K["grip"]
 	var home: Transform3D = K["home"]
-	var on_mag: Transform3D = home * g["mag"]
+	# (a pistol's goes into the hand that holds it: the other slides down to its end)
+	var low := Vector3(0, -0.05 * K["scale"], 0) if K["kind"] == "pistol" else Vector3.ZERO
+	var on_mag: Transform3D = (home * (g["mag"] as Transform3D)).translated(low)
 	var hand: Transform3D
 	var mag := home
 	if u < P["release"]:
@@ -443,7 +537,7 @@ func _reload_pose(u: float, to_gun: Transform3D) -> Array:
 		mag = _bow(Rig.mix_x(to_gun * POUCH * inv, under, k1), k1, -0.05, -0.025, -0.02)
 		if k2 > 0.0:
 			mag = Rig.mix_x(under, home, k2)
-		return [mag * g["mag"], mag, true]
+		return [(mag * (g["mag"] as Transform3D)).translated(low * _ease(_seg(u, P["seat"] - 0.14, P["seat"] - 0.02))), mag, true]
 	if P["slap"] > 0.0 and u < P["back"]:
 		var k := _ease(_seg(u, P["seat"] + 0.05, P["slap"]))
 		var k2 := _ease(_seg(u, P["slap"] + 0.02, P["back"]))
@@ -567,17 +661,17 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	var ar: bool = K["ar"]
 	var speed: float = o["speed"]
 	var phase: float = o["phase"]
-	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 else 0.0
+	# one sight for the other: down with this one, up with that one
+	sight_k = move_toward(sight_k, float(sight), dt / SWAP)
+	var swap := sin(sight_k * PI) if ar else 0.0
+	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 and swap < 0.3 else 0.0
 	aim = move_toward(aim, want, dt / (0.21 if want > 0.0 else 0.17))
 	var a := _ease(aim)
 	var run := 1.0 if o["running"] and speed > 3.0 and _reload < 0.0 else 0.0
 	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
-	# the flip mount
-	sight_k = move_toward(sight_k, float(sight), dt / 0.32)
-	var fk := _ease(sight_k) if ar else 0.0
+	var fk := float(sight_k > 0.5) if ar else 0.0
 	if ar:
-		var q := Basis(Vector3.BACK, FLIP_ANGLE * (fk + sin(fk * PI) * 0.06))
-		parts["scope"].transform = Transform3D(q, FLIP_HINGE - q * FLIP_HINGE) * K["scope0"]
+		Weapons.wear(parts, int(fk))
 	var aim_fov: float = lerpf(FOV_AIM, FOV_HOLO, fk) if ar else K["fovAim"]
 	fov = lerpf(FOV_HIP, aim_fov, a)
 	var op: Dictionary = K["optics"]
@@ -587,6 +681,8 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 			op["obj"].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) * (1.0 - fk))
 	if op.has("holo"):
 		op["holo"].set_shader_parameter("aim", _smooth(aim, 0.45, 1.0) * fk)
+	if op.has("dot"):
+		op["dot"].set_shader_parameter("aim", 1.0)
 	# the carry
 	var c: Dictionary = P_HIP if K["kind"] == "pistol" else CARRIES[carry]
 	var ck := 1.0 - exp(-dt / 0.16)
@@ -628,15 +724,15 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 			_draw = 0.0
 			ar = K["ar"]
 	_draw = minf(1.0, _draw + dt / float(K["drawT"]))
-	var dr := maxf(1.0 - _ease(_draw), _ease(_holster) if _pending != "" else 0.0)
+	var dr := maxf(1.0 - _ease(_draw), maxf(_ease(_holster) if _pending != "" else 0.0, _ease(swap) * 0.8))
 	# hip to sight, sprint, stride, breath
 	var S: Dictionary = P_SPRINT if K["kind"] == "pistol" else SPRINT
 	var qp: Vector3
 	var q_pitch := 0.0
 	if ar:
 		var oc: Vector3 = Weapons.RIFLE["ocular"]
-		var ho: Vector3 = Weapons.RIFLE["holo"]
-		qp = Vector3(-oc.x, -oc.y, -EYE_RELIEF - oc.z).lerp(Vector3(-ho.x, -ho.y, -EYE_RELIEF - 0.075 - oc.z), fk)
+		var ho := Weapons.holo()
+		qp = Vector3(-oc.x, -oc.y, -EYE_RELIEF - oc.z).lerp(Vector3(-ho.x, -ho.y, -HOLO_EYE - ho.z), fk)
 	else:
 		qp = K["aim"]["pos"]
 		q_pitch = K["aim"]["pitch"]
@@ -838,7 +934,7 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		var th := _throw_hand(t, right)
 		var fist := Rig.mix_pose(Rig.CURL_OPEN, BALL, _ease(_seg(t, 0.1, 0.2)))
 		var p := Rig.mix_pose(KP["R"], fist, _ease(minf(1.0, t / 0.1))) if t < RELEASE else Rig.mix_pose(Rig.CURL_OPEN, KP["R"], _ease(maxf(0.0, (t - 0.85) / (THROW_T - 0.85))))
-		_solve("R", th, POLE_R.lerp(POLE_THROW, thw), p)
+		_solve("R", th, POLE_R.lerp(POLE_THROW, thw), p, thw)
 		var g := _nade(_throw_kind)
 		g.visible = t > 0.12 and t < RELEASE
 		if g.visible:
@@ -848,6 +944,8 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	else:
 		_solve("R", right, POLE_R, Rig.mix_pose(KP["R"], KP["Rfire"], _trigger))
 	_rack = 0.0
+	_loose = move_toward(_loose, 1.0 if _reload >= 0.0 else 0.0, dt / 0.25)
+	var ls := _ease(_loose)
 	if _reload >= 0.0:
 		var to_gun := rm.affine_inverse()
 		var shot: bool = _plan.has("shotgun")
@@ -855,14 +953,18 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		_mc = r[0]
 		spare_show = r[2]
 		var on: bool = (spare_show or _reload < _plan["last"]) if shot else (_reload > _plan["release"] - 0.1 and _reload < _plan["seat"] + 0.05)
-		_solve("L", rm * _mc, POLE_L, KP["Lmag"] if on else KP["L"])
+		# from the gun to the magazine by way of an open hand
+		_holds = move_toward(_holds, 1.0 if on else 0.0, dt / 0.16)
+		var hk := _ease(_holds)
+		_solve("L", rm * _mc, POLE_L, Rig.mix_pose(Rig.mix_pose(KP["L"], KP["Lmag"], hk), Rig.CURL_OPEN, sin(PI * hk) * 0.6), ls)
 		if spare_show:
 			K["spare"].transform = rm * r[1]
 			K["spare"].scale = Vector3.ONE * K["scale"]
 	elif _cancel >= 0.0:
-		_solve("L", rm * Rig.mix_x(_out_from, K["grip"]["L"], _ease(_seg(_cancel, 0.0, 0.22))), POLE_L, KP["L"])
+		_holds = 0.0
+		_solve("L", rm * Rig.mix_x(_out_from, K["grip"]["L"], _ease(_seg(_cancel, 0.0, 0.22))), POLE_L, KP["L"], ls)
 	else:
-		_solve("L", rm * K["grip"]["L"], POLE_L, KP["L"], rm.basis * Vector3(0, 0, K["travel"] * K["scale"] * _pump) if _pump > 0.0 else Vector3.ZERO)
+		_solve("L", rm * (K["grip"]["L"] as Transform3D).translated(Vector3(0, 0, K["travel"] * K["scale"] * _pump)), POLE_L, KP["L"], ls)
 	if parts["mag"]:
 		parts["mag"].visible = mag_show
 	K["spare"].visible = spare_show
