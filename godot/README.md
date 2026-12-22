@@ -7,7 +7,7 @@ El juego web (`template/typhoon-container-terminal/`) portado entero a Godot 4.8
 Hay dos, y el juego elige antes de arrancar (`scripts/quality.gd`):
 
 - **Ultra** (Forward+): niebla volumétrica, reflejos en pantalla, oclusión ambiental y suavizado temporal, en PC y en móvil.
-- **Alta** (Mobile): la misma luz, lluvia, sombras, reflejo del suelo y humo. La niebla la suma `shaders/airgrid.gdshader` en una rejilla delante de la cámara, con la misma fórmula (`shaders/air.gdshaderinc`) que el volumen de Ultra. Como ese renderizador guarda la imagen en 10 bits, la luz se multiplica por la exposición antes de escribirla (`g_pre`, en `main.gd _expose`).
+- **Alta** (Mobile): la misma luz, lluvia, sombras, reflejo del suelo y humo. La niebla la suma `shaders/airgrid.gdshader` en una rejilla delante de la cámara, con la misma fórmula (`shaders/air.gdshaderinc`) que el volumen de Ultra. Como ese renderizador guarda la imagen en 10 bits, la luz se multiplica por la exposición antes de escribirla (`g_pre`, en `main.gd _expose`). Además calcula la luz en 16 bits: un foco de miles a un metro se sale por arriba (una pared azul salía roja) y su caída se pierde por abajo, así que ahí se le da menos fuerza y una caída algo más suave que dan la misma luz a las distancias que hay (`weigh.gd`).
 
 En PC se empieza con Ultra y en un móvil con Alta (Ultra se elige en Ajustes). Un arranque con Ultra que no llega a terminar en un móvil deja escrito «Alta» para el siguiente. Las texturas van siempre a su tamaño original.
 
