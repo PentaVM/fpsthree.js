@@ -87,6 +87,7 @@ func setup(seed := 0) -> void:
 	legs = Legs.new(rig)
 	arm_l = rig.make_arm(Rig.CC, "L")
 	arm_r = rig.make_arm(Rig.CC, "R")
+	var shades := {}
 	var box := AABB(Vector3(-1.6, -0.6, -1.6), Vector3(3.2, 3.2, 3.2))
 	for n in model.find_children("*", "MeshInstance3D", true, false):
 		var m := n as MeshInstance3D
@@ -97,8 +98,24 @@ func setup(seed := 0) -> void:
 			k = k.get_parent()
 		m.custom_aabb = t.affine_inverse() * box
 		if m.name.begins_with("LOD_"):
-			# (the light model only casts his shadow: the same outline, a tenth of the work)
-			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			# (the light model only casts his shadow: the same outline, a tenth of the work, and of
+			# its eight pieces two are made: tools/bake_shade.gd)
+			var part := "soldier_helmet" if m.get_active_material(0).resource_name == "Mark_Helmet1" else "soldier"
+			m.visible = false
+			m.queue_free()
+			if shades.has(part):
+				continue
+			var s := Meld.shade(Meld.SHADES.get_meta(part), true)
+			s.name = "Shade_" + part
+			m.get_parent().add_child(s)
+			s.transform = m.transform
+			s.skin = m.skin
+			s.skeleton = m.skeleton
+			s.custom_aabb = m.custom_aabb
+			shades[part] = s
+			if part == "soldier_helmet":
+				_helmets.append(s)
+			continue
 		else:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			Looks.body(m)
@@ -500,7 +517,7 @@ func knock_helmet(dir: Vector3) -> void:
 	var parts := []
 	for m in _helmets:
 		m.visible = false
-		if m.name.begins_with("LOD_") or m.skin == null:
+		if m.has_meta("shade") or m.skin == null:
 			continue
 		var bind := Transform3D.IDENTITY
 		for i in m.skin.get_bind_count():

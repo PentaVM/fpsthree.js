@@ -74,6 +74,8 @@ static func boot(mobile: bool) -> void:
 		SPEC["camo"][3].append([k, Progress.CAMOS[k]["name"]])
 	for k in Progress.RETICLES:
 		SPEC["reticle"][3].append([k, Progress.RETICLES[k]])
+	if mobile: # (the same picture from the renderer made for phones; Ultra is there to be chosen)
+		SPEC["quality"][0] = "alta"
 	for k in SPEC:
 		v[k] = SPEC[k][0]
 	if not kept:
@@ -89,6 +91,16 @@ static func boot(mobile: bool) -> void:
 				v[k] = x
 			elif (def is float or def is int) and (x is float or x is int):
 				v[k] = int(x) if def is int else float(x)
+		# apk-34 and 35 put every phone on Ultra, and some never got to draw a frame: once, they all go
+		# back to the lighter renderer. What is chosen from here on stays.
+		if mobile and int(d.get("since", 0)) < 36:
+			v["quality"] = "alta"
+			write_json(PATH, kept_as())
+
+static func kept_as() -> Dictionary:
+	var d := v.duplicate()
+	d["since"] = 36
+	return d
 
 static func read_json(p: String) -> Variant:
 	if not FileAccess.file_exists(p):
@@ -106,7 +118,7 @@ static func put(k: String, x: Variant) -> void:
 	if not SPEC.has(k) or v[k] == x:
 		return
 	v[k] = x
-	write_json(PATH, v)
+	write_json(PATH, kept_as())
 	bus.changed.emit(k, x)
 
 static func reset() -> void:

@@ -85,12 +85,24 @@ jobs:
       - name: Import the project
         working-directory: godot
         run: godot --headless --path . --import || godot --headless --path . --import
+      # (with a screen and a graphics driver, both make-believe: only so are the shaders baked into the
+      # packs, each for the renderer its device starts with, and not compiled on the player's phone)
+      - name: A screen and a driver for the export
+        run: sudo apt-get update -q && sudo apt-get install -y -q xvfb mesa-vulkan-drivers
       - name: Export Android and Windows
         working-directory: godot
         run: |
           mkdir -p ../build
-          godot --headless --path . --export-release "Android" ../build/operacion-tifon-godot.apk
-          godot --headless --path . --export-release "Windows" ../build/operacion-tifon-godot-windows.exe
+          export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
+          out() { # preset, file, renderer
+            timeout 900 xvfb-run -a -s "-screen 0 640x480x24" godot --path . --audio-driver Dummy --rendering-method $3 --export-release "$1" "$2" > export.log 2>&1 || true
+            grep -a "DONE" export.log || tail -40 export.log
+            grep -aq "Shader baker" export.log && grep -a "Shader baker" export.log | head -5
+            test -s "$2" || godot --headless --path . --export-release "$1" "$2"
+          }
+          out "Android" ../build/operacion-tifon-godot.apk mobile
+          out "Windows" ../build/operacion-tifon-godot-windows.exe forward_plus
+          rm -f export.log
           ls -l ../build
           test -s ../build/operacion-tifon-godot.apk
           test -s ../build/operacion-tifon-godot-windows.exe

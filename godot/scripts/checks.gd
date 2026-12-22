@@ -578,6 +578,10 @@ func proftrace() -> void:
 			"main": main.set_process(false)
 			"mirror": main.mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 			"meter": P.cam.compositor = null
+			"unshadowed":
+				for l in main.world.find_children("*", "Light3D", true, false):
+					l.shadow_enabled = false
+			"rain": main.get_node("Rain").visible = false
 			"lights":
 				for l in main.world.find_children("*", "Light3D", true, false):
 					l.visible = false

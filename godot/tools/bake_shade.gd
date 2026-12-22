@@ -19,6 +19,26 @@ func _init() -> void:
 	var t: Array = Shade.thin(Shade.triangles(mi.mesh, 0), 0.006, bo, we)
 	print("character ", a[Mesh.ARRAY_INDEX].size() / 3, " -> ", t[1].size() / 3)
 	out.set_meta("character", Shade.mesh(t[0], t[1], t[2], t[3]))
+	# a soldier's light models (they only ever threw his shadow) in two: the helmet can leave him
+	var foe: Node3D = load("res://assets/soldier.glb").instantiate()
+	for part in ["soldier", "soldier_helmet"]:
+		var v := PackedVector3Array()
+		var ix := PackedInt32Array()
+		bo = PackedInt32Array()
+		we = PackedFloat32Array()
+		for m: MeshInstance3D in foe.find_children("LOD_*", "MeshInstance3D", true, false):
+			if (m.mesh.surface_get_material(0).resource_name == "Mark_Helmet1") != (part == "soldier_helmet"):
+				continue
+			assert(m.transform == Transform3D.IDENTITY)
+			for s in m.mesh.get_surface_count():
+				var b := m.mesh.surface_get_arrays(s)
+				for i: int in b[Mesh.ARRAY_INDEX]:
+					ix.append(v.size() + i)
+				v.append_array(b[Mesh.ARRAY_VERTEX])
+				bo.append_array(b[Mesh.ARRAY_BONES])
+				we.append_array(b[Mesh.ARRAY_WEIGHTS])
+		out.set_meta(part, Shade.mesh(v, ix, bo, we))
+		print(part, " ", ix.size() / 3)
 	for f in DirAccess.get_files_at("res://assets/guns"):
 		if not f.ends_with(".glb"):
 			continue

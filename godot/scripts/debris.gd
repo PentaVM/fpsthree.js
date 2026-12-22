@@ -168,9 +168,12 @@ func magazine(src: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var v := src.duplicate() as Node3D
 	v.transform = Transform3D.IDENTITY
 	v.visible = true
-	for mi in v.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).layers = 1
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	var all := v.find_children("*", "MeshInstance3D", true, false)
+	var plain := all.any(func(n: Node) -> bool: return n.has_meta("shade"))
+	for mi: MeshInstance3D in all:
+		mi.layers = 1
+		if not plain: # (else one is there for its shadow: meld.gd)
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	rb.add_child(v)
 	var bb := _bounds(rb)
 	v.position -= bb.get_center()

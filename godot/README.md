@@ -9,7 +9,21 @@ Hay dos, y el juego elige antes de arrancar (`scripts/quality.gd`):
 - **Ultra** (Forward+): niebla volumétrica, reflejos en pantalla, oclusión ambiental y suavizado temporal, en PC y en móvil.
 - **Alta** (Mobile): la misma luz, lluvia, sombras, reflejo del suelo y humo. La niebla la suma `shaders/airgrid.gdshader` en una rejilla delante de la cámara, con la misma fórmula (`shaders/air.gdshaderinc`) que el volumen de Ultra. Como ese renderizador guarda la imagen en 10 bits, la luz se multiplica por la exposición antes de escribirla (`g_pre`, en `main.gd _expose`).
 
-En un móvil, un arranque con Ultra que no llega a terminar deja escrito «Alta» para el siguiente. Las texturas van siempre a su tamaño original.
+En PC se empieza con Ultra y en un móvil con Alta (Ultra se elige en Ajustes). Un arranque con Ultra que no llega a terminar en un móvil deja escrito «Alta» para el siguiente. Las texturas van siempre a su tamaño original.
+
+## Lo que hace barato el cuadro
+
+La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
+
+- **Las sombras del patio están guardadas.** Ni las farolas ni el patio se mueven, así que lo que cada foco ve de él es un mapa de profundidad de 2048² (el tamaño de su sombra), calculado al precocinar (`tools/shade.gd`) y puesto con un cuadrado (`shaders/shade.gdshader`). Cada cuadro se dibuja encima solo lo que se mueve. Las luces que van y vienen (disparos, explosiones, la lámpara de trabajo, los rayos) usan mallas lisas del patio, troceadas cada 12 m.
+- **Lo que se mueve proyecta una malla simple** (`assets/shades.res`, de `tools/bake_shade.gd`): el personaje a menos de 6 mm de su silueta y las armas a menos de 3 mm.
+- **Las piezas de un mismo cuerpo son una malla** (`meld.gd`): tablas, cantoneras, barras de las puertas.
+- **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces.
+- **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
+
+## Arranque
+
+`boot.gd` pone la pantalla de carga en el primer cuadro, carga en otros hilos y va enseñando los materiales al controlador gráfico unos pocos por cuadro. Con `-- --boot=salida.png` se prueba ese arranque solo. La exportación precompila los sombreadores (`shader_baker` en `export_presets.cfg`), y eso exige una pantalla y un controlador de verdad: con `--headless` se exportan sin precompilar.
 
 ## Carpetas
 
@@ -22,11 +36,11 @@ En un móvil, un arranque con Ultra que no llega a terminar deja escrito «Alta�
 
 | Parte | Scripts |
 | --- | --- |
-| Arranque, entorno y exposición | `main`, `world`, `quality`, `meter`, `mirror` |
+| Arranque, entorno y exposición | `boot`, `main`, `world`, `quality`, `meter`, `mirror` |
 | Tiempo y aire | `storm`, `rain`, `air` |
 | Cuerpos y animación | `rig`, `gait`, `legs`, `hero`, `soldier`, `own_body`, `viewmodel`, `looks` |
 | Armas | `weapons`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
-| Física | `phys`, `props`, `debris`, `doors`, `grenades`, `ragdoll`, `lamps` |
+| Física | `phys`, `props`, `meld`, `debris`, `doors`, `grenades`, `ragdoll`, `lamps` |
 | Combate | `game`, `enemy`, `player`, `assist`, `fx`, `sfx`, `haptics` |
 | Pantalla | `hud`, `menu`, `settings`, `progress`, `bench` |
 | Comprobaciones | `checks` |
@@ -37,6 +51,7 @@ En un móvil, un arranque con Ultra que no llega a terminar deja escrito «Alta�
 
 ```
 godot --path godot -s tools/bake_world.gd
+godot --headless --path godot -s tools/bake_shade.gd   # solo si cambian el personaje, el soldado o un arma
 ```
 
 `tools/bake-smoke.py` simula y graba los atlas del humo (`assets/smoke*`).
@@ -55,7 +70,7 @@ Una prueba con guion, sin ventana (`checks.gd` las tiene todas):
 godot --headless --path godot --fixed-fps 60 -- --test=combat
 ```
 
-`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui` y `fxlook` dibujan y guardan imágenes.
+`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
 
 `worker_pool/max_threads=24` en `project.godot` es necesario: con cuatro hilos, las tareas del renderizador se esperan unas a otras y el juego se queda congelado en el primer fotograma en primera persona.
 

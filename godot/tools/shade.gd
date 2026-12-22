@@ -213,6 +213,39 @@ layout(location = 0) in float d;
 layout(location = 0) out float o;
 void main() { o = d; }"""
 
+## Of the map, only the tiles with something in them (a map starts out empty as it is).
+static func _tiles(f: PackedFloat32Array, reach: float) -> ArrayMesh:
+	const T := 32
+	var n := MAP / T
+	var v := PackedVector3Array()
+	var k := 2.0 / n
+	for y in n:
+		var from := -1
+		for x in n + 1:
+			var full := false
+			if x < n:
+				for j in T:
+					var o := (y * T + j) * MAP + x * T
+					for i in T:
+						if f[o + i] < reach:
+							full = true
+							break
+					if full:
+						break
+			if full and from < 0:
+				from = x
+			elif not full and from >= 0:
+				var a := Vector3(from * k - 1.0, 1.0 - y * k, 0)
+				var b := Vector3(x * k - 1.0, 1.0 - (y + 1) * k, 0)
+				v.append_array([a, Vector3(b.x, a.y, 0), b, a, b, Vector3(a.x, b.y, 0)])
+				from = -1
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v
+	var m := ArrayMesh.new()
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
 static func _maps(w: Node3D, soup: Array) -> void:
 	var rd := RenderingServer.create_local_rendering_device()
 	var src := RDShaderSource.new()
@@ -297,11 +330,9 @@ static func _maps(w: Node3D, soup: Array) -> void:
 		mat.set_shader_parameter("reach", l.spot_range)
 		mat.set_shader_parameter("wide", wide)
 		mat.set_shader_parameter("lamp", l.position)
-		var q := QuadMesh.new()
-		q.size = Vector2(2.02, 2.02)
 		var mi := MeshInstance3D.new()
 		mi.name = "Flood%d" % i
-		mi.mesh = q
+		mi.mesh = _tiles(f, l.spot_range)
 		mi.material_override = mat
 		mi.transform = Transform3D(l.transform.basis, l.transform * Vector3(0, 0, -4))
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY

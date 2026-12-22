@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/boot.gd" id="1"]
+
+[node name="Boot" type="CanvasLayer"]
+layer = 128
+script = ExtResource("1")
