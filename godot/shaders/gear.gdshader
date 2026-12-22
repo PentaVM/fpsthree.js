@@ -118,7 +118,7 @@ void fragment() {
 	ALBEDO = col;
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
-	SPECULAR = 0.5;
+	SPECULAR = mix(0.5, 0.2, g_day.w * (1.0 - g_wet)); // (a dry, dull finish under the sun)
 	AO = v_open;
 	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }
 	EMISSION = (emission + col * fill * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0))) * mix(g_pre, 1.0, studio);

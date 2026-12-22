@@ -249,9 +249,31 @@ func close_settings() -> void:
 		_:
 			pause()
 
+## Quick profiles (menu.js): only what weighs on the frame rate; the look stays as the player left it.
+const PROFILES := [
+	["Rendimiento", {"resolution": 0.8, "dynamicRes": true, "scopeBlur": 0.5, "bloom": 0.8}],
+	["Equilibrado", {"resolution": 1.0, "dynamicRes": true, "scopeBlur": 1.0, "bloom": 1.0}],
+	["Calidad (de serie)", {"resolution": 1.0, "dynamicRes": false, "scopeBlur": 1.0, "bloom": 1.0}],
+	["Máxima", {"resolution": 1.25, "dynamicRes": false, "scopeBlur": 1.0, "bloom": 1.0}],
+]
+func _profiles() -> void:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 6)
+	_list.add_child(h)
+	h.add_child(label("Perfil rápido", 14))
+	for p: Array in PROFILES:
+		var b := _btn(h, p[0], func() -> void:
+			for k: String in p[1]:
+				Settings.put(k, p[1][k])
+			_rows(), false, 60)
+		b.add_theme_font_size_override("font_size", 13)
+		_tab_look(b, p[1].keys().all(func(k: String) -> bool: return Settings.v[k] is bool and Settings.v[k] == p[1][k] or not Settings.v[k] is bool and is_equal_approx(float(Settings.v[k]), float(p[1][k]))))
+
 func _rows() -> void:
 	for c in _list.get_children():
 		c.queue_free()
+	if _sec == "Gráficos":
+		_profiles()
 	var grid := GridContainer.new()
 	grid.columns = 2 if size.x > 700 else 1
 	grid.add_theme_constant_override("h_separation", 14)

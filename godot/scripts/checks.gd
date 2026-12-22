@@ -741,6 +741,17 @@ func looksoldier() -> void:
 		G.enemies.erase(e)
 		await frames(3)
 
+## The hour and the weather changed while playing: --do=<hour>_<weather>,...
+func skies() -> void:
+	main.hud.visible = false
+	await frames(10)
+	for d in String(main.args.get("do", "dia_seco,noche_lluvia,dia_lluvia,noche_seco")).split(","):
+		Settings.put("hour", d.get_slice("_", 0))
+		Settings.put("weather", d.get_slice("_", 1))
+		await frames(int(main.args.get("each", "26")))
+		say("%s lum %.2f exposure %.3f pre %.3f mirror %s" % [d, main._lum, main.env.tonemap_exposure, main.pre, main.mirror.render_target_update_mode])
+		await snap("sky_" + d)
+
 ## The HUD and every page of the menu: --do=hud,pause,<a section>,death,edit
 func lookui() -> void:
 	var U: Hud = main.hud

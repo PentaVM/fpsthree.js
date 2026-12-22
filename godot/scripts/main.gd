@@ -386,6 +386,11 @@ func lum(to: float) -> void:
 	if meter:
 		meter.value = INF
 
+## And here it takes in at once what the meter says.
+func lum_now() -> void:
+	if meter and meter.value != INF:
+		_lum = meter.value
+
 func wet_lens() -> void:
 	_post_m.set_shader_parameter("wet", Settings.v["wetLens"] if weather.wet else 0.0)
 

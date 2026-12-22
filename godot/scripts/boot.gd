@@ -193,7 +193,7 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 	get_tree().paused = was
 	var t0 := Time.get_ticks_msec()
 	for n in 24:
-		main._lum = INF
+		main.lum_now()
 		await _frame()
 		if n >= 9 and Time.get_ticks_msec() - t0 > 1500:
 			break

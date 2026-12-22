@@ -460,7 +460,7 @@ func _pill(c: Control, r: Rect2, fill: Color, edge := Color.TRANSPARENT) -> void
 	c.draw_style_box(s, r)
 
 func _tick(c: Control, a: Vector2, b: Vector2, w: float, col: Color) -> void:
-	c.draw_line(a, b, Color(0, 0, 0, col.a * 0.62), w + 2.0, true)
+	c.draw_line(a, b, Color(0, 0, 0, col.a * 0.8), w + 2.0, true)
 	c.draw_line(a, b, col, w, true)
 
 func _reticle(c: Control, m: Vector2) -> void:
