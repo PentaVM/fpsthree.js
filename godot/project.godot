@@ -13,6 +13,8 @@ window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/aspect="expand"
 window/handheld/orientation=0
+; (the engine's own choice, 2, drops to a steady 30 whenever the phone draws between 40 and 60)
+window/frame_pacing/android/swappy_mode=0
 
 [input_devices]
 pointing/emulate_touch_from_mouse=false

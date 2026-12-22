@@ -73,7 +73,7 @@ void vertex() {
 	k *= clamp(4.0 / max(len, 1.0), 0.04, 1.0) * 2.0;
 	vec2 cuv = (p.xz - cover_at.xy) / cover_at.zw;
 	float roof = textureLod(cover, cuv, 0.0).r;
-	if (p.y < roof - 0.05) k = 0.0;
+	if (p.y < roof - 0.05 || unseen((VIEW_MATRIX * vec4(p, 1.0)).xyz, 0.7, PROJECTION_MATRIX)) k = 0.0;
 	v_k = vec3(0.0);
 	if (k <= 0.0) wp = p; // nothing to draw
 	else {

@@ -43,7 +43,7 @@ void vertex() {
 	wp.xz += g_wind * 0.012 * (1.0 - UV.y) * hgt * 10.0;
 	float vk = life * g_rain * smoothstep(9.5, 5.0, d) * smoothstep(0.6, 1.4, d) / grow * gain;
 	v_k = vec3(0.0);
-	if (vk <= 0.0 || p.z < -69.8) wp = p;
+	if (vk <= 0.0 || p.z < -69.8 || unseen((VIEW_MATRIX * vec4(p, 1.0)).xyz, 0.5, PROJECTION_MATRIX)) wp = p;
 	else {
 		vec3 rd = normalize(wp - cam), at = wp + vec3(0.0, 0.02, 0.0);
 		v_k = ((lamps(at, rd) + bolt(at, rd, g_strike, cover, cover_at)) * 1.3 + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08) * vk;

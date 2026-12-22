@@ -19,6 +19,13 @@ uniform vec4 spark_col[4]; // w: how fast it falls
 uniform vec4 spark_cut[4]; // nothing past this plane
 global uniform float g_pre;
 
+// Is a thing at e (before the eye), r metres about, out of the picture? (The box of the rain goes all
+// round the eye: four drops in five are behind it or to its sides, and need no light.)
+bool unseen(vec3 e, float r, mat4 pm) {
+	vec2 k = abs(vec2(pm[0][0], pm[1][1]));
+	return e.z > r || abs(e.x) * k.x > -e.z + r * (1.0 + k.x) || abs(e.y) * k.y > -e.z + r * (1.0 + k.y);
+}
+
 float falls(float d, float inv, float decay) {
 	float n = d * inv;
 	n *= n;
