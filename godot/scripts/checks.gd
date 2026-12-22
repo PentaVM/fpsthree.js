@@ -728,7 +728,7 @@ func looksoldier() -> void:
 			if d in ["die", "down"]:
 				o = Vector3(e.global_position.x, 0.6, e.global_position.z)
 			c.look_at_from_position(o + Vector3(2.6, 0.5, 2.4), o)
-			main._lum = INF
+			main.lum_now()
 			await frames(1)
 			await snap("%s%d" % [d, i])
 			say("light", main._lum, "metered", main.meter.value, "exposure %s" % main.env.tonemap_exposure)

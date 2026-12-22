@@ -261,7 +261,7 @@ func _expose(dt: float) -> void:
 	var seen := meter.value if meter else INF
 	if seen == INF:
 		seen = _lum
-	if args.has("shot"):
+	if _lum == INF or args.has("shot"):
 		_lum = seen
 	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
 	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(float(weather.now["grey"])) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
