@@ -22,13 +22,19 @@ func _ready() -> void:
 		# phones: the 3D at three quarters of the screen, sharpened back up
 		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
 		get_viewport().scaling_3d_scale = float(args.get("scale3d", "0.75"))
-	world = preload("res://scripts/world.gd").new()
-	world.name = "World"
-	world.LIGHT_DIV = float(args.get("ldiv", "60"))
-	world.VFOG = float(args.get("vfog", "0.3"))
-	add_child(world)
 	var t0 := Time.get_ticks_msec()
-	world.build(mobile)
+	if ResourceLoader.exists("res://world/world.scn") and not args.has("rebuild"):
+		# the yard as tools/bake_world.gd baked it
+		world = load("res://world/world.scn").instantiate()
+		add_child(world)
+		world.adopt_baked(mobile)
+	else:
+		world = preload("res://scripts/world.gd").new()
+		world.name = "World"
+		world.LIGHT_DIV = float(args.get("ldiv", "60"))
+		world.VFOG = float(args.get("vfog", "0.3"))
+		add_child(world)
+		world.build(mobile)
 	var sm: ShaderMaterial = env.sky.sky_material
 	var mp := []
 	var mc := []
@@ -81,6 +87,17 @@ func _ready() -> void:
 		player.set_meta("force_move", Vector2(w[0], w[1]))
 	if args.has("fire"):
 		player.firing = true
+	if args.has("bakeanims"):
+		# anims/hero.json -> anims/hero.res (compressed) and anims/hero_meta.tres
+		var h: Node = player.hero
+		for n in h.library.get_animation_list():
+			h.library.get_animation(n).compress()
+		print("lib ", ResourceSaver.save(h.library, "res://anims/hero.res", ResourceSaver.FLAG_COMPRESS))
+		var m := JSONHolder.new()
+		m.data = h.meta
+		print("meta ", ResourceSaver.save(m, "res://anims/hero_meta.tres"))
+		get_tree().quit()
+		OS.kill(OS.get_process_id())
 	if args.has("shot"):
 		await shot(args.shot)
 

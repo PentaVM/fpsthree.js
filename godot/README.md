@@ -13,6 +13,12 @@ Port del juego web (`template/typhoon-container-terminal/`) a Godot 4.8.
   - `hero.gd`: cuerpo y árbol de animación.
   - `hud.gd`: mira, munición y controles táctiles.
 
+Precocinado (lo que se exporta al APK y al .exe):
+
+- `world/world.scn`: el patio con las mallas comprimidas por Godot y las texturas en WebP sin pérdida. Pesa 19,5 MB frente a los 37 MB de los datos en bruto. Se genera con un renderizador real (en modo sin pantalla Godot no guarda las instancias):
+  `godot --path godot -s tools/bake_world.gd`
+- `anims/hero.res`: las animaciones comprimidas (176 KB frente a 4,4 MB de JSON). Se generan con `godot --headless --path godot -- --bakeanims`.
+
 CI (`.github/workflows/android-apk.yml`, trabajo `godot`) exporta `operacion-tifon-godot.apk` y `operacion-tifon-godot-windows.exe` en cada push.
 
 Comprobación sin ventana:

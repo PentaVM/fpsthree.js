@@ -15,6 +15,8 @@ var solids: Array = []      # low obstacles with their heights
 var spawn := {"pos": Vector3(40, 0, -4.6), "yaw": 1.57}
 var lamp_list: Array = []   # mast and crane floods, for halos and the ground
 var mobile := false
+var portable := false # baking (tools/bake_world.gd): compressed meshes and textures, kept in world.scn
+var compress_meshes := true
 var LIGHT_DIV := 1500.0
 var VFOG := 1.0
 
@@ -99,6 +101,8 @@ func make_mesh(g: Dictionary) -> ArrayMesh:
 	if g.has("index"):
 		var off := int(g.index[0])
 		arr[Mesh.ARRAY_INDEX] = bin.slice(off, off + int(g.index[1]) * 4).to_int32_array()
+	if portable and compress_meshes and arr[Mesh.ARRAY_NORMAL] != null:
+		flags |= Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
 	var am := ArrayMesh.new()
 	am.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, flags)
 	return am
@@ -153,7 +157,14 @@ func tex(id, srgb := true, mips := true) -> Texture2D:
 	img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR + file))
 	if mips:
 		img.generate_mipmaps()
-	var it := ImageTexture.create_from_image(img)
+	var it: Texture2D
+	if portable:
+		var pt := PortableCompressedTexture2D.new()
+		pt.keep_compressed_buffer = true
+		pt.create_from_image(img, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
+		it = pt
+	else:
+		it = ImageTexture.create_from_image(img)
 	textures[k] = it
 	return it
 
@@ -305,3 +316,21 @@ func build_lights() -> void:
 			o.light_energy = float(l.intensity) / 60.0
 			o.omni_range = float(l.distance)
 			add_child(o)
+
+
+# --------------------------------------------------------------- baked
+
+## world.scn: the yard as tools/bake_world.gd left it. What the game reads off
+## the builder comes back from the node's metadata; on a phone only the white
+## floods keep their shadows.
+func adopt_baked(is_mobile: bool) -> void:
+	mobile = is_mobile
+	spawn = get_meta("spawn")
+	solids = get_meta("solids")
+	lamp_list = get_meta("lamp_list")
+	ground_mat = get_meta("ground_mat")
+	var i := 0
+	for c in get_children():
+		if c is SpotLight3D:
+			c.shadow_enabled = not mobile or lamp_list[i].kind == "led"
+			i += 1

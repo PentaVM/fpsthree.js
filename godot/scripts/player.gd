@@ -65,7 +65,7 @@ func _ready() -> void:
 	var fill := OmniLight3D.new()
 	fill.light_cull_mask = 8
 	fill.light_color = Color(0.85, 0.88, 1.0)
-	fill.light_energy = 0.9
+	fill.light_energy = 0.6
 	fill.omni_range = 7.0
 	fill.omni_attenuation = 0.6
 	fill.position = Vector3(0.3, 0.6, 0.4)

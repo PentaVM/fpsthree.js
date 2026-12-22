@@ -17,6 +17,11 @@ var muzzle: Node3D
 var reload_len := 2.4
 var _reload_t := -1.0
 var _skel_path := ""
+const LIB_RES := "res://anims/hero.res"
+const META_RES := "res://anims/hero_meta.tres"
+var rebuild := OS.get_cmdline_user_args().has("--bakeanims") # build from the JSON and keep it (main.gd saves it)
+var library: AnimationLibrary
+var meta: Dictionary
 
 func _ready() -> void:
 	var wrapper := Node3D.new()
@@ -30,18 +35,29 @@ func _ready() -> void:
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 		(mi as MeshInstance3D).layers = 1 | FILL_LAYER
 	_skel_path = str(model.get_path_to(skel))
-	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://anims/hero.json"))
+	# the clips: baked to anims/hero.res (tools/bake_anims.gd), else read from the JSON
+	var data: Dictionary
+	var lib: AnimationLibrary
+	if ResourceLoader.exists(LIB_RES) and not rebuild:
+		lib = load(LIB_RES)
+		data = load(META_RES).data
+	else:
+		data = JSON.parse_string(FileAccess.get_file_as_string("res://anims/hero.json"))
+		lib = _library(data)
+		library = lib
+		meta = {"rifle": data["rifle"], "gun": data["clips"]["idle"]["frames"][0]["gun"], "reload_len": data["clips"]["reload"]["len"]}
+		data = meta
 	var player := AnimationPlayer.new()
 	player.name = "Anim"
 	model.add_child(player)
 	player.root_node = NodePath("..")
-	player.add_animation_library("", _library(data))
+	player.add_animation_library("", lib)
 	_build_tree(model, player, data)
 	# the rifle, in the right hand as the web rig holds it
 	var hand := BoneAttachment3D.new()
 	skel.add_child(hand)
 	hand.bone_name = _gbone("ValveBipedBip01_R_Hand_011")
-	var gun_m: Array = data["clips"]["idle"]["frames"][0]["gun"]
+	var gun_m: Array = data["gun"]
 	rifle = load("res://assets/hero_rifle.glb").instantiate()
 	hand.add_child(rifle)
 	rifle.transform = _m4(gun_m)
@@ -52,7 +68,7 @@ func _ready() -> void:
 	rifle.add_child(muzzle)
 	var mz: Array = data["rifle"]["muzzle"]
 	muzzle.position = Vector3(mz[0], mz[1], mz[2])
-	reload_len = float(data["clips"]["reload"]["len"])
+	reload_len = float(data["reload_len"])
 
 func _find_skeleton(n: Node) -> Skeleton3D:
 	if n is Skeleton3D:

@@ -15,3 +15,4 @@ android/
 
 # builds downloaded from the releases to hand over
 /apk-download/
+/build/
