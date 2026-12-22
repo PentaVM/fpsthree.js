@@ -473,6 +473,8 @@ func _physics_process(dt: float) -> void:
 			var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
 			var facing := fwd.dot(Vector3(to.x, 0, to.z).normalized())
 			if facing > -0.2 or dist < 8.0 or sees or pl.firing and dist < 40.0:
+				if not sees and game.audio and randf() < 0.6:
+					game.audio.play_at("callout", me + Vector3(0, 1.6, 0), clampf(-dist * 0.25, -14.0, 0.0))
 				sees = true
 				see_t = 3.0
 				last_seen = pl.global_position

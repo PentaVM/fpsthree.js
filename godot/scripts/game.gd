@@ -15,6 +15,7 @@ const REGEN_AFTER := 6.0
 const REGEN_RATE := 7.0
 
 var player: CharacterBody3D
+var audio: Node
 var hud: CanvasLayer
 var solids: Array
 var grid := AStarGrid2D.new()
@@ -249,6 +250,8 @@ func _spawn() -> void:
 
 func on_hit(_e: Node, zone: String, point: Vector3) -> void:
 	hud.hit_marker(zone == "head")
+	if audio:
+		audio.play("hit_head" if zone == "head" else "hit")
 	_spark(point, Vector3.UP, Color(0.45, 0.04, 0.03))
 
 func on_kill(_e: Node, head: bool) -> void:
@@ -256,15 +259,21 @@ func on_kill(_e: Node, head: bool) -> void:
 	if head:
 		headshots += 1
 	hud.hit_marker(true, true)
+	if audio:
+		audio.play("kill")
 
 ## An enemy's round: on the player, or wide into the yard.
 func enemy_shot(_e: Node, from: Vector3, at: Vector3, hit: bool, _dist: float) -> void:
 	var to := at
+	if audio:
+		audio.enemy_shot(from, from.distance_to(player.global_position))
 	if hit and not dead:
 		var dmg := roundf(randf_range(6.0, 10.0) * (0.9 + wave * 0.06))
 		player.health -= dmg
 		since_hit = 0.0
 		hud.hurt(from)
+		if audio:
+			audio.play("hurt")
 		if player.health <= 0.0:
 			_die()
 	else:
@@ -275,6 +284,9 @@ func enemy_shot(_e: Node, from: Vector3, at: Vector3, hit: bool, _dist: float) -
 		to = h.position if h else from + d * 120.0
 		if h:
 			_spark(h.position, h.normal, Color(1.0, 0.75, 0.35))
+			# a round off the steel near him: its whine
+			if audio and h.position.distance_to(player.global_position) < 9.0 and randf() < 0.5:
+				audio.play_at("ricochet", h.position, -2.0, randf_range(0.9, 1.15))
 	if randf() < 0.38:
 		_tracer(from, to)
 

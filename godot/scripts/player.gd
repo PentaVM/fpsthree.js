@@ -43,6 +43,9 @@ var _tracer_t := 0.0
 var move_input := Vector2.ZERO # x right, y forward (touch stick or keys)
 var look_sens := 0.0025
 var mobile := false
+var audio: Node
+var _was_aim := false
+var _was_crouch := false
 
 func _ready() -> void:
 	var cs := CollisionShape3D.new()
@@ -178,6 +181,8 @@ func reload() -> void:
 		return
 	reload_t = 0.0
 	hero.start_reload()
+	if audio:
+		audio.reload(hero.reload_len)
 
 func _physics_process(dt: float) -> void:
 	if not mobile:
@@ -228,6 +233,9 @@ func _physics_process(dt: float) -> void:
 			_fire()
 			_cool = 60.0 / RPM
 		else:
+			if audio and reserve <= 0:
+				audio.play("empty")
+				_cool = 0.4
 			reload()
 	spread = move_toward(spread, 0.0, dt * 2.2)
 	_kick = _kick.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
@@ -237,6 +245,13 @@ func _physics_process(dt: float) -> void:
 	_tracer_t -= dt
 	_tracer.visible = _tracer_t > 0.0
 	_place_camera(dt)
+	if audio:
+		if aiming != _was_aim:
+			audio.play("aim_on" if aiming else "aim_off")
+		if crouching != _was_crouch:
+			audio.play("crouch_down" if crouching else "crouch_up")
+	_was_aim = aiming
+	_was_crouch = crouching
 
 var _cam_dist := 2.3
 func _place_camera(dt: float) -> void:
@@ -271,6 +286,8 @@ func aim_point() -> Vector3:
 
 func _fire() -> void:
 	mag -= 1
+	if audio:
+		audio.play("own_shot", -2.0, randf_range(0.97, 1.03))
 	var mz: Transform3D = hero.muzzle_xform()
 	var from := mz.origin
 	var target := aim_point()
@@ -305,6 +322,8 @@ func _fire() -> void:
 	im.surface_end()
 	_tracer_t = 0.03
 	if hit and not (hit.collider is Area3D):
+		if audio and randf() < 0.5:
+			audio.play_at("impact_metal" if hit.normal.y < 0.7 else "impact_ground", hit.position, -6.0 - minf(12.0, from.distance_to(hit.position) * 0.2))
 		_sparks.global_position = hit.position + hit.normal * 0.02
 		_sparks.direction = Vector3(0, 0, 1)
 		_sparks.global_basis = Basis.looking_at(-hit.normal) if absf(hit.normal.y) < 0.99 else Basis.looking_at(-hit.normal, Vector3.FORWARD)

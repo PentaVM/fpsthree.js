@@ -12,6 +12,7 @@ var args := {}
 var cam: Camera3D
 var player: CharacterBody3D
 var game: Node3D
+var audio: Node
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
@@ -19,10 +20,9 @@ func _ready() -> void:
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	mobile = OS.has_feature("mobile") or args.has("mobile")
 	setup_environment()
-	if mobile:
-		# phones: the 3D at three quarters of the screen, sharpened back up
-		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR
-		get_viewport().scaling_3d_scale = float(args.get("scale3d", "0.75"))
+	if args.has("scale3d"):
+		# (checks only: the game draws at the screen's full resolution)
+		get_viewport().scaling_3d_scale = float(args.scale3d)
 	var t0 := Time.get_ticks_msec()
 	if ResourceLoader.exists("res://world/world.scn") and not args.has("rebuild"):
 		# the yard as tools/bake_world.gd baked it
@@ -58,7 +58,7 @@ func _ready() -> void:
 	var mirror := preload("res://scripts/mirror.gd").new()
 	mirror.name = "Mirror"
 	add_child(mirror)
-	mirror.setup(world.ground_mat, 0.35 if mobile else 0.5)
+	mirror.setup(world.ground_mat, 1.0) # the wet ground's reflection at full resolution
 	if args.has("nomirror") and world.ground_mat:
 		world.ground_mat.set_shader_parameter("mirror_on", 0.0)
 	if args.has("cam"):
@@ -70,10 +70,15 @@ func _ready() -> void:
 		cam.current = true
 		var c: PackedFloat64Array = PackedFloat64Array(Array(args.cam.split(",")).map(func(s): return float(s)))
 		cam.look_at_from_position(Vector3(c[0], c[1], c[2]), Vector3(c[3], c[4], c[5]), Vector3.UP)
+	audio = Node.new()
+	audio.set_script(preload("res://scripts/audio.gd"))
+	audio.name = "Audio"
+	add_child(audio)
 	player = CharacterBody3D.new()
 	player.set_script(preload("res://scripts/player.gd"))
 	player.name = "Player"
 	player.mobile = mobile
+	player.audio = audio
 	add_child(player)
 	player.global_position = world.spawn.pos
 	player.yaw = world.spawn.yaw
@@ -91,6 +96,7 @@ func _ready() -> void:
 	game.set_script(preload("res://scripts/game.gd"))
 	game.name = "Game"
 	add_child(game)
+	game.audio = audio
 	game.setup(player, hud, world.solids)
 	hud.game = game
 	if args.has("enemyat"):

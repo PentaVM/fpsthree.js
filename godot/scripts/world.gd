@@ -161,10 +161,8 @@ func tex(id, srgb := true, mips := true) -> Texture2D:
 	if portable:
 		var pt := PortableCompressedTexture2D.new()
 		pt.keep_compressed_buffer = true
-		# the big ones (the ground's fields and grain, the steel's map) lossy WebP: they are
-		# noise and weather, and lossless they are most of the package
-		var big := img.get_width() >= 1024
-		pt.create_from_image(img, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSY if big else PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS, false, 0.9)
+		# lossless: every texture exactly as the web game made it
+		pt.create_from_image(img, PortableCompressedTexture2D.COMPRESSION_MODE_LOSSLESS)
 		it = pt
 	else:
 		it = ImageTexture.create_from_image(img)
