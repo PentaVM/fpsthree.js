@@ -180,6 +180,8 @@ func _options() -> void:
 		player.force_move = Vector2(w[0], w[1])
 	if args.has("fire"):
 		hud.firing = true
+	if args.has("draw"): # (the engine's own views: 2 the light alone, 9 the shadow maps...)
+		get_viewport().debug_draw = int(args["draw"]) as Viewport.DebugDraw
 	if args.has("nohud"):
 		hud.visible = false
 	for n in String(args.get("hide", "")).split(",", false):
@@ -238,6 +240,7 @@ func shot(path: String) -> void:
 	get_tree().quit()
 	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
 
+var _weighed := false
 var pre := 0.0 # what the light is written times (0: as it is)
 var cam_attr: CameraAttributesPractical
 
@@ -261,7 +264,14 @@ func _expose(dt: float) -> void:
 		env.tonemap_exposure = gain
 		return
 	# (and two and a half times that: its steps finer in the dark, its white still past the curve's shoulder)
-	pre = gain * 2.5 if not args.has("pre") else float(args["pre"])
+	# held while it is near enough, the rest made up at the end: whenever it moves the engine works
+	# out all the light the sky gives again, which costs more than the whole of the picture
+	var want := gain * 2.5 if not args.has("pre") else float(args["pre"])
+	env.tonemap_exposure = gain / pre
+	if pre <= want * 1.25 and pre >= want * 0.5 and _weighed:
+		return
+	_weighed = true
+	pre = want * 0.8
 	env.tonemap_exposure = gain / pre
 	meter.pre = pre
 	if storm:
@@ -345,7 +355,10 @@ func _post() -> void:
 		l.visible = false
 
 func _sky_lights() -> void:
-	var sm: ShaderMaterial = env.sky.sky_material
+	for e: Environment in [env, mirror_env]:
+		_sky_light(e.sky.sky_material)
+
+func _sky_light(sm: ShaderMaterial) -> void:
 	sm.set_shader_parameter("deck", float(args.get("deck", str(1.0 / Air.UNIT))))
 	var mp := []
 	var mc := []
@@ -405,6 +418,10 @@ func setup_environment() -> void:
 	# the wet ground's mirror draws the yard again: without what no puddle shows, and as the
 	# light it is (the camera's curve comes once, over the whole picture)
 	mirror_env = env.duplicate()
+	# (a sky of its own: two views that see one sky, each with its own exposure, have the engine
+	# work out the light it gives again for each of them, every frame: half of the whole frame)
+	mirror_env.sky = sky.duplicate()
+	mirror_env.sky.sky_material = sm.duplicate()
 	mirror_env.volumetric_fog_enabled = false
 	mirror_env.ssr_enabled = false
 	mirror_env.ssao_enabled = false

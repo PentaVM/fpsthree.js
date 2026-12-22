@@ -31,7 +31,14 @@ static func paint(c: Color, rough: float, metal := 0.0, wear := 0.5, grime := 0.
 	return m
 
 ## A turned shape: [[radius, y], ...] from the bottom up, smooth where the way bends little.
+## (what throws its shadow has fewer sides: five millimetres off at the most, on a drum)
 static func lathe(pts: Array, seg := 64) -> ArrayMesh:
+	var m := _turned(pts, seg)
+	if seg > 14:
+		m.set_meta("thin", _turned(pts, 14))
+	return m
+
+static func _turned(pts: Array, seg: int) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for j in pts.size() - 1:
@@ -235,6 +242,11 @@ static func make(kind: String, tint := Color.TRANSPARENT) -> RigidBody3D:
 
 ## A box with its edges rounded.
 static func _rounded(s: Vector3, r: float) -> ArrayMesh:
+	var m := _round(s, r)
+	m.set_meta("thin", bbox(s))
+	return m
+
+static func _round(s: Vector3, r: float) -> ArrayMesh:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var n := 4 # steps round each edge
@@ -267,6 +279,8 @@ static func _rounded(s: Vector3, r: float) -> ArrayMesh:
 func setup(loose: Array = []) -> void:
 	for s: Array in SPOTS + loose:
 		var rb := make(s[0], s[2] if s[1] is Transform3D else Color.TRANSPARENT)
+		var c: Color = s[2] if s[1] is Transform3D else Color.TRANSPARENT
+		Meld.body(rb, "" if s[0] == "drum" and c.a == 0.0 else "%s %s" % [s[0], c.to_html()])
 		add_child(rb)
 		bodies.append(rb)
 		rb.set_meta("home", s)

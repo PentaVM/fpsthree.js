@@ -394,6 +394,197 @@ func slide() -> void:
 		await frames(10)
 		say("  ", "%.2f m, speed %.1f, crouch %.2f, slide %.2f" % [x - P.global_position.x, P.speed, P.crouch, P.slide_k()])
 
+## What a frame asks of the card: draws, triangles, and each viewport's own time (add --gpu-profile
+## before the "--" for the time of every pass).
+func prof() -> void:
+	var vps := {"main": main.get_viewport().get_viewport_rid(), "mirror": main.mirror.get_viewport_rid()}
+	for v: RID in vps.values():
+		RenderingServer.viewport_set_measure_render_time(v, true)
+	await frames(int(main.args.get("first", "8")))
+	for n: String in vps:
+		var v: RID = vps[n]
+		var row := {}
+		for t in [["seen", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE], ["shadow", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]]:
+			row[t[0]] = [RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_OBJECTS_IN_FRAME), RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)]
+		say(n, "objects/draws/triangles", row, "cpu %.2f gpu %.1f ms" % [RenderingServer.viewport_get_measured_render_time_cpu(v), RenderingServer.viewport_get_measured_render_time_gpu(v)])
+	say("frame", "setup %.2f ms" % RenderingServer.get_frame_setup_time_cpu(), "vram %.0f MB (textures %.0f)" % [RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0])
+
+## The game's own time a frame, without the picture (headless): --foes=<n> soldiers near and awake,
+## then with each part stopped in turn.
+func cpu() -> void:
+	G.held_back = true
+	for i in int(main.args.get("foes", "6")):
+		G.debug_spawn(P.global_position.x - 8.0 - 3.0 * i, P.global_position.z + (2.0 if i % 2 else -2.0))
+	await frames(30)
+	var parts := ["all", "enemies", "Player", "Game", "Hud", "Fx", "Props", "Doors", "Lamps", "Air", "Mirror", "Storm", "Assist", "Grenades", "Bullets", "Debris", "Sfx", "main"]
+	for k: String in parts:
+		var off: Array[Node] = []
+		if k == "enemies":
+			for e in G.enemies:
+				off.append(e)
+		elif k == "main":
+			main.set_process(false)
+		elif k != "all":
+			off.append(main.get_node(k))
+		for n in off:
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+		var p := 0.0
+		var f := 0.0
+		await frames(4)
+		var t0 := Time.get_ticks_usec()
+		for i in 60:
+			G.hp = Game.HP
+			await get_tree().process_frame
+			p += Performance.get_monitor(Performance.TIME_PROCESS)
+			f += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
+		say(k, "process %.2f ms  physics %.2f ms  whole frame %.2f ms" % [p / 60 * 1000, f / 60 * 1000, (Time.get_ticks_usec() - t0) / 60000.0])
+		for n in off:
+			n.process_mode = Node.PROCESS_MODE_INHERIT
+		main.set_process(true)
+
+## Who throws a shadow, and with how many triangles.
+func casters() -> void:
+	var rows := []
+	var sum := 0
+	for g: GeometryInstance3D in main.find_children("*", "GeometryInstance3D", true, false):
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not g.is_visible_in_tree():
+			continue
+		var m: Mesh = g.mesh if g is MeshInstance3D else (g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else null)
+		if m == null:
+			continue
+		var t := 0
+		for i in m.get_surface_count():
+			var a := m.surface_get_arrays(i)
+			t += (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else a[Mesh.ARRAY_VERTEX].size()) / 3
+		var c: int = g.multimesh.instance_count if g is MultiMeshInstance3D else 1
+		sum += t * c
+		rows.append([t * c, c, t, m.get_surface_count(), str(main.get_path_to(g)), (g.global_transform * g.get_aabb()).size.snapped(Vector3.ONE * 0.1)])
+	rows.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+	say("casters", rows.size(), sum)
+	for r: Array in rows.slice(0, int(main.args.get("n", "45"))):
+		say(r)
+
+## Do the drops get from the lamps (drops.gdshaderinc) what the engine gives any surface there? A
+## sheet a metre and a half over the yard, lit by the one and by the other.
+func dropcal() -> void:
+	var src := """shader_type spatial;
+render_mode %s cull_disabled, ambient_light_disabled, specular_disabled, fog_disabled;
+varying vec3 v_l;
+varying vec3 v_p;
+vec3 phase(vec3 got, float c) { return got; }
+#include "res://shaders/drops.gdshaderinc"
+void vertex() { v_p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() { %s }
+%s"""
+	var sv := SubViewport.new()
+	sv.size = Vector2i(320, 160)
+	sv.use_hdr_2d = true
+	sv.positional_shadow_atlas_size = 8192
+	sv.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	add_child(sv)
+	var cam := Camera3D.new()
+	cam.fov = 37.0
+	cam.cull_mask = 1 << 2 | 0xFFA00 # (and the floods' maps of the yard: tools/shade.gd)
+	var e := Environment.new()
+	e.background_mode = Environment.BG_COLOR
+	e.background_color = Color.BLACK
+	cam.environment = e
+	sv.add_child(cam)
+	cam.look_at_from_position(Vector3(20, 90, 0), Vector3(20, 0, 0), Vector3.FORWARD)
+	cam.far = 200.0
+	cam.current = true
+	var pm := PlaneMesh.new()
+	pm.size = Vector2(120, 60)
+	var mi := MeshInstance3D.new()
+	mi.mesh = pm
+	mi.layers = 1 << 2
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = Vector3(20, 1.5, 0)
+	add_child(mi)
+	var rain: Rain = main.get_node("Rain")
+	for l in main.world.find_children("*", "SpotLight3D", true, false):
+		l.layers |= 1 << 2
+	var im := []
+	for k: int in [1, 0]:
+		var m := ShaderMaterial.new()
+		m.shader = Shader.new()
+		m.shader.code = src % ["unshaded," if k else "", "ALBEDO = lamps(v_p, vec3(0.0, -1.0, 0.0)) * 0.02;" if k else "ALBEDO = vec3(0.02);", "" if k else "void light() { DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION; }"]
+		for u in ["floods", "cookie", "lamp_count", "lamp_at", "lamp_col", "lamp_turn", "lamp_cone"]:
+			m.set_shader_parameter(u, rain._mats[0].get_shader_parameter(u))
+		mi.material_override = m
+		await frames(5)
+		im.push_front(sv.get_texture().get_image())
+	im[0].convert(Image.FORMAT_RGBF)
+	im[1].convert(Image.FORMAT_RGBF)
+	var a := Vector3.ZERO
+	var b := Vector3.ZERO
+	for y in 160:
+		for x in 320:
+			var p: Color = im[0].get_pixel(x, y)
+			var q: Color = im[1].get_pixel(x, y)
+			a += Vector3(p.r, p.g, p.b)
+			b += Vector3(q.r, q.g, q.b)
+	say("engine %s ours %s ratio %s" % [a / 51200.0, b / 51200.0, b / a])
+	for q in [[160, 80], [100, 70], [220, 70], [60, 20], [160, 140]]:
+		say(q, im[0].get_pixel(q[0], q[1]), im[1].get_pixel(q[0], q[1]))
+	for i in 2:
+		im[i].adjust_bcs(6.0, 1.0, 1.0)
+		im[i].convert(Image.FORMAT_RGB8)
+		im[i].save_png(String(main.args["out"]) + "_%d.png" % i)
+
+## What the eye and the ground's mirror draw, the heaviest first.
+func seen() -> void:
+	for c: Camera3D in [P.cam, main.mirror.cam]:
+		var rows := {}
+		var sum := 0
+		var n := 0
+		for g: GeometryInstance3D in main.find_children("*", "GeometryInstance3D", true, false):
+			if not g.is_visible_in_tree() or (g.layers & c.cull_mask) == 0 or g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+				continue
+			var m: Mesh = g.mesh if g is MeshInstance3D else (g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else null)
+			if m == null:
+				continue
+			var b: AABB = g.global_transform * g.get_aabb()
+			if c.get_frustum().any(func(q: Plane) -> bool: return q.distance_to(b.get_support(-q.normal)) > 0.0):
+				continue
+			var t := 0
+			for i in m.get_surface_count():
+				var a := m.surface_get_arrays(i)
+				t += (a[Mesh.ARRAY_INDEX].size() if a[Mesh.ARRAY_INDEX] != null else a[Mesh.ARRAY_VERTEX].size()) / 3
+			if g is MultiMeshInstance3D:
+				t *= g.multimesh.visible_instance_count if g.multimesh.visible_instance_count >= 0 else g.multimesh.instance_count
+			sum += t
+			n += 1
+			var k := str(main.get_path_to(g))
+			if k.begins_with("World/"):
+				var mt := g.material_override
+				k = "World " + (String(mt.shader.resource_path).get_file() if mt is ShaderMaterial else str(mt.resource_name if mt else "")) + (" multi" if g is MultiMeshInstance3D else "")
+			var r: Array = rows.get(k, [0, 0, k])
+			r[0] += t
+			r[1] += 1
+			rows[k] = r
+		say(c.get_parent().name, n, "things", sum, "triangles")
+		var all := rows.values()
+		all.sort_custom(func(a: Array, b: Array) -> bool: return a[0] > b[0])
+		for r: Array in all.slice(0, int(main.args.get("n", "16"))):
+			say(r)
+
+## Which part of the game costs a pass: parts stopped one after another, a mark printed before each.
+func proftrace() -> void:
+	await frames(6)
+	for k in String(main.args.get("do", "main,Storm,Air,Mirror,mirror,Lamps,Player,Game,Rain,meter")).split(","):
+		say("OFF", k)
+		match k:
+			"main": main.set_process(false)
+			"mirror": main.mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			"meter": P.cam.compositor = null
+			"lights":
+				for l in main.world.find_children("*", "Light3D", true, false):
+					l.visible = false
+			_: main.get_node(k).process_mode = Node.PROCESS_MODE_DISABLED
+		await frames(3)
+	say("frame")
+
 ## One start, many pictures: --seq=base,nomirror,nossr,nofog,... (each toggles off, is taken, and is put back)
 func seq() -> void:
 	main.get_node("Post").visible = not main.args.has("nopost")

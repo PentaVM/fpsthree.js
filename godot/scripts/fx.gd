@@ -100,6 +100,7 @@ func _ready() -> void:
 	_flash_light.light_volumetric_fog_energy = 0.8
 	_flash_light.visible = false
 	add_child(_flash_light)
+	Rain.sparks.append(_flash_light)
 
 func _layer(n: int, mat: ShaderMaterial, prio: int) -> MultiMesh:
 	var q := QuadMesh.new()

@@ -47,6 +47,7 @@ func setup(world: Node3D) -> void:
 	work.omni_range = 11.0
 	work.shadow_enabled = true
 	add_child(work)
+	Rain.sparks.append(work)
 
 func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:
 	var lw := W / 2 - 0.04
@@ -97,6 +98,7 @@ func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:
 	cs.position = mid + Vector3(-0.01, 0, 0)
 	rb.add_child(cs)
 	rb.set_meta("leaf", lf)
+	Meld.body(rb)
 	add_child(rb)
 	rb.global_position = lf.pivot
 	rb.freeze = true
@@ -215,6 +217,7 @@ func _process(_dt: float) -> void:
 	if best:
 		work.light_energy = 1.6 * minf(1.0, (32.0 - bd) / 8.0)
 		work.position = best.c + Vector3(-L / 2 - 0.45, H - 0.35, 0)
+		work.set_meta("cut", Vector4(1, 0, 0, best.c.x - L / 2)) # (the box stands behind it)
 
 func reset() -> void:
 	for b in boxes:

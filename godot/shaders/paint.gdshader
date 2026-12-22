@@ -9,14 +9,15 @@ uniform float grime = 0.5;
 uniform float wood = 0.0;
 uniform bool vcolor = false;
 uniform float scale = 1.0;
+uniform bool melded = false; // many pieces in one (meld.gd): each one's own space is in CUSTOM0 and 1
 global uniform float g_wet;
 varying vec3 lp;
 varying vec3 ln;
 varying float up;
 varying vec3 vc;
 void vertex() {
-	lp = VERTEX;
-	ln = NORMAL;
+	lp = melded ? CUSTOM0.xyz : VERTEX;
+	ln = melded ? CUSTOM1.xyz : NORMAL;
 	vc = COLOR.rgb;
 	up = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
 }

@@ -3,7 +3,7 @@ shader_type spatial;
 // drop is a tiny lens: nearly all it sends the eye is the light of a lamp behind it, so the
 // rain burns round each flood, shows in its beam, and is not seen in the dark or in a shadow.
 // What stands under a roof stays dry (cover: how high the yard is at each spot).
-render_mode skip_vertex_transform, blend_add, depth_draw_never, cull_disabled, ambient_light_disabled, specular_disabled;
+render_mode unshaded, skip_vertex_transform, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 
 uniform vec3 box = vec3(9.0, 7.0, 9.0);
 uniform float far = 4.5;
@@ -16,7 +16,15 @@ global uniform vec2 g_wind;
 global uniform float g_rain;
 global uniform vec4 g_strike; // the lightning's way, and its light now
 
-varying float v_k;
+varying vec3 v_k;
+
+float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
+vec3 phase(vec3 got, float c) {
+	// (a flash an arm away would burn a drop to a bar of light)
+	got *= min(1.0, 9.0 / max(max(got.r, got.g), max(got.b, 1e-4)));
+	return got * (min(hg(c, 0.95), 30.0) * 2.0 + hg(c, 0.75) * 0.3 + hg(c, 0.3) * 0.05);
+}
+#include "res://shaders/drops.gdshaderinc"
 
 float h(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 float h3(vec3 p) { p = fract(p * 0.1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }
@@ -66,25 +74,17 @@ void vertex() {
 	vec2 cuv = (p.xz - cover_at.xy) / cover_at.zw;
 	float roof = textureLod(cover, cuv, 0.0).r;
 	if (p.y < roof - 0.05) k = 0.0;
-	v_k = k * gain;
+	v_k = vec3(0.0);
 	if (k <= 0.0) wp = p; // nothing to draw
+	else {
+		vec3 rd = normalize(wp - cam);
+		v_k = (lamps(wp, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.14) * k * gain;
+	}
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
-	NORMAL = normalize((VIEW_MATRIX * vec4(tocam, 0.0)).xyz);
 }
 
 void fragment() {
 	float u = UV.x * 2.0 - 1.0;
 	float edge = (1.0 - u * u) * smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.7, UV.y);
-	ALBEDO = vec3(v_k * edge);
-	EMISSION = vec3(0.6, 0.7, 0.9) * v_k * edge * g_strike.w * 0.14;
-}
-
-float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
-
-void light() {
-	float c = dot(-VIEW, LIGHT);
-	// (a flash an arm away would burn a drop to a bar of light)
-	vec3 got = LIGHT_COLOR * ATTENUATION;
-	got *= min(1.0, 9.0 / max(max(got.r, got.g), max(got.b, 1e-4)));
-	DIFFUSE_LIGHT += got * (min(hg(c, 0.95), 30.0) * 2.0 + hg(c, 0.75) * 0.3 + hg(c, 0.3) * 0.05);
+	ALBEDO = v_k * (edge * g_pre);
 }

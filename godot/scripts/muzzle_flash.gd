@@ -32,6 +32,7 @@ func _ready() -> void:
 	light.position = Vector3(0, 0, -0.12)
 	light.visible = false
 	add_child(light)
+	Rain.sparks.append(light)
 	visible = false
 
 func _quad(plume: bool, sz: Vector2, at: Vector3) -> MeshInstance3D:

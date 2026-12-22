@@ -2,7 +2,7 @@ shader_type spatial;
 // Where the drops land (rain.js, made finer): thousands of tiny crowns on the ground and the
 // roofs, each up for a few hundredths of a second, lit by the floods behind them: a ring that
 // opens on the water, a torn sheet that stands on it, and beads thrown out of its rim.
-render_mode skip_vertex_transform, blend_add, depth_draw_never, cull_disabled, ambient_light_disabled, specular_disabled;
+render_mode unshaded, skip_vertex_transform, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
 uniform float R = 12.0;
 uniform float gain = 1.0;
 uniform sampler2D cover : filter_nearest, repeat_disable, hint_default_black;
@@ -10,7 +10,10 @@ uniform vec4 cover_at = vec4(-128.0, -71.0, 256.0, 128.0);
 global uniform vec2 g_wind;
 global uniform float g_rain;
 global uniform vec4 g_strike;
-varying float v_k;
+varying vec3 v_k;
+float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
+vec3 phase(vec3 got, float c) { return got * (hg(c, 0.75) * 1.8 + 0.12); }
+#include "res://shaders/drops.gdshaderinc"
 varying flat vec2 v_s; // its own number, how far it has come
 float h(float n) { return fract(sin(n) * 43758.5453); }
 void vertex() {
@@ -38,10 +41,14 @@ void vertex() {
 	float grow = max(1.0, 1.5 * pix / w);
 	vec3 wp = p + right * (UV.x - 0.5) * w * grow + vec3(0.0, (1.0 - UV.y) * hgt, 0.0);
 	wp.xz += g_wind * 0.012 * (1.0 - UV.y) * hgt * 10.0;
-	v_k = life * g_rain * smoothstep(9.5, 5.0, d) * smoothstep(0.6, 1.4, d) / grow * gain;
-	if (v_k <= 0.0 || p.z < -69.8) { wp = p; v_k = 0.0; }
+	float vk = life * g_rain * smoothstep(9.5, 5.0, d) * smoothstep(0.6, 1.4, d) / grow * gain;
+	v_k = vec3(0.0);
+	if (vk <= 0.0 || p.z < -69.8) wp = p;
+	else {
+		vec3 rd = normalize(wp - cam), at = wp + vec3(0.0, 0.02, 0.0);
+		v_k = ((lamps(at, rd) + bolt(at, rd, g_strike, cover, cover_at)) * 1.3 + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08) * vk;
+	}
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
-	NORMAL = normalize((VIEW_MATRIX * vec4(to, 0.0)).xyz);
 }
 void fragment() {
 	vec2 q = vec2(UV.x * 2.0 - 1.0, 1.0 - UV.y * 2.0);
@@ -59,10 +66,5 @@ void fragment() {
 	float rim = -0.84 + sin(PI * min(t * 1.15, 1.0)) * (0.45 + 0.4 * sin(q.x * 9.0 + seed) * sin(q.x * 23.0 + seed * 2.0));
 	float side = abs(q.x) / (open_w * 0.9);
 	a += (0.1 + 0.5 * smoothstep(0.55, 0.95, side)) * (1.0 - smoothstep(0.95, 1.1, side)) * step(-0.84, q.y) * (1.0 - smoothstep(rim - 0.08, rim, q.y)) * (1.0 - t);
-	ALBEDO = vec3(a * v_k * 1.3);
-	EMISSION = vec3(0.6, 0.7, 0.9) * a * v_k * g_strike.w * 0.08;
-}
-float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
-void light() {
-	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (hg(dot(-VIEW, LIGHT), 0.75) * 1.8 + 0.12);
+	ALBEDO = v_k * (a * g_pre);
 }

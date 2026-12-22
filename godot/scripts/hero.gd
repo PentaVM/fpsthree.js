@@ -126,6 +126,15 @@ func _ready() -> void:
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		Looks.body(mi as MeshInstance3D)
 		(mi as MeshInstance3D).layers = layers_mask
+		# (what throws his shadow is a plain mesh within six millimetres of him, on the same bones)
+		var s := Meld.shade(Meld.SHADES.get_meta("character"), true)
+		mi.get_parent().add_child(s)
+		s.transform = mi.transform
+		s.skin = mi.skin
+		s.skeleton = mi.skeleton
+		s.custom_aabb = mi.custom_aabb
+		s.layers = layers_mask
+		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(mi as MeshInstance3D).set_instance_shader_parameter("fill", FILL)
 	legs = Legs.new(rig)
 	arm_l = rig.use_hinge(rig.make_arm(Rig.VALVE, "L"))

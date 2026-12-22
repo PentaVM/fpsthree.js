@@ -63,12 +63,21 @@ static func secondaries() -> Array:
 	return ids.filter(func(i: String) -> bool: return def(i)["slot"] == "secondary")
 
 ## A gun's model: { root, mag, slide, muzzle, eject, scope, suppressor, trigger, bolt, dust, round } (parts it has).
+const MOVING := ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trigger", "bolt", "dust", "round", "charge", "sights"]
+
 static func make(id: String, camo := false, held := false) -> Dictionary:
 	boot()
 	var root: Node3D = load("res://assets/guns/%s.glb" % id).instantiate()
 	var o := {"root": root, "id": id}
-	for n in ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trigger", "bolt", "dust", "round", "charge", "sights"]:
+	for n in MOVING:
 		o[n] = root.find_child(n, true, false)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
 		Looks.gun(mi as MeshInstance3D, camo, held)
+	if not held: # (its shadow is a plain mesh's: tools/bake_shade.gd)
+		var shades: Dictionary = Meld.SHADES.get_meta("gun_" + id, {})
+		if not shades.is_empty():
+			for mi: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		for k: String in shades:
+			root.get_node(k).add_child(Meld.shade(shades[k], true))
 	return o
