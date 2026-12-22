@@ -11,6 +11,10 @@ Hay dos, y el juego elige antes de arrancar (`scripts/quality.gd`):
 
 En PC se empieza con Ultra y en un móvil con Alta (Ultra se elige en Ajustes). Un arranque con Ultra que no llega a terminar en un móvil deja escrito «Alta» para el siguiente. Las texturas van siempre a su tamaño original.
 
+## Hora y clima
+
+`weather.gd` tiene los cuatro momentos (noche o día, con lluvia o sin ella) y se cambian en la pausa sin recargar. De cada uno salen la luz del aire, el sol, el agua del suelo y de los materiales (`g_day`, `g_sun`, `g_wet`), cuánta niebla cuelga y a qué gris apunta la exposición. De día el sol tiene sus propias sombras: `tools/shade.gd` guarda aparte los triángulos del patio que él ve. En seco no se dibujan ni la lluvia ni el espejo del suelo. `--set=hour:dia,weather:seco` arranca en uno, y `--test=skies` pasa de uno a otro jugando.
+
 ## Lo que hace barato el cuadro
 
 La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
@@ -18,6 +22,10 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 - **Las sombras del patio están guardadas.** Ni las farolas ni el patio se mueven, así que lo que cada foco ve de él es un mapa de profundidad de 2048² (el tamaño de su sombra), calculado al precocinar (`tools/shade.gd`) y puesto con un cuadrado (`shaders/shade.gdshader`). Cada cuadro se dibuja encima solo lo que se mueve. Las luces que van y vienen (disparos, explosiones, la lámpara de trabajo, los rayos) usan mallas lisas del patio, troceadas cada 12 m.
 - **Lo que se mueve proyecta una malla simple** (`assets/shades.res`, de `tools/bake_shade.gd`): el personaje a menos de 6 mm de su silueta y las armas a menos de 3 mm.
 - **Las piezas de un mismo cuerpo son una malla** (`meld.gd`): tablas, cantoneras, barras de las puertas.
+- **Cada pieza conoce sus focos.** Al precocinar se mira en esos mapas a qué piezas llega cada foco (`tools/lit.gd`) y solo esas lo calculan; lo que se mueve lo pregunta sobre la marcha (`floods.gd`). `--allfloods` quita ese filtro, para comparar.
+- **Los mapas de las farolas declaran todo lo que abarcan** (`custom_aabb`). El motor descarta lo que no puede dar sombra a la vista, y por su tamaño real quitaba los de los focos que quedan detrás de la cámara: su luz atravesaba los contenedores.
+- **El acero pintado va junto**: el color, el brillo y el metal viajan en cada vértice, y 215 piezas son 35.
+- **Niveles de detalle** (`lods.gd`): cada malla conserva todos sus triángulos y solo se salta los que añaden menos de medio píxel.
 - **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces.
 - **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
 
@@ -36,8 +44,9 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 
 | Parte | Scripts |
 | --- | --- |
-| Arranque, entorno y exposición | `boot`, `main`, `world`, `quality`, `meter`, `mirror` |
-| Tiempo y aire | `storm`, `rain`, `air` |
+| Arranque, entorno y exposición | `boot`, `main`, `world`, `quality`, `meter`, `mirror`, `weigh` |
+| Luz y detalle | `floods`, `lods` |
+| Tiempo y aire | `weather`, `storm`, `rain`, `air` |
 | Cuerpos y animación | `rig`, `gait`, `legs`, `hero`, `soldier`, `own_body`, `viewmodel`, `looks` |
 | Armas | `weapons`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
 | Física | `phys`, `props`, `meld`, `debris`, `doors`, `grenades`, `ragdoll`, `lamps` |
@@ -61,7 +70,7 @@ godot --headless --path godot -s tools/bake_shade.gd   # solo si cambian el pers
 Una imagen:
 
 ```
-godot --path godot -- --shot=salida.png --frames=40 [--at=x,z,giro] [--cam] [--aim] [--crouch] [--noenemies] [--nohud]
+godot --path godot -- --shot=salida.png --frames=40 [--at=x,z,giro] [--cam] [--aim] [--crouch] [--noenemies] [--nohud] [--set=clave:valor,…] [--touch --mobile --dpi=225]
 ```
 
 Una prueba con guion, sin ventana (`checks.gd` las tiene todas):
@@ -70,7 +79,7 @@ Una prueba con guion, sin ventana (`checks.gd` las tiene todas):
 godot --headless --path godot --fixed-fps 60 -- --test=combat
 ```
 
-`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
+`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
 
 `worker_pool/max_threads=24` en `project.godot` es necesario: con cuatro hilos, las tareas del renderizador se esperan unas a otras y el juego se queda congelado en el primer fotograma en primera persona.
 
