@@ -78,7 +78,7 @@ void vertex() {
 	if (k <= 0.0) wp = p; // nothing to draw
 	else {
 		vec3 rd = normalize(wp - cam);
-		v_k = (lamps(wp, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.14 + g_day.rgb * 0.9 * smoothstep(0.4, 3.0, d)) * k * gain;
+		v_k = (lamps(wp, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.14 + g_day.rgb * 0.5 * smoothstep(0.4, 3.0, d)) * k * gain;
 	}
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 }
