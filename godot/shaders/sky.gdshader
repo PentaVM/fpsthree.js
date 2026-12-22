@@ -5,6 +5,7 @@ shader_type sky;
 global uniform vec2 g_wind;
 // (its own clock, not TIME: with TIME the light the sky gives would be worked out again every frame)
 global uniform float g_time;
+global uniform float g_pre;
 global uniform vec4 g_strike; // the lightning: where, and how much now
 // The light the yard's own surfaces get from all around (sky.js
 // bakeEnvironment): the storm sky plus every mast head, blazing, and the pool
@@ -50,7 +51,7 @@ void sky() {
 			if (dot(d, m / dist) > cos(r)) add += mast_col[i] * 25.0 / 9.0;
 		}
 		col += add;
-		col *= env_gain;
+		col *= env_gain / g_pre; // (weighed when it is read: main.gd _expose)
 	}
 	COLOR = col;
 }

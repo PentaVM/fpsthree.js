@@ -456,8 +456,8 @@ func fxlook() -> void:
 			"smoke":
 				G.nades.throw("smoke", P.global_position + Vector3(-9, 0.4, 1.5), Vector3.ZERO)
 				(G.nades.live[-1]).t = 99.0
-				for i in 3:
-					await frames(12)
+				for i in 4:
+					await frames([3, 5, 10, 12][i])
 					await snap("%s%d" % [d, i])
 			"strike":
 				main.get_node("Storm").still = false
@@ -514,3 +514,163 @@ func looksoldier() -> void:
 		e.queue_free()
 		G.enemies.erase(e)
 		await frames(3)
+
+## The HUD and every page of the menu: --do=hud,pause,<a section>,death,edit
+func lookui() -> void:
+	var U: Hud = main.hud
+	var M: Menu = U.menu
+	G.paused = false
+	await frames(8)
+	for d in String(main.args.get("do", "hud,pause,all,death")).split(","):
+		match d:
+			"hud":
+				U.banner("OLEADA 3", "6 enemigos", 3.0)
+				U.toast("Granada de humo")
+				U.damage(P.global_position + Vector3(4, 0, 2), 30.0)
+				U.hit_marker(false, true)
+				var e := G.debug_spawn(P.global_position.x - 12, P.global_position.z + 1)
+				e.frozen = true
+				await frames(6)
+			"pause":
+				M.pause()
+			"death":
+				U.show_death(Progress.save_game({"wave": 4, "kills": 17, "headshots": 5, "shots": 160, "hits": 61, "time": 312.0}), 160)
+			"edit":
+				M.hide_all()
+				U.edit_layout()
+			"all":
+				for s in Settings.SECTIONS:
+					M._sec = s
+					M.settings()
+					await frames(4)
+					await snap("ui_" + s.to_ascii_buffer().hex_encode().left(8))
+				continue
+		await frames(4)
+		await snap("ui_" + d)
+
+## Rounds into each part of a soldier that is let act: what they do to him after.
+func hurtai() -> void:
+	for part in [["thigh", 1.0], ["forearm", -1.0], ["arm", 1.0]]:
+		var e := G.debug_spawn(20, -4.6)
+		await frames(20)
+		for i in 3:
+			e.wound(part[0], part[1], 18.0)
+		say(part[0], "W", {"L": e.body.W["legL"], "R": e.body.W["legR"], "aL": e.body.W["armL"], "aR": e.body.W["armR"], "un": e.body.W["unarmed"]}, e.mode, e.role)
+		var modes := {}
+		var far := 0.0
+		var from := e.global_position
+		var shots: int = e.bursts
+		for t in 12:
+			await frames(60)
+			G.hp = 100.0
+			modes[e.mode] = modes.get(e.mode, 0) + 1
+			far = maxf(far, e.global_position.distance_to(from))
+		say("  12 s later", modes, "moved %.1f" % far, "speed %.1f" % e.speed, "bursts %d gun loose %s" % [e.bursts - shots, e.body._loose_gun])
+		e.alive = false
+		e.bury()
+		await frames(5)
+
+## The floodheads shot out one by one, then a new game after a death.
+func darkness() -> void:
+	var at := P.global_position
+	say("light", "%.2f" % G.lamps.light_at(at), "heads", G.lamps.heads.size())
+	for h in G.lamps.heads:
+		var p := Vector3(h.pos.x, Lamps.MAST_H - 0.6, h.pos.z)
+		var o := p + Vector3(12, -14, 3)
+		var c := G.lamps.raycast(o, (p - o).normalized(), 60.0)
+		for i in 3:
+			G.lamp_hit(h, p)
+		await frames(50)
+		say("out", h.i, "found by a ray %s" % (not c.is_empty() and c[0] == h), "light %.2f" % G.lamps.light_at(at), "energy %.3f" % h.light.light_energy)
+	say("dark", G.lamps.dark(), "stat", G.stat["lightsOut"])
+	G.held_back = false
+	for i in 3:
+		G.between = 0.1
+		await frames(240)
+		G.hurt_player(500.0, at + Vector3(5, 1, 0))
+		await frames(200)
+		say("dead", G.dead, "page", main.hud.menu._kind, "enemies %d" % G.alive())
+		G.restart()
+		await frames(30)
+		say("again", G.hp, "dead %s wave %d" % [G.dead, G.wave], "mag %d" % G.mag, "lamps out %d page '%s' at %s" % [G.lamps.dark(), main.hud.menu._kind, P.global_position])
+
+## Played by itself: runs, turns, shoots what it sees, throws, opens doors. For errors.
+func robot() -> void:
+	G.held_back = false
+	G.between = 0.1
+	var U: Hud = main.hud
+	Settings.put("view", int(main.args.get("view", "0")))
+	P.third = float(Settings.v["view"])
+	var secs := int(main.args.get("n", "60"))
+	for t in secs * 6:
+		await frames(10)
+		if G.dead:
+			await frames(150)
+			say("died in wave", G.wave, "at %d s" % (t / 6), G.stat["kills"])
+			G.restart()
+			continue
+		var best: Enemy = null
+		for e in G.enemies:
+			if e.alive and (best == null or e.global_position.distance_to(P.global_position) < best.global_position.distance_to(P.global_position)):
+				best = e
+		if best and best.global_position.distance_to(P.global_position) < 45.0 and best.sees:
+			_aim_at(best.global_position + Vector3(0, 0.4 if best.downed else 1.2, 0))
+			P.force_move = Vector2.ZERO
+			U.aim = true
+			U.firing = t % 3 != 0
+			U.pulls += 1
+		else:
+			U.aim = false
+			U.firing = false
+			var path := G.find_path(P.global_position, best.global_position if best else Vector3(randf_range(-40, 40), 0, -4))
+			if path.size() > 1:
+				var d := path[mini(2, path.size() - 1)] - Vector2(P.global_position.x, P.global_position.z)
+				P.yaw = atan2(-d.x, -d.y)
+				P.pitch = 0.0
+			P.force_move = Vector2(0, 1)
+		if t % 50 == 20:
+			G.throw_grenade("frag" if t % 100 < 50 else "smoke")
+		if t % 40 == 11:
+			G.reload()
+		if t % 45 == 30:
+			G.switch_gun()
+		if t % 35 == 5:
+			G.use()
+		if t % 60 == 59:
+			say("t%d wave %d" % [(t + 1) / 6, G.wave], "kills %d hits %d/%d" % [G.stat["kills"], G.stat["hits"], G.stat["shots"]], "hp %.0f" % G.hp, "at %s" % P.global_position, "nodes %d obj %d" % [get_tree().get_node_count(), Performance.get_monitor(Performance.OBJECT_COUNT)])
+
+## Over the shoulder: does a round land where the camera's middle points, near and far?
+func tpaim() -> void:
+	Settings.put("view", 1)
+	P.third = 1.0
+	for aim in [false, true]:
+		for x in [35.0, 28.0, 10.0, -15.0]:
+			var e := G.debug_spawn(x, -4.6)
+			e.frozen = true
+			main.hud.aim = aim
+			await frames(50)
+			for k in 4:
+				var d := e.global_position + Vector3(0, 1.2, 0) - P.cam.global_position
+				var f := -P.cam.global_basis.z
+				P.yaw += wrapf(atan2(-d.x, -d.z) - atan2(-f.x, -f.z), -PI, PI)
+				P.pitch += atan2(d.y, Vector2(d.x, d.z).length()) - asin(f.y)
+				await frames(12)
+			var tgt := e.global_position + Vector3(0, 1.2, 0)
+			var q := (tgt - P.cam.global_position)
+			say("  off by %.3f m" % (q - (-P.cam.global_basis.z) * q.dot(-P.cam.global_basis.z)).length(), "vm.aim %.2f" % G.vm.aim, "x %.3f y %.3f" % [q.dot(P.cam.global_basis.x), q.dot(P.cam.global_basis.y)], "ray", Phys.ray(P, P.cam.global_position + q.normalized() * 2.6, tgt, Phys.SOLID).get("position", "clear"))
+			var h0: int = G.stat["hits"]
+			var s0: int = G.stat["shots"]
+			var hp0 := e.hp
+			for i in 4:
+				main.hud.pulls += 1
+				main.hud.firing = true
+				await frames(2)
+				main.hud.firing = false
+				await frames(40)
+				if not e.alive:
+					break
+			say("aim %s at %.0f m" % [aim, e.global_position.distance_to(P.global_position)], "hits %d of %d" % [G.stat["hits"] - h0, G.stat["shots"] - s0], "hp %.0f to %.0f" % [hp0, e.hp])
+			e.alive = false
+			e.bury()
+			await frames(4)
+			G.mag = 30

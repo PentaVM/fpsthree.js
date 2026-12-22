@@ -3,6 +3,7 @@
 // 2: the objective. 3: a red dot.
 shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled, cull_disabled, depth_draw_never;
+global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
 uniform int kind = 0;
 uniform float aim = 0.0;
 uniform float radius = 0.015;
@@ -10,6 +11,7 @@ uniform vec3 lit : source_color = vec3(1.0, 0.04, 0.02);
 uniform float gain = 9.0;
 uniform int reticle = 0; // what is drawn in it: 0 duplex, 1 dot, 2 circle and dot, 3 chevron, 4 cross
 uniform float vm_fov = 0.0;
+const float K = 0.05236; // the light of glass, in the yard's units (air.gd UNIT)
 varying vec2 p2;
 void vertex() {
 	p2 = VERTEX.xy;
@@ -50,8 +52,7 @@ void fragment() {
 		// a breath of the coating's colour and the light that gathers at the glass's edge
 		vec3 haze = vec3(0.012, 0.02, 0.022) * smoothstep(0.2, 1.0, r);
 		float a = max(max(ink, rim), dt * 0.6);
-		vec3 seen = lit * gain * (dt + halo) + haze;
-		ALBEDO = mix(glass, seen, aim);
+		ALBEDO = (mix(glass * K * 0.35, lit * gain * (dt + halo) * 0.35 + haze * K, aim)) * g_pre;
 		ALPHA = mix(1.0, clamp(a + 0.05 * r, 0.0, 1.0), aim);
 	} else if (kind == 1 || kind == 3) {
 		float f = fwidth(r);
@@ -72,11 +73,12 @@ void fragment() {
 		float l = max(max(ring, dt), tick);
 		float a = clamp((l + glow) * aim, 0.0, 1.0);
 		if (a < 0.004) discard;
-		ALBEDO = lit * gain * 0.75;
+		ALBEDO = (lit * gain * 0.75) * g_pre;
 		ALPHA = a;
 	} else {
 		if (r > 1.0) discard;
-		ALBEDO = vec3(0.006, 0.012, 0.016) + vec3(0.05, 0.03, 0.08) * fr * fr + vec3(0.02, 0.05, 0.03) * smoothstep(0.3, 0.9, r);
+		ALBEDO = (vec3(0.006, 0.012, 0.016) + vec3(0.05, 0.03, 0.08) * fr * fr + vec3(0.02, 0.05, 0.03) * smoothstep(0.3, 0.9, r)) * g_pre;
+		ALBEDO *= K * 0.5;
 		ALPHA = 1.0 - smoothstep(0.3, 0.8, aim); // (at the eye it is what is looked through)
 	}
 }

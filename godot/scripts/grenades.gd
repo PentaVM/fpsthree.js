@@ -27,7 +27,7 @@ class Cloud:
 	var age := 0.0
 	var life := 23.0
 	var src: Live
-	var fogv: FogVolume
+	var air: Air.Blob
 
 var live: Array[Live] = []
 var clouds: Array[Cloud] = []
@@ -137,9 +137,7 @@ func _process(dt: float) -> void:
 			c.p = p
 			c.src = g
 			c.life = G["smoke"]["burn"] + G["smoke"]["linger"]
-			if Fx.I.volumetric:
-				c.fogv = Fx.I.fog(p, 0.1, 0.0, 1e9, Color(0.78, 0.79, 0.81))
-				Fx.I._fogs.pop_back() # (this one is kept here)
+			c.air = Air.blob(0.8, 0.62)
 			clouds.append(c)
 		if g.burn >= 0.0:
 			g.burn += dt
@@ -148,13 +146,14 @@ func _process(dt: float) -> void:
 				g.emit = 0.06 if g.burn < 2.0 else 0.12
 				var a := randf() * TAU
 				var out := randf_range(0.6, 2.6)
-				var o := Fx.I.puff(p + Vector3(0, 0.15, 0), Vector3(cos(a) * out, randf_range(0.6, 1.8), sin(a) * out), 0.35, randf_range(3.6, 5.6), Vector3(0.72, 0.73, 0.75), 1.3, randf_range(19, 26), 0.9)
+				var o := Fx.I.puff(p + Vector3(cos(a) * out * 0.3, randf_range(0.1, 0.5), sin(a) * out * 0.3), Vector3(cos(a) * out, randf_range(0.3, 1.7), sin(a) * out), 0.3, randf_range(2.0, 5.2), Vector3(0.46, 0.47, 0.49) * randf_range(0.8, 1.15), 0.62, randf_range(19, 26), 0.9)
+				o.fade = 0.25
 				o.grow = randf_range(2.5, 4.0)
 				o.hold = 0.6
 				o.rise = 0.07
 				o.spin = randf_range(-0.08, 0.08)
 				# the jet at the can's mouth
-				var j := Fx.I.puff(p + Vector3(0, 0.08, 0), Vector3(randf_range(-0.4, 0.4), randf_range(1.6, 2.6), randf_range(-0.4, 0.4)), 0.06, 0.9, Vector3(0.75, 0.76, 0.78), 1.2, 1.1, 2.0)
+				var j := Fx.I.puff(p + Vector3(0, 0.08, 0), Vector3(randf_range(-0.4, 0.4), randf_range(1.6, 2.6), randf_range(-0.4, 0.4)), 0.06, 0.8, Vector3(0.5, 0.51, 0.53), 0.8, 1.1, 2.0)
 				j.grow = 0.8
 			if g.burn > G["smoke"]["burn"] + 6.0:
 				g.rb.queue_free()
@@ -169,13 +168,12 @@ func _process(dt: float) -> void:
 		var grow := clampf(c.age / 5.0, 0.0, 1.0)
 		var fade := clampf((c.life - c.age) / 6.0, 0.0, 1.0)
 		c.r = G["smoke"]["radius"] * sqrt(grow) * fade
-		if c.fogv:
-			c.fogv.position = c.p + Vector3(0, 1.1, 0)
-			c.fogv.size = Vector3(c.r * 2.1, 3.6 * sqrt(grow), c.r * 2.1) + Vector3.ONE * 0.1
-			(c.fogv.material as FogMaterial).density = 1.1 * fade * minf(1.0, c.age)
+		if c.air:
+			c.air.r = maxf(0.2, c.r * 1.12)
+			c.air.p = c.p + Vector3(0, 0.5 + 0.5 * grow, 0)
+			c.air.d = 1.0 * fade * minf(1.0, c.age * 0.8)
 		if c.age >= c.life:
-			if c.fogv:
-				c.fogv.queue_free()
+			Air.gone(c.air)
 			clouds.remove_at(i)
 
 func explode(p: Vector3) -> void:
@@ -189,6 +187,5 @@ func clear() -> void:
 		g.rb.queue_free()
 	live.clear()
 	for c in clouds:
-		if c.fogv:
-			c.fogv.queue_free()
+		Air.gone(c.air)
 	clouds.clear()

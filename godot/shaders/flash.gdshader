@@ -2,6 +2,7 @@
 // from behind, or a torn plume with its shock diamonds from the side.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
 uniform bool plume = false;
 uniform float seed = 0.0;
 uniform float gain = 9.0;
@@ -56,6 +57,6 @@ void fragment() {
 	heat *= mix(0.4, 1.0, fade);
 	// black-body ramp: orange edges, yellow, white-hot heart
 	vec3 c = vec3(heat, heat * heat * 0.62 + heat * 0.12, heat * heat * heat * 0.5);
-	ALBEDO = c * gain;
+	ALBEDO = (c * gain) * g_pre;
 	ALPHA = clamp(heat * 1.5, 0.0, 1.0);
 }

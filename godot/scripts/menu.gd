@@ -166,7 +166,7 @@ func pause() -> void:
 	_btn(v, "Reiniciar partida", func() -> void:
 		resume()
 		hud.game.restart())
-	if not OS.has_feature("mobile"):
+	if not (OS.has_feature("mobile") or hud.mobile):
 		_btn(v, "Pantalla completa (F11)", func() -> void:
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN))
@@ -247,6 +247,8 @@ func _rows() -> void:
 		if Settings.SPEC[k][1] == _sec:
 			grid.add_child(_row(k))
 	match _sec:
+		"Arsenal":
+			_guns()
 		"Gráficos":
 			_note("Ultra usa el mismo motor gráfico en el móvil y en el PC: niebla volumétrica, reflejos y sombras de todos los focos. Si tu móvil no llega a buena velocidad, prueba «Alta». La calidad cambia al reiniciar el juego." + (" Ahora: %s." % ("Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta")))
 			var h := HBoxContainer.new()
@@ -276,6 +278,72 @@ func _rows() -> void:
 			_list.add_child(g)
 			for c in Progress.CHALLENGES:
 				g.add_child(_challenge(c))
+
+## The gun chosen, on a turntable, and what it does.
+var _shown_gun := "primary"
+
+func _guns() -> void:
+	var id: String = Settings.v["secondary" if _shown_gun == "secondary" else "primary"]
+	if not Weapons.data.has(id):
+		id = "ar15"
+	var d := Weapons.def(id)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	_list.add_child(h)
+	var p := _panel(Color(0.35, 0.4, 0.44, 0.22))
+	p.size_flags_stretch_ratio = 1.7
+	h.add_child(p)
+	var w := Showcase.new(hud.U)
+	w.custom_minimum_size.y = clampf(size.y - 235.0, 150.0, 460.0)
+	w.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.add_child(w)
+	w.show_gun(id)
+	var q := _panel()
+	h.add_child(q)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 5)
+	q.add_child(v)
+	var top := HBoxContainer.new()
+	v.add_child(top)
+	var t := label(d["name"], 20, INK, Hud.FT)
+	t.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(t)
+	var other := "primary" if _shown_gun == "secondary" else "secondary"
+	_btn(top, "Ver la pistola" if other == "secondary" else "Ver la principal", func() -> void:
+		_shown_gun = other
+		_rows.call_deferred(), false, 110)
+	var fire := {"auto": "Automática", "semi": "Semiautomática", "burst": "Ráfaga de 3"}
+	var how: String = {"pump": "Corredera", "bolt": "Cerrojo"}.get(d.get("action", ""), fire.get(d["fire"], ""))
+	var cal := String(d["caliber"])
+	cal = {"12": "Calibre 12", "45": ".45 ACP", "50": ".50"}.get(cal, cal if cal.begins_with(".") else cal + " mm")
+	v.add_child(label("%s · %s · cargador de %d + %d" % [cal.replace(".", ",") if cal.ends_with("mm") else cal, how, int(d["mag"]), int(d["reserve"])], 12, Color(INK, 0.65)))
+	var n: int = d.get("pellets", 1)
+	for e in [["Daño", d["dmg"][0] * n, 160.0, ("%d × %d" % [n, int(d["dmg"][0])]) if n > 1 else str(int(d["dmg"][0]))],
+			["A la cabeza", d["dmg"][1] * n, 300.0, ("%d × %d" % [n, int(d["dmg"][1])]) if n > 1 else str(int(d["dmg"][1]))],
+			["Cadencia", d["rpm"], 1200.0, "%d dpm" % int(d["rpm"])],
+			["Alcance", d["range"], 260.0, "%d m" % int(d["range"])],
+			["Precisión", 0.012 / maxf(d["spread"][1], 0.001), 4.0, ""],
+			["Control", 1.0 / maxf(d["recoil"], 0.2), 1.6, ""]]:
+		var r := HBoxContainer.new()
+		v.add_child(r)
+		var a := label(e[0], 12, Color(INK, 0.8))
+		a.custom_minimum_size.x = 84
+		r.add_child(a)
+		var b := ProgressBar.new()
+		b.max_value = 1.0
+		b.step = 0.001
+		b.value = clampf(float(e[1]) / float(e[2]), 0.04, 1.0)
+		b.show_percentage = false
+		b.custom_minimum_size.y = 6
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		b.add_theme_stylebox_override("background", _box(Color(INK, 0.12), Color.TRANSPARENT, 3, Vector4.ZERO))
+		b.add_theme_stylebox_override("fill", _box(Hud.AMBER, Color.TRANSPARENT, 3, Vector4.ZERO))
+		r.add_child(b)
+		var o := label(e[3], 12, Hud.AMBER, Hud.FB)
+		o.custom_minimum_size.x = 62
+		o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		r.add_child(o)
 
 func _need_restart() -> bool:
 	return (Settings.v["quality"] == "ultra") != (RenderingServer.get_current_rendering_method() == "forward_plus")
@@ -336,8 +404,11 @@ func _row(k: String) -> Control:
 		h.add_child(b)
 	elif s[3][0] is Array: # a list
 		var b := OptionButton.new()
-		b.custom_minimum_size = Vector2(minf(size.x * 0.3, 330.0), 34)
+		b.custom_minimum_size = Vector2(minf(size.x * (0.26 if size.x > 700 else 0.5), 330.0), 34)
+		b.fit_to_longest_item = false
 		b.clip_text = true
+		b.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		l.custom_minimum_size.x = 96
 		b.get_popup().theme = _t
 		b.get_popup().add_theme_font_size_override("font_size", roundi(14 * hud.U))
 		var group := ""
@@ -355,7 +426,8 @@ func _row(k: String) -> Control:
 				b.select(i)
 		b.item_selected.connect(func(i: int) -> void:
 			Settings.put(k, b.get_item_metadata(i))
-			if k == "quality":
+			if k in ["quality", "primary", "secondary"]:
+				_shown_gun = k
 				_rows.call_deferred())
 		h.add_child(b)
 	else: # a slider with its value

@@ -276,6 +276,37 @@ func find_cover(e: Enemy, away: bool) -> Dictionary:
 			best = {"cover": p, "peek": peek}
 	return best
 
+## The way to somewhere out of the player's sight that does not run past him.
+func find_refuge(e: Enemy) -> PackedVector2Array:
+	var me := Vector2(e.global_position.x, e.global_position.z)
+	var pp := Vector2(player.global_position.x, player.global_position.z)
+	var near := maxf(3.0, me.distance_to(pp) * 0.6)
+	var best := PackedVector2Array()
+	var bs := INF
+	var tried := 0
+	for k in 160:
+		var a := randf() * TAU
+		var c := _cell(me.x + cos(a) * randf_range(8.0, 45.0), me.y + sin(a) * randf_range(8.0, 45.0))
+		if c.x < 0 or c.y < 0 or blocked(c.x, c.y):
+			continue
+		var p := _at(c)
+		if p.distance_to(pp) < me.distance_to(pp) or line_clear(p.x, p.y, pp.x, pp.y):
+			continue
+		var pth := find_path(e.global_position, Vector3(p.x, 0, p.y))
+		tried += 1
+		if pth.size() > 1:
+			var far := 0.0
+			var ok := true
+			for i in range(1, pth.size()):
+				far += pth[i].distance_to(pth[i - 1])
+				ok = ok and Geometry2D.get_closest_point_to_segment(pp, pth[i - 1], pth[i]).distance_to(pp) > near
+			if ok and far < bs:
+				bs = far
+				best = pth
+		if tried >= 14:
+			break
+	return best
+
 # ------------------------------------------------------------------- their fire
 const HIS := {"caliber": "5.56", "recoil": 1.0, "range": 120.0, "dmg": [8, 8, 8]}
 

@@ -36,6 +36,7 @@ class Puff:
 	var heat := 0.0
 	var cool := 6.0
 	var seed := 0.0
+	var fade := 0.03 # seconds to come in
 
 class Bit:
 	var p: Vector3
@@ -72,8 +73,7 @@ var _t := 0.0
 var wind := Vector3(0.483, 0, 1.335) * 0.35
 var _flash_light: OmniLight3D
 var _flash_k := 0.0
-var _fogs := [] # [FogVolume, age, life, density, radius]
-var volumetric := true
+var _fogs := [] # [Air.Blob, age, life, density, radius]
 
 func _ready() -> void:
 	I = self
@@ -190,26 +190,15 @@ func clear() -> void:
 	_decal_n = 0
 	_decal_mm.visible_instance_count = 0
 	for f in _fogs:
-		f[0].queue_free()
+		Air.gone(f[0])
 	_fogs.clear()
 
-## A volume of fog that swells and thins (only where the renderer has volumetric fog).
-func fog(p: Vector3, radius: float, density: float, life: float, albedo := Color(0.8, 0.8, 0.8), emission := Color.BLACK) -> FogVolume:
-	if not volumetric:
-		return null
-	var f := FogVolume.new()
-	f.shape = RenderingServer.FOG_VOLUME_SHAPE_ELLIPSOID
-	var m := FogMaterial.new()
-	m.density = 0.0
-	m.albedo = albedo
-	m.emission = emission
-	m.edge_fade = 0.6
-	f.material = m
-	f.position = p
-	f.size = Vector3.ONE * 0.5
-	add_child(f)
-	_fogs.append([f, 0.0, life, density, radius])
-	return f
+## Smoke in the air itself that swells and thins (only where the renderer has volumetric fog).
+func fog(p: Vector3, radius: float, density: float, life: float, grey := 0.8) -> void:
+	var b := Air.blob(grey, 0.75)
+	if b:
+		b.p = p
+		_fogs.append([b, 0.0, life, density, radius])
 
 # ---------------------------------------------------------------- events
 static func blood_c() -> Vector3:
@@ -299,7 +288,7 @@ func explosion(p: Vector3) -> void:
 		bit(p, Vector3(cos(a) * out, randf_range(2, 11), sin(a) * out), randf_range(0.006, 0.02), Vector3(0.55, 0.6, 0.64) if wet else Vector3(0.2, 0.19, 0.18), 0.9, randf_range(1.2, 2.4), 1.0 if wet else 0.0)
 	if ground:
 		decal(K_SCORCH, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(2.2, 2.9))
-	fog(p + Vector3(0, 1.0, 0), 4.5, 0.55, 9.0, Color(0.5, 0.48, 0.46))
+	fog(p + Vector3(0, 0.9, 0), 4.6, 0.6, 9.0, 0.38)
 
 ## A floodhead shot out at p: a blue-white arc, sparks and hot glass raining down.
 func lamp_burst(p: Vector3) -> void:
@@ -313,10 +302,11 @@ func lamp_burst(p: Vector3) -> void:
 
 ## Smoke curling from the muzzle after shots; heavier after a long burst.
 func muzzle_smoke(p: Vector3, dir: Vector3, heat := 0.0) -> void:
-	puff(p, dir * randf_range(0.8, 2.2) + Vector3(0, 0.15, 0), 0.03, 0.28 + heat * 0.3, Vector3(0.62, 0.62, 0.64), 0.16 + heat * 0.2, randf_range(0.6, 1.0) + heat, 2.4)
+	# (seen once the flash is over, not as a ball before it)
+	puff(p, dir * randf_range(0.8, 2.2) + Vector3(0, 0.15, 0), 0.03, 0.28 + heat * 0.3, Vector3(0.62, 0.62, 0.64), 0.16 + heat * 0.2, randf_range(0.6, 1.0) + heat, 2.4).fade = 0.14
 
 func enemy_muzzle(p: Vector3, dir: Vector3) -> void:
-	puff(p, dir * 1.5 + Vector3(0, 0.2, 0), 0.08, 0.6, Vector3(0.55, 0.55, 0.56), 0.35, 0.9)
+	puff(p, dir * 1.5 + Vector3(0, 0.2, 0), 0.08, 0.6, Vector3(0.55, 0.55, 0.56), 0.35, 0.9).fade = 0.12
 
 func pool(p: Vector3) -> void:
 	decal(K_POOL, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(0.9, 1.5))
@@ -355,13 +345,13 @@ func _process(dt: float) -> void:
 		f[1] += dt
 		var u: float = f[1] / f[2]
 		if u >= 1.0:
-			f[0].queue_free()
+			Air.gone(f[0])
 			_fogs.remove_at(i)
 			continue
 		var g := 1.0 - exp(-f[1] * 1.4)
-		f[0].size = Vector3(2.0, 1.5, 2.0) * f[4] * (0.25 + 0.75 * g)
-		f[0].position += wind * dt * 0.4
-		f[0].material.density = f[3] * minf(1.0, f[1] * 5.0) * pow(1.0 - u, 1.3)
+		f[0].r = f[4] * (0.2 + 0.8 * g)
+		f[0].p += wind * dt * 0.25 + Vector3(0, dt * 0.12, 0)
+		f[0].d = f[3] * minf(1.0, f[1] * 4.0) * pow(1.0 - u, 1.3)
 
 func _do_puffs(dt: float) -> void:
 	var n := puffs.size()
@@ -396,7 +386,7 @@ func _do_puffs(dt: float) -> void:
 		var u := o.age / o.life
 		var g := 1.0 - exp(-3.0 * (o.age / o.grow if o.grow > 0.0 else u * 1.6))
 		var s := (o.s0 + (o.s1 - o.s0) * g) * 1.5
-		var a := o.a * minf(1.0, o.age / 0.03)
+		var a := o.a * smoothstep(0.0, o.fade, o.age)
 		if o.hold > 0.0:
 			a *= 1.0 - smoothstep(o.hold, 1.0, u)
 		else:

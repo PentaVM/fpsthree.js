@@ -2,6 +2,7 @@
 // way (the instance's first axis), as wide as it should look and never under a pixel.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
+global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
 varying vec2 q;
 varying flat vec3 col;
 void vertex() {
@@ -25,5 +26,5 @@ void vertex() {
 void fragment() {
 	float across = exp(-q.y * q.y * 5.0);
 	float along = smoothstep(-1.0, 0.7, q.x) * smoothstep(1.0, 0.92, q.x);
-	ALBEDO = col * (across * along + pow(max(0.0, across), 6.0) * along * 1.5);
+	ALBEDO = (col * (across * along + pow(max(0.0, across), 6.0) * along * 1.5)) * g_pre;
 }

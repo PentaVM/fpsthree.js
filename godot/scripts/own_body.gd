@@ -20,6 +20,7 @@ func setup(h: Hero) -> void:
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
 		Looks.body(mi)
+		mi.layers = ViewModel.VM_LAYERS # (not in the ground's mirror, where the hero himself stands)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	for k in ["neck", "upL", "upR"]:
 		_off.append(hero.rig.B[k])

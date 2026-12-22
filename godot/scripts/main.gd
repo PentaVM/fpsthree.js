@@ -57,14 +57,13 @@ func _ready() -> void:
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
 	# ---- what lives in the yard
 	var fx := _add(Fx.new(), "Fx") as Fx
-	fx.volumetric = env.volumetric_fog_enabled
 	_add(Sfx.new(), "Sfx")
 	_add(Debris.new(), "Debris")
 	_add(Bullets.new(), "Bullets")
 	var nades := _add(Grenades.new(), "Grenades") as Grenades
 	var lamps := _add(Lamps.new(), "Lamps") as Lamps
 	lamps.setup(world)
-	if env.volumetric_fog_enabled:
+	if not (args.has("nofog") or args.has("bare")):
 		air = _add(Air.new(), "Air") as Air
 		air.setup(world, lamps)
 	var doors := _add(Doors.new(), "Doors") as Doors
@@ -85,6 +84,15 @@ func _ready() -> void:
 	player.yaw = world.spawn["yaw"]
 	player.rigs(self)
 	if RenderingServer.get_rendering_device():
+		if RenderingServer.get_current_rendering_method() == "mobile" or args.has("pre"):
+			pre = 32.0
+			cam_attr = CameraAttributesPractical.new()
+			player.cam.attributes = cam_attr
+			mirror.cam.attributes = cam_attr
+			mirror.use_debanding = true
+			get_viewport().use_debanding = true
+			get_viewport().msaa_3d = Viewport.MSAA_4X # (it has no smoothing over time; a phone's chip does this in its tiles)
+			env.glow_hdr_threshold = 0.65
 		meter = Meter.new()
 		var comp := Compositor.new()
 		comp.compositor_effects = [meter]
@@ -229,6 +237,9 @@ func shot(path: String) -> void:
 	get_tree().quit()
 	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
 
+var pre := 0.0 # what the light is written times (0: as it is)
+var cam_attr: CameraAttributesPractical
+
 ## The camera body's exposure (post.js): the metered light pulled to a dark night's grey,
 ## slowly opening up into the dark, quicker to stop down for a flood.
 func _expose(dt: float) -> void:
@@ -242,9 +253,24 @@ func _expose(dt: float) -> void:
 		_lum = seen
 	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
 	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(0.03) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
-	env.tonemap_exposure = pow(2.0, ev) * Air.UNIT * 1.6 * 0.34 * float(args.get("exposure", "1.0"))
+	var gain := pow(2.0, ev) * Air.UNIT * 1.6 * 0.34 * float(args.get("exposure", "1.0"))
+	# the lighter renderer keeps the picture in ten bits up to twice white, far too coarse for a
+	# night's light as it is: there every light is weighed by the exposure before it is written
+	if pre == 0.0:
+		env.tonemap_exposure = gain
+		return
+	# (and two and a half times that: its steps finer in the dark, its white still past the curve's shoulder)
+	pre = gain * 2.5 if not args.has("pre") else float(args["pre"])
+	env.tonemap_exposure = gain / pre
+	meter.pre = pre
+	RenderingServer.global_shader_parameter_set("g_pre", pre)
+	RenderingServer.camera_attributes_set_exposure(cam_attr.get_rid(), 1.0, pre)
+	for e: Environment in [env, mirror_env]: # (what that leaves out; the sky's own light: sky.gdshader)
+		e.fog_light_energy = pre
 
 func _process(dt: float) -> void:
+	if args.has("trace"):
+		print("frame %d at %d ms" % [Engine.get_process_frames(), Time.get_ticks_msec()])
 	# this start has proved itself: the next may use the renderer the player chose
 	_ran += minf(dt, 0.2)
 	if not _proven and _ran > 12.0:
@@ -371,12 +397,8 @@ func setup_environment() -> void:
 		env.sdfgi_enabled = args.has("sdfgi")
 		env.sdfgi_use_occlusion = true
 	else:
-		# «Alta»: that renderer has no volumetric fog; a fog by distance stands in for the
-		# lamps' glow in the rain
-		env.fog_enabled = true
-		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-		env.fog_light_color = Color(0.012, 0.0095, 0.0075)
-		env.fog_sky_affect = 0.5
+		# «Alta»: that renderer has no volumes; the air sums itself on a grid (airgrid.gdshader)
+		env.fog_enabled = false
 	# the wet ground's mirror draws the yard again: without what no puddle shows, and as the
 	# light it is (the camera's curve comes once, over the whole picture)
 	mirror_env = env.duplicate()
@@ -386,6 +408,8 @@ func setup_environment() -> void:
 	mirror_env.ssil_enabled = false
 	mirror_env.sdfgi_enabled = false
 	mirror_env.glow_enabled = false
+	if RenderingServer.get_current_rendering_method() == "mobile": # (a picture in floats, as the mirror's, gets the sky's light there twice)
+		mirror_env.ambient_light_energy *= 0.5
 	mirror_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	mirror_env.tonemap_exposure = 1.0
 	mirror_env.fog_enabled = true

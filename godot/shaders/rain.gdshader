@@ -9,6 +9,7 @@ uniform vec3 box = vec3(9.0, 7.0, 9.0);
 uniform float far = 4.5;
 uniform float shutter = 0.0333;
 uniform float gain = 1.0;
+uniform float least = 1.5; // the thinnest a streak is drawn, in pixels
 uniform sampler2D cover : filter_nearest, repeat_disable, hint_default_black;
 uniform vec4 cover_at = vec4(-128.0, -71.0, 256.0, 128.0);
 global uniform vec2 g_wind;
@@ -48,10 +49,10 @@ void vertex() {
 	float d = length(tocam);
 	tocam /= max(d, 1e-3);
 	vec3 side = normalize(cross(dir, tocam));
-	// never thinner than a pixel and a half, and fainter for it: far rain is a haze, not a flicker
+	// never thinner than that, and fainter for it: far rain is a haze, not a flicker
 	float pix = 2.0 * d / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
 	float real_w = 0.0035 * size;
-	float w = max(real_w, pix * 1.5) + max(0.0, 1.2 - d) * 0.012 * d;
+	float w = max(real_w, pix * least) + max(0.0, 1.2 - d) * 0.012 * d;
 	vec3 wp = mix(tail, p, UV.y) + side * w * (UV.x - 0.5);
 	float k = max(clamp(real_w / w, 0.0, 1.0), smoothstep(1.2, 0.45, d) * 0.1);
 	k *= smoothstep(0.25, 0.5, d) * (1.0 - smoothstep(far * 0.8, far, d));
@@ -82,5 +83,8 @@ float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow
 
 void light() {
 	float c = dot(-VIEW, LIGHT);
-	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * (min(hg(c, 0.95), 30.0) * 2.0 + hg(c, 0.75) * 0.3 + hg(c, 0.3) * 0.05);
+	// (a flash an arm away would burn a drop to a bar of light)
+	vec3 got = LIGHT_COLOR * ATTENUATION;
+	got *= min(1.0, 9.0 / max(max(got.r, got.g), max(got.b, 1e-4)));
+	DIFFUSE_LIGHT += got * (min(hg(c, 0.95), 30.0) * 2.0 + hg(c, 0.75) * 0.3 + hg(c, 0.3) * 0.05);
 }

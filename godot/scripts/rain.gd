@@ -27,6 +27,8 @@ func _mat(sh: Shader, gain: float, cover: Texture2D, at: Vector4) -> ShaderMater
 	var m := ShaderMaterial.new()
 	m.shader = sh
 	m.set_shader_parameter("gain", gain)
+	if RenderingServer.get_current_rendering_method() != "forward_plus": # (nothing smooths it over time there)
+		m.set_shader_parameter("least", 2.6)
 	m.set_shader_parameter("cover", cover)
 	m.set_shader_parameter("cover_at", at)
 	return m

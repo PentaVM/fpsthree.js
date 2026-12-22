@@ -36,7 +36,41 @@ const SOUNDS = {
   clunk: ["gun", "clunk(1, 0)", 0.6, 1],
   callout: ["gun", "callout(20, 0, 'contact')", 1.6, 1],
   storm: ["storm", "", 12, 2],
+  pin: ["gun", "pin()", 0.8, 1],
+  bounce_ground: ["gun", "bounce(1, 2, 0, false)", 0.6, 1],
+  bounce_metal: ["gun", "bounce(1, 2, 0, true)", 0.8, 1],
+  explosion_near: ["gun", "explosion(6, 0)", 4.5, 1],
+  explosion_far: ["gun", "explosion(45, 0)", 5, 1],
+  lamp_out: ["gun", "lampOut(12, 0)", 2.4, 1],
+  door_open: ["gun", "door(true, 1.5, 0)", 1.8, 1],
+  door_close: ["gun", "door(false, 1.5, 0)", 1.8, 1],
+  smoke_hiss: ["gun", "smokeHiss(3, 0, 9)", 9.6, 1],
+  crack1: ["gun", "crack(0)", 0.5, 1],
+  crack2: ["gun", "crack(0)", 0.5, 1],
+  crack3: ["gun", "crack(0)", 0.5, 1],
+  flip: ["gun", "flip()", 0.5, 1],
+  call_contact: ["gun", "callout(8, 0, 'contact')", 1.6, 1],
+  call_moving: ["gun", "callout(8, 0, 'moving')", 1.6, 1],
+  call_down: ["gun", "callout(8, 0, 'down')", 1.6, 1],
+  call_hurt: ["gun", "callout(8, 0, 'hurt')", 1.6, 1],
+  impact_body1: ["gun", "impact(5, 0, 'body')", 0.6, 1],
+  impact_body2: ["gun", "impact(5, 0, 'body')", 0.6, 1],
+  impact_metal2: ["gun", "impact(5, 0, 'metal')", 0.8, 1],
+  impact_metal3: ["gun", "impact(5, 0, 'metal')", 0.8, 1],
+  reload_slap: ["gun", "reload('slap')", 0.6, 1],
+  reload_shell: ["gun", "reload('shell')", 0.6, 1],
+  reload_pumpBack: ["gun", "reload('pumpBack')", 0.6, 1],
+  reload_pumpFwd: ["gun", "reload('pumpFwd')", 0.6, 1],
+  reload_draw: ["gun", "reload('draw')", 0.7, 1],
 };
+// each gun's own shot (weapons.js "sound"), three takes
+const W = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "godot", "data", "weapons.json"), "utf8"));
+for (const id of W.order) {
+  const snd = W.weapons[id].def.sound;
+  if (snd.kind !== "suppressed") for (const k of [1, 2]) SOUNDS[`shot_${id}${k}`] = ["gun", `ownShot(${JSON.stringify(snd)})`, 2.4, 1];
+}
+// node tools/bake-sounds.cjs [regex]: only the names that match
+const ONLY = process.argv[2] ? new RegExp(process.argv[2]) : null;
 (async () => {
   const b = await chromium.launch();
   const p = await b.newPage();
@@ -45,6 +79,7 @@ const SOUNDS = {
   await p.waitForFunction(() => window.__sim, null, { timeout: 240000 });
   fs.mkdirSync(OUT, { recursive: true });
   for (const [name, [mod, call, secs, ch]] of Object.entries(SOUNDS)) {
+    if (ONLY && !ONLY.test(name)) continue;
     const b64 = await p.evaluate(async ({ mod, call, secs, ch }) => {
       const base = "/template/typhoon-container-terminal/";
       const RATE = 44100;

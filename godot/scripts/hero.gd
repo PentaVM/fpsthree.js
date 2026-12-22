@@ -54,6 +54,7 @@ var held := {}
 var gun := {} # the one carried: { root (holder), parts, magC, def, flash }
 var loose: Node3D # the magazine in the left hand during a reload
 var nades := {}
+const MIRROR_LAYER := 1 << 10
 var layers_mask := 1 | FILL_LAYER
 var rifle: Node3D:
 	get:
@@ -180,10 +181,8 @@ func _cast(root: Node) -> void:
 		var mi := n as MeshInstance3D
 		if not mi.has_meta("cast"):
 			mi.set_meta("cast", mi.cast_shadow)
-		if mi.get_meta("cast") == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
-			mi.layers = 0 if _hidden else layers_mask
-		else:
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if _hidden else mi.get_meta("cast")
+		# (layer 11: the wet ground still mirrors him, and the lamps still cast his shadow)
+		mi.layers = MIRROR_LAYER if _hidden else layers_mask
 
 func _gun_for(id: String) -> Dictionary:
 	if guns.has(id):

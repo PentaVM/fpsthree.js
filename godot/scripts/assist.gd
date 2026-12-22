@@ -35,6 +35,13 @@ func _process(dt: float) -> void:
 	if check:
 		_t = 0.1
 	var o := player.eye()
+	# (over the shoulder the sight's line is the camera's, not the eye's)
+	var from := o
+	var look := Vector2(player.yaw, player.pitch)
+	if player.third > 0.5:
+		var f := -player.cam.global_basis.z
+		from = player.cam.global_position
+		look = Vector2(atan2(-f.x, -f.z), asin(clampf(f.y, -1.0, 1.0)))
 	var best := {}
 	var ba := INF
 	for e in game.enemies:
@@ -49,9 +56,9 @@ func _process(dt: float) -> void:
 		if not _clear.get(e, false):
 			continue
 		var at: Vector3 = e.global_position + Vector3(0, lerpf(1.3, 1.46, clampf(d / 40.0, 0.0, 1.0)) * (0.35 if e.downed else 1.0), 0)
-		var to := at - o
-		var y := wrapf(atan2(-to.x, -to.z) - player.yaw, -PI, PI)
-		var p := atan2(to.y, Vector2(to.x, to.z).length()) - player.pitch
+		var to := at - from
+		var y := wrapf(atan2(-to.x, -to.z) - look.x, -PI, PI)
+		var p := atan2(to.y, Vector2(to.x, to.z).length()) - look.y
 		var a := Vector2(y * cos(player.pitch), p).length()
 		if a < ba:
 			ba = a

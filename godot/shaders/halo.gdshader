@@ -3,6 +3,7 @@
 // toward the camera. In the wet ground's mirror the same rule gives each reflection its own.
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
 uniform vec3 color = vec3(1.0, 0.8, 0.6);
 uniform float cd = 1.0;        // its candela in the yard's units
 uniform float gain = 1.0;      // how much of it burns
@@ -37,5 +38,5 @@ void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float r2 = dot(q, q);
 	float g = exp(-r2 * 9.0) + 0.06 * exp(-r2 * 2.2);
-	ALBEDO = color * (v_k * g * (1.0 - smoothstep(0.8, 1.0, r2)));
+	ALBEDO = (color * (v_k * g * (1.0 - smoothstep(0.8, 1.0, r2)))) * g_pre;
 }

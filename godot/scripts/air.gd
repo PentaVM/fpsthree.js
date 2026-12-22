@@ -13,11 +13,29 @@ var _n := 0
 var _at: Array[Vector4] = []
 
 func setup(world: Node3D, l: Lamps) -> void:
+	I = self
 	lamps = l
 	shape = RenderingServer.FOG_VOLUME_SHAPE_WORLD
 	m = ShaderMaterial.new()
-	m.shader = preload("res://shaders/air.gdshader")
-	material = m
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		m.shader = preload("res://shaders/air.gdshader")
+		material = m
+	else: # (no volumes there: a grid before the eye)
+		visible = true
+		m.shader = preload("res://shaders/airgrid.gdshader")
+		m.render_priority = -100 # (before the rain, the smoke and the sparks)
+		var q := PlaneMesh.new()
+		q.size = Vector2.ONE
+		q.orientation = PlaneMesh.FACE_Z
+		q.subdivide_width = 71
+		q.subdivide_depth = 39
+		var g := MeshInstance3D.new()
+		g.mesh = q
+		g.material_override = m
+		g.layers = 16 # (the eye's, not the mirror's)
+		g.custom_aabb = AABB(Vector3.ONE * -1e4, Vector3.ONE * 2e4)
+		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(g)
 	m.set_shader_parameter("noise3", _noise())
 	m.set_shader_parameter("cover", world.cover_map())
 	var c: Rect2 = world.COVER
@@ -44,10 +62,54 @@ func thick(clarity: float, swell: float) -> void:
 	m.set_shader_parameter("density", d)
 	m.set_shader_parameter("glow", d)
 
+## A body of smoke in the air (a grenade's, a blast's): whoever made it moves and thins it.
+class Blob:
+	var p: Vector3
+	var r := 0.1
+	var h := 0.7 # its height over its radius
+	var d := 0.0 # density, 1/m
+	var grey := 0.8
+	var seed := randf() * 40.0
+
+static var I: Air
+var blobs: Array[Blob] = []
+
+static func blob(grey: float, h := 0.7) -> Blob:
+	if I == null or not is_instance_valid(I):
+		return null
+	var b := Blob.new()
+	b.grey = grey
+	b.h = h
+	I.blobs.append(b)
+	return b
+
+static func gone(b: Blob) -> void:
+	if b and I and is_instance_valid(I):
+		I.blobs.erase(b)
+
+func _smoke(eye: Vector3) -> void:
+	var l := blobs.filter(func(b: Blob) -> bool: return b.d > 0.002)
+	if l.size() > 8:
+		l.sort_custom(func(a: Blob, b: Blob) -> bool: return a.p.distance_squared_to(eye) < b.p.distance_squared_to(eye))
+		l.resize(8)
+	m.set_shader_parameter("cloud_count", l.size())
+	if l.is_empty():
+		return
+	var at := PackedVector4Array()
+	var k := PackedVector4Array()
+	for b: Blob in l:
+		at.append(Vector4(b.p.x, b.p.y, b.p.z, b.r))
+		k.append(Vector4(b.d, b.h, b.grey, b.seed))
+	at.resize(8)
+	k.resize(8)
+	m.set_shader_parameter("cloud_at", at)
+	m.set_shader_parameter("cloud_k", k)
+
 func _process(_dt: float) -> void:
 	var c := get_viewport().get_camera_3d()
 	if c:
 		m.set_shader_parameter("eye", c.global_position)
+		_smoke(c.global_position)
 	_n += 1
 	if _n % 3 == 0:
 		_tick()

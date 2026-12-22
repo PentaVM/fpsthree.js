@@ -7,6 +7,8 @@ extends CompositorEffect
 const EVERY := 4
 
 var value := INF ## the metered log2 luminance; INF until there is one
+var pre := 1.0 ## what the light in the picture has been multiplied by
+var _pre := 1.0
 var _rd: RenderingDevice
 var _shader: RID
 var _pipe: RID
@@ -72,6 +74,7 @@ func _render_callback(_type: int, data: RenderData) -> void:
 	_rd.compute_list_dispatch(list, 1, 1, 1)
 	_rd.compute_list_end()
 	_wait = true
+	_pre = pre
 	if _rd.buffer_get_data_async(_buf, _read) != OK:
 		_wait = false
 
@@ -79,4 +82,4 @@ func _read(b: PackedByteArray) -> void:
 	_wait = false
 	var v := b.decode_float(0)
 	if is_finite(v):
-		value = v
+		value = v - log(_pre) / log(2.0)

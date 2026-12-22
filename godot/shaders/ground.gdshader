@@ -7,6 +7,7 @@ render_mode cull_back;
 uniform sampler2D fields : filter_linear_mipmap, repeat_disable;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D labels : filter_linear_mipmap, repeat_disable;
+global uniform float g_pre;
 uniform sampler2D mirror_tex : source_color, filter_linear, repeat_disable, hint_default_black;
 uniform mat4 mirror_vp;
 uniform float mirror_on = 1.0;
@@ -313,6 +314,7 @@ void fragment() {
 	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
 	float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
-	EMISSION = tt_refl * mix(fr, 1.0, 0.25) * mix(0.25, 1.0, gloss);
-	SPECULAR = 0.5;
+	EMISSION = tt_refl / g_pre * mix(fr, 1.0, 0.25) * mix(0.25, 1.0, gloss);
+	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
+	SPECULAR = 0.35;
 }

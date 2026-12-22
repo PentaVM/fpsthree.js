@@ -17,7 +17,7 @@ const BTN := { # size, corner, offset from it, label, type size, square
 	"pause": [40, "tr", Vector2(0, 0), "II", 14, true], "view": [40, "tr", Vector2(0, 50), "1ª", 13, true],
 	"frag": [54, "br", Vector2(200, 96), "GRANADA", 7.5], "smoke": [48, "br", Vector2(262, 84), "HUMO", 8.5],
 	"lean_l": [46, "tl", Vector2(4, 218), "<", 15], "lean_r": [46, "tl", Vector2(58, 218), ">", 15],
-	"use": [64, "br", Vector2(116, 200), "ABRIR", 9]}
+	"use": [64, "br", Vector2(126, 200), "ABRIR", 9]}
 const STICK := 64.0
 const LAYOUT := "user://botones.json"
 
@@ -83,6 +83,7 @@ var _drag := {}
 
 func _ready() -> void:
 	layer = 5
+	process_mode = Node.PROCESS_MODE_ALWAYS # (the buttons are moved with the game stopped)
 	F = _font("inter", 550)
 	FB = _font("inter", 700)
 	FT = _font("archivo", 800)
@@ -202,6 +203,8 @@ func hide_death() -> void:
 func _process(dt: float) -> void:
 	if game == null:
 		return
+	if get_tree().paused:
+		dt = 0.0
 	var vp := get_viewport().get_visible_rect().size
 	if touch:
 		var dpi := DisplayServer.screen_get_dpi() if mobile and OS.has_feature("mobile") else 160
@@ -894,9 +897,9 @@ func edit_layout() -> void:
 
 func _ed_rects() -> Array:
 	var out := []
-	var x := W.x * 0.5 - 130.0
+	var x := W.x * 0.5 - 154.0
 	for e in ED:
-		var w := 44.0 if e[0].length() == 1 else 84.0
+		var w := 44.0 if e[0].length() == 1 else (108.0 if e[0].length() > 6 else 84.0)
 		out.append(Rect2(x, _pad.y + 26, w, 34))
 		x += w + 8.0
 	return out

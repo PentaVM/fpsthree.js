@@ -169,6 +169,23 @@ func go_cover(c: Dictionary, back := false) -> bool:
 	retreat = back
 	return true
 
+## Without a rifle: to cover farther off or, with none at hand, wherever the player cannot see him.
+func _run_off() -> void:
+	var c: Dictionary = game.find_cover(self, true)
+	if not c.is_empty() and go_cover(c, true):
+		return
+	var pth: PackedVector2Array = game.find_refuge(self)
+	if pth.size() < 2:
+		return
+	cover = pth[pth.size() - 1]
+	peek = cover
+	path = pth
+	path_i = 1
+	mode = "toCover"
+	mode_t = 0.0
+	cycles = 0
+	retreat = true
+
 func leave_cover(wait := 2.0) -> void:
 	cover = null
 	peek = null
@@ -213,9 +230,7 @@ func wound(part: String, side: float, dmg: float) -> void:
 		w["unarmed"] = true
 		burst = 0
 		game.callout(self, "hurt")
-		var c: Dictionary = game.find_cover(self, true)
-		if not c.is_empty():
-			go_cover(c, true)
+		_run_off()
 	body.wounds(Vector3(velocity.x, 0, velocity.z))
 
 func go_down() -> void:
@@ -316,9 +331,7 @@ func _physics_process(dt: float) -> void:
 		burst = 0
 		if ((sees and dist < 8.0) or cover == null) and cover_cd <= 0.0:
 			cover_cd = 4.0
-			var c: Dictionary = game.find_cover(self, true)
-			if not c.is_empty():
-				go_cover(c, true)
+			_run_off()
 	elif mode == "toCover":
 		if _follow():
 			mvx = _mv.x
@@ -330,7 +343,7 @@ func _physics_process(dt: float) -> void:
 			mode_t = 0.0
 			hide_t = randf_range(0.6, 1.6) * (2.0 if retreat else 1.0)
 		aim = 0.35
-		if mode_t > 9.0:
+		if mode_t > (16.0 if w["unarmed"] else 9.0):
 			leave_cover(1.0)
 	elif mode == "hide" or mode == "back":
 		if mode == "back":
@@ -443,7 +456,9 @@ func _physics_process(dt: float) -> void:
 		spd = minf(spd, 3.4 - 2.2 * leg) * (1.0 - 0.3 * leg)
 	if not downed and mode != "hide":
 		var low := 1.0 if hp < 35.0 or w["unarmed"] else 0.0
-		if low > 0.0:
+		if w["unarmed"] and mode == "toCover" and leg < 0.3:
+			low = 0.4 # (bent over, but he runs for it)
+		elif low > 0.0:
 			spd = minf(spd, 1.1)
 		w["low"] = move_toward(w["low"], low, dt * 2.0)
 	var sp := spd if downed else (spd * 0.3 if stagger > 0.0 else spd)
