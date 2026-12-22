@@ -1,5 +1,5 @@
 class_name Air
-extends FogVolume
+extends Node3D
 ## The storm's air over the whole yard (post.js, the fog pass; airlight.js): how thick it is at
 ## each spot, and the rain that glows round the lamp heads.
 
@@ -15,27 +15,24 @@ var _at: Array[Vector4] = []
 func setup(world: Node3D, l: Lamps) -> void:
 	I = self
 	lamps = l
-	shape = RenderingServer.FOG_VOLUME_SHAPE_WORLD
 	m = ShaderMaterial.new()
-	if RenderingServer.get_current_rendering_method() == "forward_plus":
-		m.shader = preload("res://shaders/air.gdshader")
-		material = m
-	else: # (no volumes there: a grid before the eye)
-		visible = true
-		m.shader = preload("res://shaders/airgrid.gdshader")
-		m.render_priority = -100 # (before the rain, the smoke and the sparks)
-		var q := PlaneMesh.new()
-		q.size = Vector2.ONE
-		q.orientation = PlaneMesh.FACE_Z
-		q.subdivide_width = 71
-		q.subdivide_depth = 39
-		var g := MeshInstance3D.new()
-		g.mesh = q
-		g.material_override = m
-		g.layers = 16 # (the eye's, not the mirror's)
-		g.custom_aabb = AABB(Vector3.ONE * -1e4, Vector3.ONE * 2e4)
-		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		add_child(g)
+	# (summed on a grid before the eye, on both renderers. Forward+ had it in the engine's volumes: a
+	# quarter of its frame, and a blur over four frames to hide how coarse they are)
+	m.shader = preload("res://shaders/airgrid.gdshader")
+	m.set_shader_parameter("dither", 0.002 if RenderingServer.get_current_rendering_method() == "mobile" else 0.0)
+	m.render_priority = -100 # (before the rain, the smoke and the sparks)
+	var q := PlaneMesh.new()
+	q.size = Vector2.ONE
+	q.orientation = PlaneMesh.FACE_Z
+	q.subdivide_width = 71
+	q.subdivide_depth = 39
+	var g := MeshInstance3D.new()
+	g.mesh = q
+	g.material_override = m
+	g.layers = 16 # (the eye's, not the mirror's)
+	g.custom_aabb = AABB(Vector3.ONE * -1e4, Vector3.ONE * 2e4)
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(g)
 	m.set_shader_parameter("noise3", _noise())
 	m.set_shader_parameter("cover", world.cover_map())
 	var c: Rect2 = world.COVER

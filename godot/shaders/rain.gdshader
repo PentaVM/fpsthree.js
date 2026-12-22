@@ -85,6 +85,6 @@ void vertex() {
 
 void fragment() {
 	float u = UV.x * 2.0 - 1.0;
-	float edge = (1.0 - u * u) * smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.7, UV.y);
+	float edge = max(0.0, 1.0 - u * u) * smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.7, UV.y);
 	ALBEDO = v_k * (edge * g_pre);
 }

@@ -36,7 +36,6 @@ func setup(g: Game, e: Environment) -> void:
 	_light.shadow_caster_mask = Weather.CASTERS
 	_light.directional_shadow_max_distance = 90.0
 	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-	_light.light_volumetric_fog_energy = 0.4
 	_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	_light.visible = false
 	add_child(_light)

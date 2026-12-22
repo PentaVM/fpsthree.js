@@ -28,7 +28,6 @@ func _ready() -> void:
 	light.omni_attenuation = 1.6
 	light.shadow_enabled = not suppressed
 	light.light_energy = 0.0
-	light.light_volumetric_fog_energy = 2.0
 	light.position = Vector3(0, 0, -0.12)
 	light.visible = false
 	add_child(light)

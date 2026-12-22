@@ -5,5 +5,5 @@ global uniform float g_pre; // (main.gd _expose: what the lighter renderer's lig
 uniform float k = 0.0;
 void fragment() {
 	float d = abs(UV.x);
-	ALBEDO = ((vec3(1.0, 0.96, 1.0) * smoothstep(0.22, 0.05, d) * 24.0 + vec3(0.5, 0.55, 1.0) * exp(-d * d * 14.0) * 2.0 * (1.0 - d)) * k * UV.y) * g_pre;
+	ALBEDO = ((vec3(1.0, 0.96, 1.0) * smoothstep(0.22, 0.05, d) * 24.0 + vec3(0.5, 0.55, 1.0) * exp(-d * d * 14.0) * 2.0 * max(1.0 - d, 0.0)) * k * max(UV.y, 0.0)) * g_pre;
 }

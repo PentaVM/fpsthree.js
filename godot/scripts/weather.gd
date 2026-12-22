@@ -30,7 +30,6 @@ func setup(m: Node3D) -> void:
 	Weigh.add(_sun)
 	_sun.light_energy = 0.75
 	_sun.light_angular_distance = 0.5
-	_sun.light_volumetric_fog_energy = 0.0 # (the air knows it itself: air.gdshaderinc)
 	_sun.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	_sun.shadow_enabled = true
 	_sun.shadow_caster_mask = MOVERS | 1 << 2 # (and what the sun finds of the yard: tools/shade.gd)

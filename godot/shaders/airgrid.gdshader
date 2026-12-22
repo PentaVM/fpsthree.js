@@ -1,4 +1,4 @@
-// The storm's air for the renderer that has no volumes: the same air (air.gdshaderinc) summed
+// The storm's air (air.gdshaderinc) summed
 // along the rays of a coarse grid over the screen, kept at four depths, and each pixel reads
 // between them at its own: soft in the open, and exact at every edge.
 shader_type spatial;
@@ -6,6 +6,7 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, depth_test_disabled,
 #include "res://shaders/air.gdshaderinc"
 global uniform float g_pre;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+uniform float dither = 0.0; // (where the picture is kept in ten bits)
 varying vec4 s1;
 varying vec4 s2;
 varying vec4 s3;
@@ -49,6 +50,6 @@ void fragment() {
 	c = mix(c, s3, clamp((d - FAR.y) / (FAR.z - FAR.y), 0.0, 1.0));
 	c = mix(c, s4, clamp((d - FAR.z) / (FAR.w - FAR.z), 0.0, 1.0));
 	float n = fract(52.9829189 * fract(dot(FRAGCOORD.xy, vec2(0.06711056, 0.00583715))));
-	ALBEDO = max(c.rgb * g_pre + (n - 0.5) * 0.002, vec3(0.0));
+	ALBEDO = max(c.rgb * g_pre + (n - 0.5) * dither, vec3(0.0));
 	ALPHA = 1.0 - c.a;
 }

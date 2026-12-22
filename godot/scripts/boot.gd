@@ -133,7 +133,7 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 	var env: Environment = main.env
 	var parts := {}
 	for q in [["background_mode", Environment.BG_COLOR], ["ambient_light_source", Environment.AMBIENT_SOURCE_COLOR], ["reflected_light_source", Environment.REFLECTION_SOURCE_DISABLED],
-			["glow_enabled", false], ["fog_enabled", false], ["volumetric_fog_enabled", false], ["ssr_enabled", false], ["ssao_enabled", false]]:
+			["glow_enabled", false], ["fog_enabled", false], ["ssr_enabled", false], ["ssao_enabled", false]]:
 		if env.get(q[0]) != q[1]:
 			parts[q[0]] = env.get(q[0])
 			env.set(q[0], q[1])

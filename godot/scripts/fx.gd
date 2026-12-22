@@ -134,7 +134,6 @@ func _ready() -> void:
 	_flash_light.omni_range = 45.0
 	_flash_light.omni_attenuation = 1.4
 	_flash_light.shadow_enabled = true
-	_flash_light.light_volumetric_fog_energy = 0.8
 	_flash_light.visible = false
 	add_child(_flash_light)
 	Lit.sparks.append(_flash_light)

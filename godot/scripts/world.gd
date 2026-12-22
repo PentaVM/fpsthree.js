@@ -387,7 +387,6 @@ func build_lights() -> void:
 		s.spot_angle_attenuation = 0.9
 		s.spot_range = 90.0
 		s.spot_attenuation = 2.0
-		s.light_volumetric_fog_energy = 0.0 # (the air knows the floods itself: air.gd)
 		s.shadow_enabled = true
 		s.shadow_bias = 0.06
 		s.shadow_normal_bias = 1.5

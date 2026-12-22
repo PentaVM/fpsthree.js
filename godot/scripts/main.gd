@@ -88,12 +88,14 @@ func _ready() -> void:
 	player = _add(Player.new(), "Player") as Player
 	player.yaw = world.spawn["yaw"]
 	player.rigs(self)
+	# (four samples an edge, on both renderers. Forward+ smoothed over time: that wiped the rain out of
+	# the air and the ribs off the containers, and the lighter one looked the better of the two)
+	get_viewport().msaa_3d = Viewport.MSAA_4X
 	if RenderingServer.get_rendering_device():
 		if RenderingServer.get_current_rendering_method() == "mobile" or args.has("pre"):
 			pre = 32.0
 			mirror.use_debanding = true
 			get_viewport().use_debanding = true
-			get_viewport().msaa_3d = Viewport.MSAA_4X # (it has no smoothing over time; a phone's chip does this in its tiles)
 			env.glow_hdr_threshold = 0.65
 		meter = Meter.new()
 		var comp := Compositor.new()
@@ -193,7 +195,6 @@ func _options() -> void:
 			(c as Node3D).process_mode = Node.PROCESS_MODE_DISABLED
 			(c as Node3D).scale = Vector3.ONE * 0.0001
 	if args.has("fast"): # (a quick look at what the hands hold: no fog, no mirror)
-		env.volumetric_fog_enabled = false
 		env.ssr_enabled = false
 		env.ssao_enabled = false
 		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
@@ -205,7 +206,6 @@ func _options() -> void:
 		get_node("Doors").visible = false
 		get_node("Props").visible = args.has("props")
 		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		env.volumetric_fog_enabled = false
 		env.ssr_enabled = false
 		env.ssao_enabled = false
 		env.fog_enabled = false
@@ -224,10 +224,10 @@ func _options() -> void:
 		get_node("Floods").process_mode = Node.PROCESS_MODE_DISABLED
 		for l in world.find_children("*", "SpotLight3D", false, false):
 			l.light_cull_mask = 0xFFFFFFFF
-	if args.has("nossr"):
-		env.ssr_enabled = false
-	if args.has("nofog"):
-		env.volumetric_fog_enabled = false
+	if args.has("ssr"):
+		env.ssr_enabled = true
+	if args.has("ssao"):
+		env.ssao_enabled = true
 	if args.has("strike"):
 		storm._next = float(args["strike"]) * 0.05
 
@@ -449,30 +449,20 @@ func setup_environment() -> void:
 	env.glow_enabled = true
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.2
+	# (a flood is hundreds of times the white of the picture: let it all in and its glow washes the yard)
+	env.glow_hdr_luminance_cap = float(args.get("cap", "0.08"))
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.set_glow_level(0, 1.0)
 	env.set_glow_level(2, 1.0)
 	env.set_glow_level(4, 0.8)
 	if RenderingServer.get_current_rendering_method() == "forward_plus":
-		# the air is a volume of its own (air.gd): nothing here but how it takes the light
-		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = 0.0
-		env.volumetric_fog_albedo = Color.WHITE
-		env.volumetric_fog_anisotropy = 0.55
-		env.volumetric_fog_length = 160.0
-		env.volumetric_fog_ambient_inject = 0.0
-		env.volumetric_fog_temporal_reprojection_amount = 0.85
-		env.ssr_enabled = true
-		env.ssr_max_steps = 64
-		env.ssao_enabled = true
-		env.ssao_radius = 1.2
-		env.ssao_intensity = 1.5
+		# (no reflections worked out from the picture: the wet ground has a true mirror, and they lay over
+		# it as a mist that hid its streaks)
+		# (nor corners darkened from it: the yard's are worked out beforehand, tools/shade.gd, and no
+		# difference could be found with and without, by day or by night)
 		env.ssil_enabled = args.has("ssil")
 		env.sdfgi_enabled = args.has("sdfgi")
 		env.sdfgi_use_occlusion = true
-	else:
-		# «Alta»: that renderer has no volumes; the air sums itself on a grid (airgrid.gdshader)
-		env.fog_enabled = false
 	# the wet ground's mirror draws the yard again: without what no puddle shows, and as the
 	# light it is (the camera's curve comes once, over the whole picture)
 	mirror_env = env.duplicate()
@@ -480,7 +470,6 @@ func setup_environment() -> void:
 	# work out the light it gives again for each of them, every frame: half of the whole frame)
 	mirror_env.sky = sky.duplicate()
 	mirror_env.sky.sky_material = sm.duplicate()
-	mirror_env.volumetric_fog_enabled = false
 	mirror_env.ssr_enabled = false
 	mirror_env.ssao_enabled = false
 	mirror_env.ssil_enabled = false
