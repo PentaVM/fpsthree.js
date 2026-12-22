@@ -95,14 +95,19 @@ jobs:
           mkdir -p ../build
           export VK_ICD_FILENAMES=$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -1)
           out() { # preset, file, renderer
-            timeout 900 xvfb-run -a -s "-screen 0 640x480x24" godot --path . --audio-driver Dummy --rendering-method $3 --export-release "$1" "$2" > export.log 2>&1 || true
-            grep -a "DONE" export.log || tail -40 export.log
-            grep -aq "Shader baker" export.log && grep -a "Shader baker" export.log | head -5
-            test -s "$2" || godot --headless --path . --export-release "$1" "$2"
+            log=$RUNNER_TEMP/export-$3.log
+            if timeout 900 xvfb-run -a -s "-screen 0 640x480x24" godot --path . --audio-driver Dummy --rendering-method $3 --export-release "$1" "$2" > $log 2>&1 && test -s "$2" && grep -aq baking_shaders $log; then
+              echo "$1: exported with its shaders baked"
+            else # (without them the game is the same, only its first start is slower)
+              echo "::warning::$1: the shaders could not be baked"
+              tail -40 $log
+              rm -f "$2"
+              godot --headless --path . --export-release "$1" "$2"
+            fi
           }
           out "Android" ../build/operacion-tifon-godot.apk mobile
           out "Windows" ../build/operacion-tifon-godot-windows.exe forward_plus
-          rm -f export.log
+          echo "shaders in the APK: $(unzip -l ../build/operacion-tifon-godot.apk | grep -c shader_cache)"
           ls -l ../build
           test -s ../build/operacion-tifon-godot.apk
           test -s ../build/operacion-tifon-godot-windows.exe

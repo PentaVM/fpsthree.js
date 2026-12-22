@@ -694,8 +694,10 @@ func fxlook() -> void:
 ## A soldier from a fixed camera: --do=frozen,hunt,crouch,wound,down,die,arm
 func looksoldier() -> void:
 	main.hud.visible = false
+	main.storm.still = true # (no bolt to dazzle the camera between two pictures to be compared)
 	var c := Camera3D.new()
 	c.fov = 36
+	c.compositor = P.cam.compositor # (its own light meter, or it keeps the first frame's reading)
 	c.cull_mask = P.cam.cull_mask
 	main.add_child(c)
 	c.current = true
@@ -723,8 +725,10 @@ func looksoldier() -> void:
 			if d in ["die", "down"]:
 				o = Vector3(e.global_position.x, 0.6, e.global_position.z)
 			c.look_at_from_position(o + Vector3(2.6, 0.5, 2.4), o)
+			main._lum = INF
 			await frames(1)
 			await snap("%s%d" % [d, i])
+			say("light", main._lum, "metered", main.meter.value, "exposure %s" % main.env.tonemap_exposure)
 			if d == "down":
 				c.look_at_from_position(o + Vector3(3.5, 0.1, 0), o)
 				await frames(1)

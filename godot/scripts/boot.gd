@@ -98,10 +98,12 @@ func _run() -> void:
 	AudioServer.set_bus_mute(0, false)
 	for x in OS.get_cmdline_user_args(): # (a check of this start alone: --boot=<picture>)
 		if x.begins_with("--boot="):
-			await _frame()
 			visible = false
-			await _frame()
-			get_viewport().get_texture().get_image().save_png(x.trim_prefix("--boot="))
+			for i in 25: # (as it comes on, and once it has settled)
+				await _frame()
+				if i % 12 == 0:
+					print("boot frame %d: meter %s light %s exposure %s" % [i, main.meter.value, main._lum, main.env.tonemap_exposure])
+					get_viewport().get_texture().get_image().save_png(x.trim_prefix("--boot=").get_basename() + ("" if i == 0 else "_%d" % i) + ".png")
 			get_tree().quit()
 			return
 	queue_free()
@@ -155,6 +157,10 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 		_say("Preparando el cielo y el aire", _far + 0.005)
 		env.set(q, parts[q])
 		await _frame()
+	# (the wet ground's mirror from here on: every material is another program there, and all of
+	# them on one frame at the end was the longest stop of the start)
+	mirror.render_target_update_mode = mm
+	await _frame()
 	var i := 0
 	var at_once := 1
 	var ks := steps.keys()
@@ -180,18 +186,17 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 			l.visible = true
 	await _frame()
 	_say("Mojando el suelo", 0.94)
-	mirror.render_target_update_mode = mm
 	await _frame()
-	await _frame()
-	# (behind the curtain still: the eye takes in the light that is really there)
+	# behind the curtain still: the fog fills in, and the eye takes in the light that is really there
+	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)
 	_say("Listo", 1.0)
 	get_tree().paused = was
-	main._lum = INF
-	for i2 in 3:
+	var t0 := Time.get_ticks_msec()
+	for n in 24:
+		main._lum = INF
 		await _frame()
-	main._lum = INF
-	for i2 in 3:
-		await _frame()
+		if n >= 9 and Time.get_ticks_msec() - t0 > 1500:
+			break
 
 static func _key(g: GeometryInstance3D) -> String:
 	var m: Mesh = null

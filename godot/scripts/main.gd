@@ -268,10 +268,11 @@ func _expose(dt: float) -> void:
 	# out all the light the sky gives again, which costs more than the whole of the picture
 	var want := gain * 2.5 if not args.has("pre") else float(args["pre"])
 	env.tonemap_exposure = gain / pre
-	if pre <= want * 1.25 and pre >= want * 0.5 and _weighed:
+	# (a tenth either way, no more: a wider hold would coarsen the steps of the dark)
+	if absf(pre / want - 1.0) < 0.1 and _weighed:
 		return
 	_weighed = true
-	pre = want * 0.8
+	pre = want
 	env.tonemap_exposure = gain / pre
 	meter.pre = pre
 	if storm:
