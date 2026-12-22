@@ -76,7 +76,7 @@ void fragment() {
 	float u = UV.x * 2.0 - 1.0;
 	float edge = (1.0 - u * u) * smoothstep(0.0, 0.3, UV.y) * smoothstep(1.0, 0.7, UV.y);
 	ALBEDO = vec3(v_k * edge);
-	EMISSION = vec3(0.6, 0.7, 0.9) * v_k * edge * g_strike.w * 0.5;
+	EMISSION = vec3(0.6, 0.7, 0.9) * v_k * edge * g_strike.w * 0.14;
 }
 
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }

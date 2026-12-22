@@ -124,6 +124,7 @@ func _ready() -> void:
 	hud.menu.bench = bench
 	storm = _add(Storm.new(), "Storm") as Storm
 	storm.setup(game, env)
+	storm.others = [mirror_env]
 	storm.still = args.has("shot") and not args.has("strike")
 	var s: Dictionary = world.spawn
 	player.respawn(s["pos"], s["yaw"])
@@ -263,6 +264,8 @@ func _expose(dt: float) -> void:
 	pre = gain * 2.5 if not args.has("pre") else float(args["pre"])
 	env.tonemap_exposure = gain / pre
 	meter.pre = pre
+	if storm:
+		storm.weigh = pre
 	RenderingServer.global_shader_parameter_set("g_pre", pre)
 	RenderingServer.camera_attributes_set_exposure(cam_attr.get_rid(), 1.0, pre)
 	for e: Environment in [env, mirror_env]: # (what that leaves out; the sky's own light: sky.gdshader)

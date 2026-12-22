@@ -504,11 +504,12 @@ func looksoldier() -> void:
 	c.cull_mask = P.cam.cull_mask
 	main.add_child(c)
 	c.current = true
-	var fl := MeshInstance3D.new()
-	fl.mesh = PlaneMesh.new()
-	fl.scale = Vector3(6, 1, 6)
-	fl.position = Vector3(30, 0, -4.6)
-	main.add_child(fl)
+	if main.args.has("bare"): # (a floor to stand on, only where the yard's own is not there)
+		var fl := MeshInstance3D.new()
+		fl.mesh = PlaneMesh.new()
+		fl.scale = Vector3(6, 1, 6)
+		fl.position = Vector3(30, 0, -4.6)
+		main.add_child(fl)
 	for d in String(main.args.get("do", "frozen")).split(","):
 		var e := G.debug_spawn(30, -4.6)
 		e.frozen = d != "hunt"

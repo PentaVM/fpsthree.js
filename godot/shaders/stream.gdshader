@@ -30,7 +30,7 @@ void fragment() {
 	float fine = 0.5 + 0.5 * h1(vec2(mod(floor(v_q.z * 14.0 - TIME * 40.0), 733.0), floor(v_q.x * 4.0)));
 	float a = v_a * (1.0 - smoothstep(0.2, 1.0, abs(v_q.x))) * blob * mix(1.0, fine, v_q.y);
 	ALBEDO = vec3(a);
-	EMISSION = vec3(0.6, 0.7, 0.9) * a * g_strike.w * 0.2;
+	EMISSION = vec3(0.6, 0.7, 0.9) * a * g_strike.w * 0.08;
 }
 float hg(float c, float g) { float g2 = g * g; return (1.0 - g2) / (12.566 * pow(max(1.0 + g2 - 2.0 * g * c, 1e-4), 1.5)); }
 void light() {

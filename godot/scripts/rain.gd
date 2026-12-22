@@ -14,7 +14,7 @@ func setup(world: Node3D) -> void:
 		m.set_shader_parameter("box", d[1])
 		m.set_shader_parameter("far", d[2])
 		_layer(d[0], q, m)
-	_layer(12000, q, _mat(preload("res://shaders/splash.gdshader"), 0.9, cover, at))
+	_layer(30000, q, _mat(preload("res://shaders/splash.gdshader"), 1.1, cover, at))
 	var spots: Array = world.spouts()
 	var rope := QuadMesh.new()
 	rope.subdivide_depth = 10

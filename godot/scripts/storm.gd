@@ -7,6 +7,8 @@ extends Node3D
 const EVERY := 24.0
 var game: Game
 var env: Environment
+var others: Array[Environment] = [] # (what else sees the sky: the wet ground's mirror)
+var weigh := 1.0 # what the lighter renderer weighs its lights by (main.gd _expose): not this one
 var time := 0.0
 var swell := 1.0
 var power := 0.0
@@ -14,6 +16,7 @@ var still := false # (checks: no lightning)
 var _next := 2.5
 var _strokes := [] # [at, power]
 var _at := -9.0
+var _lit := false
 var _dir := Vector3(0.3, 0.5, -0.8)
 var _light: DirectionalLight3D
 var _thunder := [] # [when, how far]
@@ -83,6 +86,15 @@ func _channel(st: SurfaceTool, a: Vector3, b: Vector3, side: Vector3, w: float, 
 			_channel(st, q, q + (Vector3.DOWN * randf_range(0.5, 1.0) + side * randf_range(-1, 1)).normalized() * l, side, w0 * 0.5, k * 0.45, depth + 1)
 		p = q
 
+## The lit cloud over everything, not only what it throws a shadow from: k of its blue added
+## to what the sky already gives. (energy * mix(colour, sky, part) = own * (k * colour + sky))
+func _from_sky(v: Environment, k: float) -> void:
+	if not v.has_meta("own"):
+		v.set_meta("own", v.ambient_light_energy)
+		v.ambient_light_color = Color(0.7, 0.8, 1.0)
+	v.ambient_light_sky_contribution = 1.0 / (1.0 + k)
+	v.ambient_light_energy = float(v.get_meta("own")) * (1.0 + k)
+
 func _process(dt: float) -> void:
 	time += dt
 	RenderingServer.global_shader_parameter_set("g_time", fmod(time, 3600.0))
@@ -100,6 +112,10 @@ func _process(dt: float) -> void:
 		power = 0.0
 	RenderingServer.global_shader_parameter_set("g_strike", Vector4(_dir.x, _dir.y, _dir.z, power))
 	_light.visible = power > 0.0
+	if power > 0.0 or _lit:
+		_lit = power > 0.0
+		for v: Environment in [env] + others:
+			_from_sky(v, power * 0.09 * weigh)
 	if power > 0.0:
 		_light.light_energy = power * 0.9
 		_light.look_at_from_position(Vector3.ZERO, -Vector3(_dir.x, maxf(_dir.y, 0.45) * 1.3, _dir.z))
