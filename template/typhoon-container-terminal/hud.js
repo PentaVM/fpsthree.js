@@ -462,8 +462,9 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       hostileEl.textContent = "Hostiles: " + hostiles;
     },
     /** crosshair: open with spread (px), hidden when the sight is up */
-    setReticle(aimAmount, spreadPx) {
+    setReticle(aimAmount, spreadPx, dot = false) {
       reticle.style.opacity = String(Math.max(0, 1 - aimAmount * 1.6) * 0.9);
+      reticle.classList.toggle("aim-dot", dot);
       reticle.style.setProperty("--g", spreadPx.toFixed(1) + "px");
     },
     /** A hit: kill, head (a headshot), armour (stopped by a helmet or a plate). */

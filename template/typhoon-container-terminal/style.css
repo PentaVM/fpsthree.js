@@ -51,6 +51,8 @@ body.touch .hud-ammo { right: auto; left: 50%; transform: translateX(-50%); text
 .hud-reticle i:nth-child(4) { width: 9px; height: 2px; top: -1px; left: var(--g); }
 /* the reticles won in the challenges (challenges.js) */
 .hud-reticle.r-dot i { display: none; }
+/* third person, aiming: a centre dot inside the closed-in cross */
+.hud-reticle.aim-dot::after { content: ""; position: absolute; left: -2px; top: -2px; width: 4px; height: 4px; border-radius: 50%; background: #ff4b33; box-shadow: 0 0 3px #000; }
 .hud-reticle.r-dot::after { content: ""; position: absolute; left: -2.5px; top: -2.5px; width: 5px; height: 5px; border-radius: 50%; background: #ff4b33; box-shadow: 0 0 3px #000; }
 .hud-reticle.r-ring i { display: none; }
 .hud-reticle.r-ring::before { content: ""; position: absolute; left: calc(-4px - var(--g)); top: calc(-4px - var(--g)); width: calc(8px + var(--g) * 2); height: calc(8px + var(--g) * 2); border: 1.5px solid rgba(240,236,226,.85); border-radius: 50%; box-shadow: 0 0 2px #000, inset 0 0 2px #000; box-sizing: border-box; }

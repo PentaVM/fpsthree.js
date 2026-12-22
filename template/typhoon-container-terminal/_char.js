@@ -92,3 +92,14 @@ if (w0) hero.setWeapon(w0);
 window.__STANCE = STANCE;
 window.__THREE = THREE;
 window.__ready = true;
+// a camera anywhere, looking at a point (the root's frame: -z ahead); hand: "R" | "L" looks at that palm
+window.__cam = (p, t, fov = 40) => {
+  if (t === "R") t = hero.handR(new THREE.Vector3()).toArray();
+  camera.fov = fov;
+  camera.updateProjectionMatrix();
+  camera.position.set(...p);
+  camera.lookAt(...t);
+  renderer.render(scene, camera);
+  camera.fov = 40;
+  camera.updateProjectionMatrix();
+};

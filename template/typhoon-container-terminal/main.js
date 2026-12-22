@@ -742,7 +742,8 @@ function render(t, dt, draws) {
     const lensK = captureMode || shotParam !== null ? LENS_K : 0.12 + (LENS_K - 0.12) * settings.get("lens");
     const k = lensK + (0.12 - lensK) * a;
     // running opens the view a little (the head goes forward, the eyes go wide)
-    const run = (world.player.motion?.run ?? 0) * (1 - a);
+    // (running no longer widens the view: it bent the yard about at speed)
+    const run = 0;
     const fovHip = captureMode || shotParam !== null ? FOV_HIP : settings.get("fov");
     const centre = Math.tan(THREE.MathUtils.degToRad((fovHip + run * 7) / 2)) / lensFill(camera.aspect, LENS_K) * Math.pow(world.vm.magnification, -a);
     let fov = THREE.MathUtils.radToDeg(2 * Math.atan(centre * lensFill(camera.aspect, k)));
@@ -750,9 +751,11 @@ function render(t, dt, draws) {
     let lk = k;
     if (tp.k > 0) {
       const e = THREE.MathUtils.smoothstep(tp.k, 0, 1);
-      const tpFov = (settings.get("fov") * 0.56 + (world.player.motion?.run ?? 0) * 6) / (1 + 0.32 * THREE.MathUtils.smoothstep(world.vm.aimAmount, 0, 1));
+      // aiming: zoomed by the sight on the gun (a riflescope most, a red dot a little)
+      const zoom = 1 + (Math.min(world.vm.magnification, 4) * 0.16 + 0.12) * a;
+      const tpFov = (settings.get("fov") * 0.56) / zoom;
       fov += (tpFov - fov) * e;
-      lk += (0.18 - lk) * e;
+      lk += (0.02 - lk) * e; // a plain lens: nothing bends as it passes
     }
     uniforms.uLensK.value = lk;
     if (Math.abs(fov - camera.fov) > 1e-4) {
@@ -858,7 +861,7 @@ function render(t, dt, draws) {
   skew.set(0, 0);
   // at the riflescope's sight the world round the eyepiece is out of focus
   {
-    const vm = world.vm, at = THREE.MathUtils.smoothstep(vm.aimAmount, 0.55, 1) * vm.scopeShare;
+    const vm = world.vm, at = THREE.MathUtils.smoothstep(vm.aimAmount, 0.55, 1) * vm.scopeShare * (1 - tp.k);
     world.post.scopeBlur(shotParam === null ? settings.get("scopeBlur") * at : 0, vm.scopeRadius());
   }
   world.post.render(scene, drops, camera, Math.max(dt, 1 / 60), frame++, frame === 1, prevVP, skew, draws);
@@ -875,8 +878,9 @@ const _f = new THREE.Vector3(), _r = new THREE.Vector3(), _s = new THREE.Vector3
 function thirdPersonCamera(dt) {
   const pl = world.player, vm = world.vm;
   const third = !!world.hero && settings.get("view") === 1 && shotParam === null && !captureMode;
-  const scoped = pl.aiming && vm.sight === 0 && !pl.dead;
-  const want = third && !scoped ? 1 : 0;
+  // (aiming stays behind the body: the view closes in over the shoulder and zooms, the
+  // crosshair stays up; the sights are looked through in first person only)
+  const want = third ? 1 : 0;
   tp.k += (want - tp.k) * (1 - Math.exp(-dt / (want ? 0.14 : 0.08)));
   if (Math.abs(want - tp.k) < 0.002) tp.k = want;
   pl.thirdPerson = tp.k > 0.5;
@@ -897,13 +901,14 @@ function thirdPersonCamera(dt) {
   const run = pl.motion?.run ?? 0;
   tp.side += (settings.get("shoulder") - tp.side) * (1 - Math.exp(-dt / 0.12));
   const lean = pl.leanAmount;
-  const dist = ((2.3 + run * 0.55 - pl.crouch * 0.3) * settings.get("tpDist") * (1 - aimK * 0.42)) + (pl.dead ? 1.4 : 0);
-  // (aiming, further out and lower: the rifle is shouldered under the cheek, past the head's line)
-  const side = tp.side * (0.55 + aimK * 0.13) + lean * 0.42;
+  const dist = ((2.15 + run * 0.3 - pl.crouch * 0.3) * settings.get("tpDist") * (1 - aimK * 0.36)) + (pl.dead ? 1.4 : 0);
+  // well over the shoulder, so the gun in his hands shows on the right of the picture
+  // (aiming, closer in over it: the rifle shouldered under the cheek, past the head's line)
+  const side = tp.side * (0.9 - aimK * 0.22) + lean * 0.42;
   const game = world.game;
   // the shoulder point (not through a wall), then back along the view
   _s.copy(tp.pivot).addScaledVector(_r, side);
-  _s.y += 0.1 - aimK * 0.18;
+  _s.y += 0.14 - aimK * 0.06;
   {
     const t = game.rayWall(tp.pivot.x, tp.pivot.z, _r.x * Math.sign(side || 1), _r.z * Math.sign(side || 1), Math.abs(side) + 0.2);
     if (t < Math.abs(side) + 0.2) _s.copy(tp.pivot).addScaledVector(_r, Math.sign(side) * Math.max(0, t - 0.2)).setY(_s.y);
@@ -944,7 +949,7 @@ function updateHero(dt) {
   const o = window.__tpLook ? _s.set(pl.position.x, pl.eyeHeight + 0.1, pl.position.z) : camera.position;
   const hz = Math.hypot(_f.x, _f.z);
   let t = 60;
-  if (hz > 1e-3) t = Math.min(60, world.game.rayWall(o.x, o.z, _f.x / hz, _f.z / hz, 60 * hz) / hz);
+  if (hz > 1e-3) t = Math.min(60, world.game.rayWall(o.x, o.z, _f.x / hz, _f.z / hz, 60 * hz, null, o.y, _f.y / hz) / hz);
   if (_f.y < -1e-3) t = Math.min(t, -o.y / _f.y);
   tp.aimAt.copy(o).addScaledVector(_f, Math.max(t, tp.pull + 3));
   const g = world.game.state, m = pl.motion;

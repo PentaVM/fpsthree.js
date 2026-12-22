@@ -15,7 +15,7 @@ export const SPEC = {
   resolution: { def: 1, sec: "Gráficos", label: "Resolución de la escena", min: 0.6, max: 1.5, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   dynamicRes: { def: true, sec: "Gráficos", label: "Resolución dinámica (mantiene 60 FPS)" },
   sharpen: { def: 0.8, sec: "Gráficos", label: "Nitidez", min: 0, max: 2, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
-  lens: { def: 0.75, sec: "Gráficos", label: "Distorsión de lente (cámara de pecho)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
+  lens: { def: 0, sec: "Gráficos", label: "Distorsión de lente (cámara de pecho)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   brightness: { def: 0.15, sec: "Gráficos", label: "Brillo", min: -1, max: 1.5, step: 0.05, fmt: (v) => (v >= 0 ? "+" : "") + v.toFixed(2) + " EV" },
   clarity: { def: 0.25, sec: "Gráficos", label: "Claridad (menos niebla y sombras más abiertas)", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
   grain: { def: 0.75, sec: "Gráficos", label: "Grano del sensor", min: 0, max: 1, step: 0.05, fmt: (v) => Math.round(v * 100) + " %" },
@@ -96,6 +96,8 @@ const values = {};
 for (const [k, s] of Object.entries(SPEC)) values[k] = s.def;
 try {
   const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
+  // (m3: the lens's bend now starts off; a value kept from before is dropped)
+  if (!(saved._m >= 3)) delete saved.lens;
   for (const k of Object.keys(SPEC)) if (k in saved && typeof saved[k] === typeof SPEC[k].def) values[k] = saved[k];
 } catch {
   /* private mode, or a broken entry: the defaults stand */
@@ -113,7 +115,7 @@ export const settings = {
     if (!(k in SPEC) || values[k] === v) return;
     values[k] = v;
     try {
-      localStorage.setItem(KEY, JSON.stringify(values));
+      localStorage.setItem(KEY, JSON.stringify({ ...values, _m: 3 }));
     } catch {
       /* not kept, still applied */
     }

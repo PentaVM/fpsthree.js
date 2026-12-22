@@ -88,6 +88,27 @@ export function solveArm(arm, toInner, shoulder, hand, pole, pose, moveShoulder 
   const dirSE0 = rest.get(E).p.clone().sub(rest.get(S).p).normalize();
   const dirSE = elbow.clone().sub(sP).normalize();
   const parentQ = arm.parentQ ? arm.parentQ() : rootQ; // the parent's world rotation as the body has posed it
+  if (arm.hinge) {
+    // the elbow a hinge: the upper arm turned so that its hinge lies across the
+    // plane of shoulder, elbow and wrist, the forearm turned about that hinge
+    // alone (its roll, the hand's turn, is the forearm's twist bones' to share)
+    const H0 = arm.hinge;
+    const X = dirSE;
+    const Yb = wrist.clone().sub(sP);
+    Yb.addScaledVector(X, -Yb.dot(X));
+    if (Yb.lengthSq() < 1e-6 * d * d) Yb.copy(pv).negate().addScaledVector(X, pv.dot(X));
+    Yb.normalize();
+    const Z = new THREE.Vector3().crossVectors(X, Yb);
+    const qS = basisQ(X, Yb, Z).multiply(H0.upInv).multiply(rest.get(S).q);
+    setWorld(S, qS, parentQ);
+    const Xf = wrist.clone().sub(elbow).normalize();
+    const qE = basisQ(Xf, new THREE.Vector3().crossVectors(Z, Xf), Z).multiply(H0.foreInv).multiply(rest.get(E).q);
+    setWorld(E, qE, qS);
+    const qH = Rd.clone().multiply(rest.get(H).q);
+    setWorld(H, qH, qE);
+    fingersOf(arm, pose, Rd, qH);
+    return { elbow, wrist, reach: d, dd };
+  }
   const qS = arc(dirSE0, dirSE).multiply(rest.get(S).q);
   setWorld(S, qS, parentQ);
 
@@ -109,6 +130,13 @@ export function solveArm(arm, toInner, shoulder, hand, pole, pose, moveShoulder 
     qH = Rd.clone().multiply(rest.get(H).q);
     setWorld(H, qH, qW);
   }
+  fingersOf(arm, pose, Rd, qH);
+  return { elbow, wrist, reach: d, dd };
+}
+
+/** The fingers curled about the palm (Rd: the hand's turn from rest; qH: its world rotation). */
+function fingersOf(arm, pose, Rd, qH) {
+  const { rest } = arm;
   const axis = new THREE.Vector3().crossVectors(arm.f0, arm.n0).normalize();
   // a finger closes about the knuckles' axis; it may also turn aside at the knuckle (about the palm's normal)
   const curlChain = (bones, angles, ax, pQ, splay = 0) => {
@@ -125,7 +153,24 @@ export function solveArm(arm, toInner, shoulder, hand, pole, pose, moveShoulder 
   const parentOf = (i) => (arm.fparents ? Rd.clone().multiply(rest.get(arm.fparents[i]).q) : qH);
   for (let i = 0; i < 4; i++) curlChain(arm.fingers[i], pose.fingers[i], axis, parentOf(i), pose.splay?.[i] || 0);
   curlChain(arm.thumb, pose.thumb, pose.thumbAxis ? pose.thumbAxis(arm) : arm.thumbAx || axis, parentOf(4), pose.splay?.[4] || 0);
-  return { elbow, wrist, reach: d, dd };
+}
+
+/**
+ * Makes an arm's elbow a hinge (solveArm): fwd, the way the forearm folds at
+ * rest (the model's frame; ahead of the body).
+ */
+export function useHinge(arm, fwd = new THREE.Vector3(0, 0, 1)) {
+  const { S, E, W, rest } = arm;
+  const X0 = rest.get(E).p.clone().sub(rest.get(S).p).normalize();
+  const Y0 = fwd.clone().addScaledVector(X0, -fwd.dot(X0)).normalize();
+  const Z0 = new THREE.Vector3().crossVectors(X0, Y0);
+  const Xf0 = rest.get(W).p.clone().sub(rest.get(E).p).normalize();
+  const Zf0 = Z0.clone().addScaledVector(Xf0, -Z0.dot(Xf0)).normalize();
+  arm.hinge = {
+    upInv: basisQ(X0, Y0, Z0).invert(),
+    foreInv: basisQ(Xf0, new THREE.Vector3().crossVectors(Zf0, Xf0), Zf0).invert(),
+  };
+  return arm;
 }
 
 export const POSE0 = {

@@ -455,7 +455,8 @@ export function createPlayer({ camera, canvas, colliders, storm, calm = false })
       phase += dt * freq * Math.PI * 2 * Math.min(1, speed / 1.2);
       // calm (reduced motion): no step bounce, sway or buffeting. Aiming
       // steadies the body; the chest cam keeps its bob and sway otherwise.
-      const amp = calm ? 0 : Math.min(1, speed / 1.45) * (speed > 3.4 ? 1.7 : 1) * (aiming ? 0.55 : 1) * (1 - crouchK * 0.35) * cfg.bob;
+      // (behind the body the camera is not on him: it floats steady, no step sway to roll the yard about)
+      const amp = calm ? 0 : Math.min(1, speed / 1.45) * (speed > 3.4 ? 1.7 : 1) * (aiming ? 0.55 : 1) * (1 - crouchK * 0.35) * cfg.bob * (this.thirdPerson ? 0.2 : 1);
       const bob = Math.cos(phase) * 0.018 * amp;
       const sway = Math.sin(phase * 0.5) * 0.014 * amp;
       // body weight: the torso turns after the input, not with it

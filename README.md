@@ -30,7 +30,7 @@ alrededor del ocular se ve desenfocado, no negro. Un minimapa (M) muestra los mu
 enemigos: rojo si te ven, naranja si te buscan.
 
 En Pausa → Ajustes se configuran los gráficos (calidad, resolución de la escena, resolución dinámica,
-nitidez, distorsión de lente, brillo, claridad, grano, agua en la lente, viñeta, resplandor, desenfoque de
+nitidez, distorsión de lente (apagada por defecto), brillo, claridad, grano, agua en la lente, viñeta, resplandor, desenfoque de
 la mira), la vista y el arma (campo de visión, posición, mira, movimiento de cámara, balanceo), los
 controles (sensibilidades, invertir eje, agacharse/correr alternos, asistencia de apuntado, giroscopio,
 curva de respuesta táctil) y la interfaz (minimapa, retícula, tamaño y opacidad, FPS). Se guardan en el
@@ -64,10 +64,21 @@ con tus récords en este dispositivo. En Ajustes → Interfaz se pueden **mover 
 táctiles**; en Gráficos hay **perfiles rápidos** (Rendimiento, Equilibrado, Máxima). El juego se pausa y
 silencia solo al salir de la app o cambiar de ventana.
 
-**Tercera persona dinámica** (por defecto; `T` o el botón 3ª/1ª cambia): la cámara va sobre el hombro
-del personaje (el modelo del jugador, con todos sus triángulos), se acerca al apuntar, se aleja al correr,
-choca con los contenedores sin atravesarlos y cambia de hombro con `X`. Al apuntar con la telescópica pasa
-a primera persona. El personaje se mueve con **animaciones de captura de movimiento** (ver abajo), se
+**Tercera persona dinámica** (por defecto; `T` o el botón 3ª/1ª cambia): la cámara va bien a la derecha y
+un poco por encima del hombro del personaje (el modelo del jugador, con todos sus triángulos), para que el
+arma se vea a la derecha de la imagen. Choca con los contenedores sin atravesarlos y cambia de hombro con
+`X`. **Al apuntar sigue en tercera persona**: se acerca sobre el hombro y hace zoom según la mira del arma
+(más con la telescópica, menos con la holográfica o las de hierro), y la retícula se cierra con un punto
+rojo al centro; las balas van a donde está la retícula. La cámara ya no se balancea con los pasos ni
+abre el campo de visión al correr, y usa una lente recta: nada se deforma al moverse rápido. Una luz de
+relleno suave solo sobre el personaje (como la de un camarógrafo) hace que se vea contra las farolas.
+
+**Brazos del personaje**: el codo es una bisagra de verdad (el brazo gira en el plano hombro-codo-muñeca)
+y el giro de la mano se reparte a lo largo del antebrazo, así que hombros, codos y muñecas ya no se
+"parten". Con el fusil los codos salen del cuerpo como en un agarre real (el del gatillo a unos 45°,
+el de apoyo bajo el guardamanos y con la mano adelantada). Con pistola, los dos pulgares van hacia
+delante por el lado izquierdo del armazón, debajo de la corredera, y los dedos de apoyo envuelven los de
+la mano de tiro. El personaje se mueve con **animaciones de captura de movimiento** (ver abajo), se
 agacha, se asoma, se desliza, recarga, lanza granadas y cae al morir; los disparos salen de su fusil.
 
 *Cómo se anima el personaje* (`locomotion.js` + `character.js`, como en los shooters en tercera persona):
@@ -186,6 +197,16 @@ entonces la cabeza queda al descubierto.
   cubierto sujetándose el brazo; desarmado ya no dispara, se queda agachado y huye a otra cobertura si
   lo encuentras cerca. Sigue contando como hostil: hay que ir a por él.
 - **Poca vida** (menos de 35): se mueve agachado y despacio, encogido.
+
+**Herido en el suelo**: un disparo que lo mataría (no en la cabeza ni en el cuello, ni a través de una
+pared) a veces (30 %) lo tira al suelo vivo: queda sentado hacia atrás, apoyado en la mano izquierda, con
+el fusil en la derecha. Pide refuerzos por radio (los demás van a por ti), se arrastra hacia atrás hasta
+una cobertura si tiene una a menos de 6 m, y desde el suelo dispara ráfagas cortas con una sola mano
+(menos precisas). Cualquier bala lo remata; si no, se desangra en 35–55 s.
+
+**Disparos y objetos bajos**: las balas ya no chocan con una pared invisible sobre los conos, barreras
+o cubos: cada obstáculo tiene su altura real, y una bala pasa por encima o pega en su tapa. Los enemigos
+también te ven por encima de ellos, salvo que estés agachado detrás de una barrera.
 
 ## Jugar en el ordenador
 

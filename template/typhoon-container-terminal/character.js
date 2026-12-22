@@ -30,7 +30,7 @@ import { clone as cloneSkinned } from "three/addons/utils/SkeletonUtils.js";
 import { createRifle, createMagazine, gltfLoader, rifleModel, RIFLE } from "./rifle.js";
 import { rig, VALVE, GRIP, CURL, pose, handFrame, muzzleFlash } from "./soldiermodel.js";
 import { WEAPON, createGun, weaponProto } from "./weapons.js";
-import { solveArm } from "./armsrig.js";
+import { solveArm, useHinge } from "./armsrig.js";
 import { suppressedFlash } from "./viewmodel.js";
 import { makeGrenade } from "./grenades.js";
 import { createGait, locomotionLoaded } from "./locomotion.js";
@@ -44,6 +44,27 @@ const smooth = (a, b, x) => ease(clamp01((x - a) / (b - a)));
 const AXX = V(1, 0, 0), AXY = V(0, 1, 0), AXZ = V(0, 0, 1);
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 
+// Seen from behind against the lamps he is a silhouette. A soft fill on him alone (as a
+// camera operator's bounce card would give), strongest where he faces the lens, so the
+// body and the gun read: added to his materials' indirect light, in the scene's units.
+export const HERO_FILL = { value: 0.15 };
+function withFill(m) {
+  if (m.userData.fill) return m;
+  m.userData.fill = true;
+  const prev = m.onBeforeCompile;
+  m.onBeforeCompile = (s, r) => {
+    prev?.call(m, s, r);
+    s.uniforms.uHeroFill = HERO_FILL;
+    s.fragmentShader = "uniform float uHeroFill;\n" + s.fragmentShader.replace(
+      "#include <lights_fragment_end>",
+      "#include <lights_fragment_end>\n  reflectedLight.indirectDiffuse += material.diffuseColor * uHeroFill * (0.35 + 0.65 * saturate(dot(geometryNormal, geometryViewDir)));",
+    );
+  };
+  const key = m.customProgramCacheKey?.bind(m);
+  m.customProgramCacheKey = () => (key ? key() : "") + "-hero";
+  m.needsUpdate = true;
+  return m;
+}
 export const CHARACTER = { url: "./assets/character.glb", scale: 0.0254 * 1.03 };
 let PROTO = null;
 export async function loadCharacterModel(url = CHARACTER.url) {
@@ -79,6 +100,15 @@ export const STANCE = {
   port: V(0.0, -0.16, -0.36), // running: the rifle across the chest, the muzzle down to the left
   portAng: V(0.5, 0.8, 0.55),
   reload: V(0.07, -0.1, -0.34),
+  // a pistol: the firing thumb along the frame's left side under the slide (not over it); the
+  // support hand's heel on the left grip panel, its fingers round the firing hand's under the
+  // trigger guard, its thumb forward along the frame under the firing one
+  pistol: {
+    thumbR: [-0.6, 0.0, 0.0],
+    L: { fingers: V(0.15, -0.28, -0.95), palm: V(0.95, 0.15, 0.1), at: V(-0.037, 0.035, 0.047) },
+    curlL: [[0.95, 1.2, 0.7], [1.05, 1.3, 0.75], [1.1, 1.3, 0.75], [1.15, 1.25, 0.7]],
+    thumbL: [-0.6, -0.2, 0.0],
+  },
   weld: 0.75, // how much of the way to the eye the rifle goes (the rest stays at the shoulder)
 };
 
@@ -97,13 +127,13 @@ export function createCharacter(mats) {
     if (!o.isMesh) return;
     o.frustumCulled = false;
     o.castShadow = true;
-    o.material = mats.adopt(o.material);
+    o.material = withFill(mats.adopt(o.material));
   });
   wrapper.add(inner);
   wrapper.updateMatrixWorld(true);
   const R = rig(inner, wrapper, VALVE);
   const { B, rot, restL, restP, restW } = R;
-  const armL = R.mkArm("L"), armR = R.mkArm("R");
+  const armL = useHinge(R.mkArm("L")), armR = useHinge(R.mkArm("R"));
   const unit = CHARACTER.scale; // metres per model unit
   const toes = { L: R.bone("L_Toe0_078"), R: R.bone("R_Toe0_074") };
 
@@ -161,7 +191,19 @@ export function createCharacter(mats) {
   }
   // a pistol's support hand, in the AR-15's space (the pistol's grip at RIFLE.grip): thumbs forward,
   // the heel of the palm on the left grip panel, the fingers over the firing hand's
-  const PISTOL_L = handFrame(V(0.15, -0.28, -0.95), V(0.95, 0.15, 0.1), RIFLE.grip.clone().add(V(-0.037, 0.035, 0.047)));
+  // the support hand well out on the handguard (the arm near straight, as it is held now)
+  const LFAR = handFrame(V(0.86, 0.12, -0.5), V(0.12, 1, 0.1), V(-0.06, -0.068, -0.36));
+  const pistolL = () => {
+    const L = STANCE.pistol.L;
+    return handFrame(L.fingers, L.palm, RIFLE.grip.clone().add(L.at));
+  };
+  let PISTOL_L = pistolL();
+  const pistolPoses = () => ({
+    R: pose({ ...CURL.R, thumb: STANCE.pistol.thumbR }),
+    Rfire: pose({ ...CURL.Rfire, thumb: STANCE.pistol.thumbR }),
+    L: pose({ ...CURL.L, fingers: STANCE.pistol.curlL, thumb: STANCE.pistol.thumbL }),
+  });
+  let PP = pistolPoses();
   // the magazine in the left hand during a reload
   const loose = createMagazine(mats);
   loose.visible = false;
@@ -190,7 +232,7 @@ export function createCharacter(mats) {
     return out.compose(pA.lerp(pB, k), qA.slerp(qB, k), sA.set(1, 1, 1));
   };
   const gun = { v: V(), w: V(), rest: Qn(), settled: false };
-  const twistBones = [[B.wristL, armL, 0.6], [B.ulnaL, armL, 0.3], [B.wristR, armR, 0.6], [B.ulnaR, armR, 0.3]].filter((x) => x[0]);
+  const twistBones = [[B.wristL, armL, 0.75], [B.ulnaL, armL, 0.4], [B.wristR, armR, 0.75], [B.ulnaR, armR, 0.4]].filter((x) => x[0]);
   const dq = Qn(), restHi = Qn();
   const W = new Map(); // the bones' turns this frame, in the model's frame
   const setW = (b, q, parentQ) => {
@@ -505,8 +547,9 @@ export function createCharacter(mats) {
       hmR.multiplyMatrices(rm, GRIP.R);
       // the support hand along the handguard: further out shouldered
       if (held0.def.kind === "pistol") hmL.multiplyMatrices(rm, PISTOL_L);
-      else mixM(tM.multiplyMatrices(rm, GRIP.Lnear), magM.multiplyMatrices(rm, GRIP.L), sh1 * 0.55, hmL);
-      let leftPose = PL, rightPose = S.lastFire < 0.12 ? PRfire : PR, magOut = false;
+      else mixM(tM.multiplyMatrices(rm, GRIP.L), magM.multiplyMatrices(rm, LFAR), 0.35 + sh1 * 0.65, hmL);
+      if (api.retune) (PISTOL_L = pistolL()), (PP = pistolPoses()), (api.retune = false);
+      let leftPose = pistol ? PP.L : PL, rightPose = S.lastFire < 0.12 ? (pistol ? PP.Rfire : PRfire) : pistol ? PP.R : PR, magOut = false;
       if (reloading) {
         // the magazine's place through the reload, in the root's frame
         const c = held0.magC;
@@ -532,7 +575,9 @@ export function createCharacter(mats) {
       }
       // a throw: the right hand's own way, from the grip and back to it
       held.frag.visible = held.smoke.visible = false;
-      let poleR = inChest(0.5, -0.55, 0.3);
+      // the firing elbow: down by the side at the ready, out and up shouldered (about
+      // 45 degrees: the upper arm off the vest, the shoulder's pocket made by it)
+      let poleR = inChest(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1);
       if (throwing) {
         const frame = (f) => handFrame(f[0].clone().applyQuaternion(chestQ), f[1].clone().applyQuaternion(chestQ), inChest(f[2].x, f[2].y, f[2].z));
         for (let i = 0; i < THROW.length; i++) keyM[i].copy(THROW[i][1] ? frame(THROW[i][1]) : hmR);
@@ -567,14 +612,19 @@ export function createCharacter(mats) {
       toInner.multiplyMatrices(tilt.matrix, wrapper.matrix).invert();
       const shoulder = (arm) => R.where(arm.S, sh).applyMatrix4(tilt.matrix).clone();
       // elbows: the firing one down and a little out (the compact modern hold), the support one under the handguard
-      const poleL = inChest(-0.4, -0.75, -0.05 - 0.1 * S.throwK);
+      // the support elbow: under the handguard and a little out, not tucked into the ribs
+      const poleL = inChest(-0.5 - 0.1 * sh1, -0.75, -0.15 - 0.15 * sh1 - 0.1 * S.throwK);
       solveArm(armR, toInner, shoulder(armR), hmR, poleR, rightPose, false);
       wrapper.updateMatrixWorld(true);
       solveArm(armL, toInner, shoulder(armL), hmL, poleL, leftPose, false);
-      // the forearm's twist bones share a part of the hand's turn (no candy-wrapper wrists)
+      // the forearm's twist bones share the hand's roll about the forearm (not its bend at the
+      // wrist): the sleeve turns along its length as a forearm does, no candy-wrapper wrists
       for (const [b, arm, share] of twistBones) {
         dq.copy(restL.get(arm.H)).invert().premultiply(arm.H.quaternion);
-        b.quaternion.copy(restHi.identity().slerp(dq, share)).multiply(restL.get(b));
+        const ax = arm.twistAx ?? (arm.twistAx = restP.get(arm.H).clone().sub(restP.get(arm.E)).applyQuaternion(restW.get(arm.E).clone().invert()).normalize());
+        const th = 2 * Math.atan2(dq.x * ax.x + dq.y * ax.y + dq.z * ax.z, dq.w);
+        b.quaternion.copy(restHi.setFromAxisAngle(ax, wrap(th) * share)).multiply(restL.get(b));
+        api.twist && (api.twist[b.name] = +wrap(th).toFixed(2));
       }
     },
     /** Where the throwing (right) hand is now (world): a grenade leaves it. */

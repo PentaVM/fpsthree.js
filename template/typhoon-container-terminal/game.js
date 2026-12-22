@@ -31,6 +31,7 @@ export const TUNE = {
   regenAfter: 6, // s without being hit
   regenRate: 7, // hp/s
   enemyHP: 100,
+  downChance: 0.3, // a round that would kill him (not in the head) puts him on the ground instead
   pool: 6, // soldiers alive at once, at most (each is an 84 000-triangle model)
 };
 const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
@@ -54,9 +55,13 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   const wallN = { x: 0, z: 0 };
   // and the box itself, with where the ray comes out of it (bullets.penetrate)
   const wallHit = { b: null, exit: 0 };
-  function rayWall(ox, oz, dx, dz, maxT, skip = null) {
+  // With oy, dy (a shot's height and climb along the same t) a solid is as tall as it
+  // stands (ref.h; 9 m, over the stacks, when not given): a round passes over a cone, a
+  // barrier or a bin, or comes down onto its top.
+  function rayWall(ox, oz, dx, dz, maxT, skip = null, oy = null, dy = 0) {
     let best = maxT;
     wallHit.b = null;
+    wallHit.top = false;
     for (const b of solids) {
       if (b === skip || b.off) continue;
       const wx = ox - b.cx, wz = oz - b.cz;
@@ -88,9 +93,21 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
         tmax = Math.min(tmax, t2);
         if (tmin > tmax) continue;
       }
+      let top = false;
+      if (oy !== null) {
+        const h = b.ref?.h ?? 9;
+        if (oy + dy * tmin > h) {
+          // over it where it comes in: down onto its top before it leaves, or past it
+          if (dy >= -1e-6) continue;
+          const tt = (h - oy) / dy;
+          if (tt > tmax) continue;
+          (tmin = tt), (top = true);
+        }
+      }
       if (tmin < best) {
         best = tmin;
         wallHit.b = b;
+        wallHit.top = top;
         wallHit.exit = tmax;
         // the face it came in through, back in the world's frame
         const lx = face === 1 ? -Math.sign(ldx) : 0, lz = face === 2 ? -Math.sign(ldz) : 0;
@@ -104,6 +121,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   const lineClear = (ax, az, bx, bz) => {
     const dx = bx - ax, dz = bz - az;
     return rayWall(ax, az, dx, dz, 1) >= 1;
+  };
+  /** Can a soldier see the player? His eyes to the player's chest: over a cone or a bin, and
+   *  over a barrier unless the player is down behind it. */
+  const lineSee = (ax, az, bx, bz) => {
+    const dx = bx - ax, dz = bz - az, hb = 1.25 - 0.55 * (player.crouch ?? 0);
+    return rayWall(ax, az, dx, dz, 1, null, 1.5, hb - 1.5) >= 1;
   };
 
   // ------------------------------------------------------------ the navigation grid
@@ -333,7 +356,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     e.alive = true;
     e.kx = e.kz = 0;
     // wounds that stay (wound()): legs and arms 0..1, his left (L) and right (R)
-    e.wound = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false };
+    e.wound = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false, down: false };
+    e.downed = false;
+    e.crawlTo = null;
     e.lx = e.lz = undefined;
     e.vx = e.vz = 0;
     e.hp = TUNE.enemyHP;
@@ -382,7 +407,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     const m = tmpA.set(e.x - Math.sin(e.yaw) * 0.9, 1.4, e.z - Math.cos(e.yaw) * 0.9);
     if (e.sol.root.visible) e.sol.muzzle.getWorldPosition(m);
     camPos.set(player.position.x, player.eyeHeight ?? EYE_H, player.position.z);
-    const open = lineClear(e.x, e.z, player.position.x, player.position.z) && !nades.smokeBlocks(e.x, e.z, player.position.x, player.position.z);
+    const open = lineSee(e.x, e.z, player.position.x, player.position.z) && !nades.smokeBlocks(e.x, e.z, player.position.x, player.position.z);
     sound.shot(dist, panFor(e.x, e.z), false);
     enemyDir.copy(camPos).sub(m).normalize();
     if (e.sol.root.visible) fx.enemyMuzzle(m, enemyDir);
@@ -394,6 +419,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       p *= e.burst === 0 ? 0.6 : 1; // the first round of a burst is the one that goes wide
       // one-handed, or with a shaking right arm: wide
       p *= (e.wound?.armL >= 0.5 ? 0.5 : 1) * (1 - 0.45 * (e.wound?.armR ?? 0));
+      p *= e.downed ? 0.5 : 1; // one-handed from the ground
       hit = Math.random() < p;
     }
     // every third round of his belt is a tracer
@@ -407,7 +433,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       const off = V(rnd(-1, 1), rnd(-0.7, 0.4), rnd(-1, 1)).multiplyScalar(0.9 + dist * 0.02);
       const d = missTo.copy(camPos).add(off).sub(m).normalize();
       // how far it goes: the first wall, the ground, or out of the yard
-      let t = rayWall(m.x, m.z, d.x, d.z, 120), kind = "metal";
+      let t = rayWall(m.x, m.z, d.x, d.z, 120, null, m.y, d.y), kind = "metal";
       wallNrm.set(wallN.x, 0, wallN.z);
       if (m.y + d.y * t > 9) t = 120;
       if (d.y < -1e-4 && -m.y / d.y < t) (t = -m.y / d.y), (kind = "ground");
@@ -552,7 +578,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     e.aimT += dt;
     // a hurt arm aims slower; moving low he does not shoot
     const slow = 1 + 1.2 * Math.max(e.wound?.armR ?? 0, (e.wound?.armL ?? 0) >= 0.5 ? 0.8 : 0);
-    if (!(e.aimT > (0.55 / e.skill) * slow && e.stagger <= 0)) return false;
+    if (!(e.aimT > (0.55 / e.skill) * slow * (e.downed ? 1.6 : 1) && e.stagger <= 0)) return false;
     if (e.burst > 0) {
       e.fireT -= dt;
       if (e.fireT <= 0) {
@@ -565,7 +591,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     }
     e.burstGap -= dt;
     if (e.burstGap <= 0) {
-      e.burst = 3 + ((Math.random() * 3) | 0);
+      e.burst = e.downed ? 1 + ((Math.random() * 2) | 0) : 3 + ((Math.random() * 3) | 0);
       e.fireT = 0;
     }
     return false;
@@ -594,13 +620,42 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     e.sol.wounds(w, disarm ? V(e.vx || 0, 0, e.vz || 0) : null);
   }
 
+  /**
+   * A hit that would have killed him puts him on the ground instead (some of the
+   * time: not in the head, not a round that tore through): sat back on one hand,
+   * the rifle in the other, a little blood left. He calls it in on the radio and
+   * the others come; he fires from there, shuffles back to cover if it is close,
+   * and bleeds out in the end. Any round finishes him.
+   */
+  function goDown(e) {
+    e.downed = true;
+    e.hp = rnd(16, 26);
+    e.bleed = rnd(35, 55);
+    e.burst = 0;
+    e.aimT = 0;
+    e.stagger = 0.6;
+    e.mode = "down";
+    e.path = null;
+    const w = e.wound;
+    Object.assign(w, { down: true, low: 0 });
+    e.sol.wounds(w);
+    const c = findCover(e, player.position.x, player.position.z, false);
+    e.crawlTo = c && Math.hypot(c.cover[0] - e.x, c.cover[1] - e.z) < 6 ? c.cover : null;
+    // on the radio: the others come to where he saw the player last
+    e.lastSeen.set(player.position.x, 0, player.position.z);
+    calloutAt = -99;
+    callout(e, "hurt");
+    for (const o of enemies) if (o !== e && o.alive && !o.downed && Math.hypot(o.x - e.x, o.z - e.z) < 70 && o.mode !== "toCover") (o.mode = "hunt"), (o.repath = 0);
+    hud.toast("HERIDO EN EL SUELO · PIDE REFUERZOS", 1.4);
+  }
+
   function enemyThink(e, dt) {
     const px = player.position.x, pz = player.position.z;
     const dx = px - e.x, dz = pz - e.z, dist = Math.hypot(dx, dz);
     e.seeT -= dt;
     if (e.seeT <= 0) {
       e.seeT = 0.2 + Math.random() * 0.1;
-      let see = dist < 85 && !S.dead && lineClear(e.x, e.z, px, pz) && !nades.smokeBlocks(e.x, e.z, px, pz);
+      let see = dist < 85 && !S.dead && lineSee(e.x, e.z, px, pz) && !nades.smokeBlocks(e.x, e.z, px, pz);
       // the dark and the rain: he sees you at fifty metres under working floods,
       // half that where they are shot out, at any range if you have just fired
       // or the lightning lights the yard
@@ -628,6 +683,22 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       wantYaw = Math.atan2(-dx, -dz);
       pitch = Math.atan2((player.eyeHeight ?? EYE_H) - 1.45, Math.max(dist, 1));
     };
+    if (e.downed) {
+      // down: he bleeds, faces the player, shuffles back to cover if it is near, and fires
+      // short bursts from where he sits; in the end he bleeds out
+      e.bleed -= dt;
+      if (e.bleed <= 0) return void killEnemy(e, V(0, 0, 1), false, { bled: true });
+      if (e.crawlTo) {
+        const cx = e.crawlTo[0] - e.x, cz = e.crawlTo[1] - e.z, d = Math.hypot(cx, cz);
+        if (d > 0.3) (moveX = cx / d), (moveZ = cz / d), (speed = 0.35);
+        else e.crawlTo = null;
+      }
+      wantYaw = Math.atan2(-(e.lastSeen.x - e.x), -(e.lastSeen.z - e.z));
+      if (e.sees) (faceP(), (aim = 1), engage(e, dt, dist));
+      aim = 1;
+      // (his own legs carry him no further than that)
+      e.wound.low = 0;
+    } else
     // wounded: back to cover further off, once
     if (e.hp < 45 && !e.fellBack && e.role !== "rush") {
       e.fellBack = true;
@@ -741,11 +812,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     // a hurt leg: no running, and slower than that; low on blood, he keeps low and slow
     const w = e.wound, leg = Math.max(w.legL, w.legR);
     if (leg > 0) speed = Math.min(speed, 3.4 - 2.2 * leg) * (1 - 0.3 * leg);
-    const lowNow = e.hp < 35 || w.unarmed ? 1 : 0;
+    const lowNow = (e.hp < 35 || w.unarmed) && !e.downed ? 1 : 0;
     if (lowNow) speed = Math.min(speed, 1.1);
     if (Math.abs(w.low - lowNow) > 1e-3) (w.low += clamp(lowNow - w.low, -dt * 2, dt * 2)), e.sol.wounds(w);
     // step (slides along solids; the others' bodies push him apart)
-    const sp = e.stagger > 0 ? speed * 0.3 : speed;
+    const sp = e.downed ? speed : e.stagger > 0 ? speed * 0.3 : speed;
     tmpV.set(e.x + moveX * sp * dt, 0, e.z + moveZ * sp * dt);
     // a hit's shove, dying away
     if (e.kx || e.kz) {
@@ -930,20 +1001,20 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     // what it hits: the nearest of the yard, the ground and a soldier
     let tBest = range, surface = null;
     // (the yard's solids have no height of their own: a shot that climbs above the stacks passes over them)
-    const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, range);
+    const tw = rayWall(rayOrigin.x, rayOrigin.z, rayDir.x, rayDir.z, range, null, rayOrigin.y, rayDir.y);
     let pierce = -1; // where a round that went through a box came out of it
     if (tw < range && rayOrigin.y + rayDir.y * tw < 9) {
-      (tBest = tw), (surface = "metal"), wallNrm.set(wallN.x, 0, wallN.z);
+      (tBest = tw), (surface = "metal"), wallHit.top ? wallNrm.set(0, 1, 0) : wallNrm.set(wallN.x, 0, wallN.z);
       // a box is two skins of 2 mm corrugated steel with air between: a rifle
       // round goes through both across its width, not along its length
       const b = wallHit.b, exit = wallHit.exit;
-      if (b?.pen && exit - tw < 3.4) {
+      if (b?.pen && !wallHit.top && exit - tw < 3.4) {
         // the hole in: sparks where it went in, a bright flake out the far side
         tmpV.copy(rayOrigin).addScaledVector(rayDir, tw);
         if (tw < 40) fx.impact(tmpV, wallNrm, "metal", rayDir);
         const ex = rayOrigin.x + rayDir.x * exit, ez = rayOrigin.z + rayDir.z * exit;
         if (exit < 40) fx.impact(tmpV.copy(rayOrigin).addScaledVector(rayDir, exit), rayDir, "metal", rayDir);
-        const t2 = rayWall(ex, ez, rayDir.x, rayDir.z, range - exit, b);
+        const t2 = rayWall(ex, ez, rayDir.x, rayDir.z, range - exit, b, rayOrigin.y + rayDir.y * exit, rayDir.y);
         pierce = exit;
         tBest = exit + t2;
         surface = tBest < range && rayOrigin.y + rayDir.y * tBest < 9 ? "metal" : null;
@@ -1005,8 +1076,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
         fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
         if (i < 3) sound.impact(tBest, panFor(target.x, target.z), "body");
       }
-      const kill = target.hp <= 0;
       const headshot = part === "head" && !stopped;
+      // (a round that would have killed him may put him on the ground instead: see goDown)
+      let down = false;
+      if (target.hp <= 0 && !target.downed && !target.wound.unarmed && !headshot && part !== "neck" && !through
+        && target.hp > -30 && i === 0 && Math.random() < TUNE.downChance) (down = true), goDown(target);
+      const kill = target.hp <= 0;
       hud.hitMarker(kill, headshot, stopped && !kill);
       sound.hitConfirm(kill, headshot);
       haptics?.hit(kill, headshot);
@@ -1016,6 +1091,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       const c = Math.cos(target.yaw), sn = Math.sin(target.yaw);
       const lx = rayDir.x * c - rayDir.z * sn, lz = rayDir.x * sn + rayDir.z * c;
       if (kill) killEnemy(target, V(lx, 0, lz), headshot, { point: hitP.clone(), J: rayDir.clone().multiplyScalar(roundPush()) });
+      else if (down) target.sol.react("chest", side || 0, tmpA.set(lx, 0, lz), 1);
       else {
         // he takes it (soldiermodel.js react): by where it hit, which side, how heavy the round;
         // on the trunk the side is where it went in, left (+) or right of his middle
@@ -1280,6 +1356,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       activate(e);
       return e;
     },
+    /** Test hook: put him on the ground, wounded (goDown). */
+    down(e) {
+      goDown(e);
+    },
     /** Test hook: a wound that stays (part a hit zone, side +1 his left), as a round of dmg would leave. */
     wound(e, part, side, dmg) {
       wound(e, part, side, dmg);
@@ -1465,7 +1545,9 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       hud.setHealth(S.hp);
       hud.setAmmo(S.mag, S.reserve, S.reloadT >= 0);
       hud.setWave(Math.max(S.wave, 1), hostiles());
-      hud.setReticle(S.dead ? 1 : vm.aimAmount, 8 + (S.spread * 30 + (player.speed / 2.3) * 12) * (1 - vm.aimAmount));
+      // (behind the body the crosshair stays up aiming, closed in: it is the only sight there)
+      const tpAim = hero && player.thirdPerson;
+      hud.setReticle(S.dead ? 1 : tpAim ? 0 : vm.aimAmount, 8 + (S.spread * 30 + (player.speed / 2.3) * 12) * (1 - vm.aimAmount * (tpAim ? 0.75 : 1)), tpAim && vm.aimAmount > 0.5);
       hud.update(dt, S.hp / TUNE.playerHP);
     },
   };

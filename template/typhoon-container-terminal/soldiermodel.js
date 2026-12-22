@@ -299,7 +299,7 @@ export function createModelSoldier(mats, variant = 0) {
   const flash = muzzleFlash(mats, 1.6);
   rifle.userData.muzzle.add(flash);
 
-  const S = { phase: variant * 1.7, aim: 0, dead: false, fall: 0, flashT: 0, stride: 0, recoil: 0, hurt: 0, hurtDir: 0, breath: variant * 3.1, death: null };
+  const S = { phase: variant * 1.7, aim: 0, dead: false, fall: 0, flashT: 0, stride: 0, recoil: 0, hurt: 0, hurtDir: 0, breath: variant * 3.1, death: null, downK: 0, scoot: 0 };
   // A hit's reaction: springs the round kicks, each back to rest (or held a
   // moment at a target: down on his knees, the rifle down). Angles in radians.
   //   pitch  the trunk forward (+) or back      twist  the trunk round (+ his left back)
@@ -308,7 +308,8 @@ export function createModelSoldier(mats, variant = 0) {
   //   kneeL/kneeR  one knee further than the other
   // Wounds that stay (set by the game, wounds()): legL/R, armL/R 0..1; low 0..1 bent
   // double, keeping low; unarmed: the rifle dropped (his right arm, the one on the grip, is useless)
-  const W = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false };
+  // down: on the ground, wounded (sat back on the left hand, the rifle in the right)
+  const W = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false, down: false };
   const spring = (K, C) => ({ x: 0, v: 0, to: 0, hold: 0, K, C });
   const SP = {
     pitch: spring(95, 13), twist: spring(80, 11), roll: spring(90, 13), nod: spring(120, 12), turn: spring(100, 12),
@@ -373,6 +374,11 @@ export function createModelSoldier(mats, variant = 0) {
         else dying(dt);
         return;
       }
+      // down: he goes in about half a second, and stays
+      S.downK = W.down ? Math.min(1, S.downK + dt * 2.2) : Math.max(0, S.downK - dt * 1.5);
+      const D = ease(S.downK);
+      S.scoot += dt * Math.min(1, (W.down ? speed : 0) / 0.3) * 7;
+      if (D > 0) (aim = Math.max(aim, D)), (speed *= 1 - D);
       S.aim += (aim - S.aim) * (1 - Math.exp(-dt / 0.18));
       S.stride += (Math.min(1, speed / 3.0) - S.stride) * (1 - Math.exp(-dt / 0.15));
       // a hurt leg is off the ground as soon as it can be: its stance is hurried
@@ -390,12 +396,22 @@ export function createModelSoldier(mats, variant = 0) {
       stride(R, S.phase, A * still, crouch, kneel, bendL >= bendR ? 1 : -1, W.legL, W.legR);
       const drop = Math.abs(Math.cos(S.phase)) * 0.03 * A * still + a * 0.03 + a * 0.0144 + legDrop(crouch) - legDrop(a * 0.12) + kneelDrop(kneel)
         + 0.07 * hobble * A; // (he sinks onto the hurt leg)
-      B.hip.position.y = restHip.y - drop / SOLDIER.scale / hipUnit;
+      B.hip.position.y = restHip.y - (drop * (1 - D) + 0.76 * D) / SOLDIER.scale / hipUnit;
+      if (D > 0) {
+        // sat on the ground, legs out ahead (the left knee up), shoving himself back with them
+        const sL = Math.max(0, Math.sin(S.scoot)), sR = Math.max(0, -Math.sin(S.scoot));
+        rot(B.thighL, AXX, -1.2 * D - 0.25 * sL * D, AXZ, 0.14 * D);
+        rot(B.thighR, AXX, -1.62 * D - 0.2 * sR * D, AXZ, -0.12 * D);
+        rot(B.calfL, AXX, (1.25 + 0.4 * sL) * D);
+        rot(B.calfR, AXX, (0.1 + 0.5 * sR) * D);
+        rot(B.footL, AXX, -0.35 * D);
+        rot(B.footR, AXX, 0.25 * D);
+      }
       const lean = 0.12 * a + 0.06 * (1 - a) * (A > 0.1 ? 1 : 0);
-      const tip = -pitch * 0.5 * a + S.hurt * 0.3 + SP.pitch.x + fold * 0.25 + kneel * 0.15 + W.low * 0.4 + (W.unarmed ? 0.15 : 0);
-      const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3 + SP.twist.x;
+      const tip = (-pitch * 0.5 * a + S.hurt * 0.3 + fold * 0.25 + kneel * 0.15 + W.low * 0.4 + (W.unarmed ? 0.15 : 0)) * (1 - D) + SP.pitch.x - 0.8 * D;
+      const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3 + SP.twist.x - 0.15 * D;
       // (+ over to his left: the trunk leans over a hurt leg while it bears him)
-      const roll = SP.roll.x + 0.3 * (W.legL * stanceL - W.legR * stanceR) * A;
+      const roll = SP.roll.x + 0.3 * (W.legL * stanceL - W.legR * stanceR) * A + 0.18 * D; // (down: over onto the propping hand)
       rot(B.waist, AXX, (lean + tip) * 0.34, AXZ, -roll * 0.4);
       rot(B.sp1, AXX, (lean + tip) * 0.33, AXY, twist * 0.5);
       rot(B.sp2, AXX, (lean + tip) * 0.33 + Math.sin(S.breath * 1.7) * 0.012, AXY, twist * 0.5);
@@ -433,12 +449,13 @@ export function createModelSoldier(mats, variant = 0) {
       pos.z += dip * 0.04;
       pos.y += Math.sin(S.phase * 2) * 0.006 * A;
       // held by the right hand alone (the left arm hurt), lower; a hurt right arm shakes
-      const oneHand = W.armL >= 0.5;
+      const oneHand = W.armL >= 0.5 || D > 0.5;
       if (oneHand) (pos.y -= 0.06), (pos.x += 0.03);
       const shake = W.armR * 0.006 + (oneHand ? 0.004 : 0);
       if (shake) (pos.x += Math.sin(S.breath * 23) * shake), (pos.y += Math.sin(S.breath * 31 + 1) * shake);
       pos.applyQuaternion(chestQ).add(chestP);
-      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil - dip * 0.7, lo.yaw * (1 - a) + dip * 0.25, 0);
+      // (down, his trunk leans back: the muzzle comes level again, and round to where he looks)
+      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil - dip * 0.7 - 0.8 * D, lo.yaw * (1 - a) + dip * 0.25 - 0.22 * D, 0);
       rifle.position.copy(pos);
       rifle.quaternion.copy(chestQ).multiply(qa.setFromEuler(eul));
       rifle.updateMatrix();
@@ -450,7 +467,12 @@ export function createModelSoldier(mats, variant = 0) {
       hm2.multiplyMatrices(rm, GRIP.Lnear);
       solveArm(armR, toInner, toShoulder(armR), hm, poleR, PR, false);
       wrapper.updateMatrixWorld(true);
-      if (oneHand) hang(armL, 1, toShoulder(armL));
+      if (D > 0.5) {
+        // the left hand flat on the ground behind him, the arm propping him up
+        const s0 = toShoulder(armL);
+        hm2.copy(handFrame(V(-0.35, 0, 1), V(0, -1, 0), V(s0.x - 0.16, 0.035, s0.z + 0.18)));
+        solveArm(armL, toInner, s0, hm2, V(s0.x - 0.6, s0.y + 0.1, s0.z + 0.5), PL, false);
+      } else if (oneHand) hang(armL, 1, toShoulder(armL));
       else solveArm(armL, toInner, toShoulder(armL), hm2, poleL, PL, false);
     },
     /**
@@ -605,7 +627,8 @@ export function createModelSoldier(mats, variant = 0) {
       if (S.rag) S.rag.dispose(), (S.rag = null);
       if (gunBody) PHYS?.remove(gunBody), (gunBody = null), rifle.scale.setScalar(SOLDIER.rifleScale);
       if (rifle.parent !== root) root.add(rifle);
-      Object.assign(W, { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false });
+      Object.assign(W, { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false, down: false });
+      S.downK = 0;
       S.dead = false;
       S.fall = 0;
       S.death = null;
