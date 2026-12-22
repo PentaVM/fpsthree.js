@@ -86,6 +86,64 @@ window.__view = (name = "front", d = 4, h = 1.6) => {
   camera.lookAt(c.x, 0.3, c.z);
   renderer.render(scene, camera);
 };
+// ---- the living: his hit zones (hitzones.js) and how he takes a round
+// window.__stand(o): a soldier at (o.x, o.z) facing o.yaw, aiming (o.aim), not dead.
+// window.__shoot(from, at, k): a round from `from` toward `at` (world); returns the zone hit.
+// window.__live(seconds): time passes for him. window.__zones(true): the capsules drawn.
+let zoneMeshes = [];
+const zoneMat = new THREE.MeshBasicMaterial({ color: 0x40ff60, wireframe: true, transparent: true, opacity: 0.6, depthTest: false });
+window.__stand = (o = {}) => {
+  if (sol) sol.reset(), scene.remove(sol.root);
+  sol = createModelSoldier(mats, 0);
+  scene.add(sol.root);
+  sol.root.traverse((m) => m.isMesh && (m.castShadow = true));
+  sol.root.position.set(o.x ?? 0, 0, o.z ?? 0);
+  sol.root.rotation.y = o.yaw ?? 0;
+  for (let i = 0; i < 20; i++) sol.update(1 / 60, { speed: o.speed ?? 0, aim: o.aim ?? 1, pitch: 0 });
+  sol.root.updateMatrixWorld(true);
+  return true;
+};
+let standAim = 1;
+window.__shoot = (from, at, k = 1) => {
+  sol.root.updateMatrixWorld(true);
+  const o = V(...from), d = V(...at).sub(o).normalize();
+  const h = sol.zones.test(o, d, 100, Math.random());
+  if (!h) return null;
+  const yaw = sol.root.rotation.y, c = Math.cos(yaw), sn = Math.sin(yaw);
+  const lx = d.x * c - d.z * sn, lz = d.x * sn + d.z * c;
+  const p = sol.root.position;
+  const side = h.side || Math.max(-1, Math.min(1, ((h.point.x - p.x) * -c + (h.point.z - p.z) * sn) / 0.16));
+  const off = sol.react(h.zone, side, V(lx, 0, lz), k);
+  return { zone: h.zone, side: +side.toFixed(2), t: +h.t.toFixed(3), off: +off.toFixed(2) };
+};
+window.__live = (secs = 0.2, aim = standAim) => {
+  for (let t = 0; t < secs - 1e-9; t += 1 / 60) sol.update(1 / 60, { speed: 0, aim, pitch: 0 });
+  sol.root.updateMatrixWorld(true);
+  if (zoneMeshes.length) window.__zones(true);
+};
+window.__zones = (show = true) => {
+  for (const m of zoneMeshes) scene.remove(m);
+  zoneMeshes = [];
+  if (!show) return;
+  sol.zones.pose(Math.random());
+  for (const c of sol.zones.caps) {
+    const len = c.A.distanceTo(c.B);
+    const m = new THREE.Mesh(new THREE.CapsuleGeometry(c.r, len, 4, 10), zoneMat);
+    m.position.copy(c.A).add(c.B).multiplyScalar(0.5);
+    if (len > 1e-4) m.quaternion.setFromUnitVectors(V(0, 1, 0), c.B.clone().sub(c.A).normalize());
+    m.renderOrder = 9;
+    scene.add(m);
+    zoneMeshes.push(m);
+  }
+};
+window.__look = (name = "front", d = 3.2, h = 1.3, ly = 1.0) => {
+  const c = sol.root.position;
+  const a = { front: Math.PI, side: Math.PI / 2, back: 0, left: -Math.PI / 2, frontR: Math.PI * 0.75 }[name] ?? Number(name);
+  const yaw = sol.root.rotation.y + a;
+  camera.position.set(c.x + Math.sin(yaw) * d, h, c.z + Math.cos(yaw) * d);
+  camera.lookAt(c.x, ly, c.z);
+  renderer.render(scene, camera);
+};
 window.__physics = physics;
 window.__sol = () => sol;
 window.__THREE = THREE;

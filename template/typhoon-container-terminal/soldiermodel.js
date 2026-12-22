@@ -18,6 +18,7 @@ import { createRifle, gltfLoader } from "./rifle.js";
 import { armFromBones, solveArm, POSE0 } from "./armsrig.js";
 import { measureHand } from "./grasp.js";
 import { createRagdoll } from "./ragdoll.js";
+import { createHitZones } from "./hitzones.js";
 import { GROUP, groups } from "./physics.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -196,17 +197,20 @@ export function rig(inner, wrapper, P = CC) {
 }
 
 /** A stride: thighs swing, knees bend, feet roll; the hips bob. phase in radians, A 0..1. */
-export function stride(R, phase, A, crouch = 0) {
+export function stride(R, phase, A, crouch = 0, kneel = 0, side = 1) {
   const { B, rot } = R;
   const swing = Math.sin(phase) * 0.55 * A;
-  const kneeL = Math.max(0, -Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1;
-  const kneeR = Math.max(0, Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1;
-  rot(B.thighL, AXX, -swing - 0.05 - crouch * 0.75);
-  rot(B.thighR, AXX, swing - 0.05 - crouch * 0.75);
+  // kneel 0..1: down on one knee (side +1 the left, -1 the right): that thigh
+  // upright and its shin along the ground, the other foot planted ahead
+  const g = kneel, down = side > 0, up = !down;
+  const kneeL = Math.max(0, -Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1 + g * 1.45;
+  const kneeR = Math.max(0, Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1 + g * 1.45;
+  rot(B.thighL, AXX, -swing - 0.05 - crouch * 0.75 + g * (down ? 0.1 : -1.35));
+  rot(B.thighR, AXX, swing - 0.05 - crouch * 0.75 + g * (up ? 0.1 : -1.35));
   rot(B.calfL, AXX, kneeL);
   rot(B.calfR, AXX, kneeR);
-  rot(B.footL, AXX, -kneeL * 0.25 - swing * 0.25 + crouch * 0.3);
-  rot(B.footR, AXX, -kneeR * 0.25 + swing * 0.25 + crouch * 0.3);
+  rot(B.footL, AXX, -kneeL * 0.25 - swing * 0.25 + crouch * 0.3 + g * (down ? 0.9 : 0.35));
+  rot(B.footR, AXX, -kneeR * 0.25 + swing * 0.25 + crouch * 0.3 + g * (up ? 0.9 : 0.35));
   return swing;
 }
 
@@ -238,6 +242,11 @@ export function useRagdolls(physics) {
   PHYS = physics;
 }
 
+/** How far the hips come down (m) with the legs folded by `crouch` (stride's): thigh 0.45 m, shin 0.43 m. */
+const legDrop = (c) => 0.45 * (1 - Math.cos(0.75 * c)) + 0.43 * (1 - Math.cos(0.35 * c));
+/** ... and down on one knee by g (stride's kneel): between the knee on the ground and the other foot. */
+const kneelDrop = (g) => 0.88 - 0.5 * (0.45 * Math.cos(0.1 * g) + 0.43 * Math.cos(1.55 * g) + 0.45 * Math.cos(1.35 * g) + 0.43 * Math.cos(0.1 * g));
+
 // ---------------------------------------------------------------- an enemy
 export function createModelSoldier(mats, variant = 0) {
   const root = new THREE.Group();
@@ -265,6 +274,8 @@ export function createModelSoldier(mats, variant = 0) {
     return p1.distanceTo(p0) / SOLDIER.scale;
   })();
   const restHip = restPos.get(B.hip).clone();
+  // where he can be hit (hitzones.js), on his bones as drawn
+  const zones = createHitZones(R, armL, armR, inner);
 
   // his rifle: the same model, without the riflescope or the suppressor (his shots are loud and bright)
   const rifle = createRifle(mats, { scope: false, suppressor: false });
@@ -277,6 +288,33 @@ export function createModelSoldier(mats, variant = 0) {
   rifle.userData.muzzle.add(flash);
 
   const S = { phase: variant * 1.7, aim: 0, dead: false, fall: 0, flashT: 0, stride: 0, recoil: 0, hurt: 0, hurtDir: 0, breath: variant * 3.1, death: null };
+  // A hit's reaction: springs the round kicks, each back to rest (or held a
+  // moment at a target: down on his knees, the rifle down). Angles in radians.
+  //   pitch  the trunk forward (+) or back      twist  the trunk round (+ his left back)
+  //   roll   the trunk over to his left (+)     nod / turn  the head
+  //   knee   how far his legs fold (0..1)       dip  the rifle down (0..1)
+  //   kneeL/kneeR  one knee further than the other
+  const spring = (K, C) => ({ x: 0, v: 0, to: 0, hold: 0, K, C });
+  const SP = {
+    pitch: spring(95, 13), twist: spring(80, 11), roll: spring(90, 13), nod: spring(120, 12), turn: spring(100, 12),
+    knee: spring(45, 11), kneeL: spring(45, 11), kneeR: spring(45, 11), dip: spring(40, 10),
+  };
+  function springs(dt) {
+    for (const k in SP) {
+      const p = SP[k];
+      p.hold = Math.max(0, p.hold - dt);
+      const to = p.hold > 0 ? p.to : 0;
+      // (in two half steps: the stiff ones stay steady at a low frame rate)
+      for (let i = 0; i < 2; i++) {
+        p.v += (p.K * (to - p.x) - p.C * p.v) * dt * 0.5;
+        p.x += p.v * dt * 0.5;
+      }
+    }
+  }
+  const kick = (k, v, to = 0, hold = 0) => {
+    SP[k].v += v;
+    if (hold > 0) (SP[k].to = Math.max(SP[k].hold > 0 ? SP[k].to : 0, to)), (SP[k].hold = Math.max(SP[k].hold, hold));
+  };
   const eul = new THREE.Euler(0, 0, 0, "YXZ");
   const rm = new THREE.Matrix4(), hm = new THREE.Matrix4(), hm2 = new THREE.Matrix4();
   const toInner = new THREE.Matrix4().copy(wrapper.matrix).invert();
@@ -325,17 +363,25 @@ export function createModelSoldier(mats, variant = 0) {
       S.stride += (Math.min(1, speed / 3.0) - S.stride) * (1 - Math.exp(-dt / 0.15));
       S.phase += dt * (1.5 + speed * 1.05) * Math.PI * 2 * (speed > 0.05 ? 1 : 0.2) * 0.6;
       S.breath += dt;
+      springs(dt);
       const A = S.stride, a = ease(S.aim);
-      const crouch = a * 0.12; // a fighting stance: knees soft when shouldered
-      stride(R, S.phase, A, crouch);
-      B.hip.position.y = restHip.y - (Math.abs(Math.cos(S.phase)) * 0.03 * A + a * 0.03 + crouch * 0.12) / SOLDIER.scale / hipUnit;
+      // a fighting stance: knees soft when shouldered; a hit folds them further
+      const fold = Math.max(0, SP.knee.x), bendL = Math.max(0, SP.kneeL.x), bendR = Math.max(0, SP.kneeR.x);
+      const kneel = Math.min(1, Math.max(bendL, bendR));
+      const crouch = a * 0.12 + fold * 0.62 * (1 - kneel);
+      const still = 1 - Math.min(1, fold * 1.5 + kneel * 2);
+      stride(R, S.phase, A * still, crouch, kneel, bendL >= bendR ? 1 : -1);
+      const drop = Math.abs(Math.cos(S.phase)) * 0.03 * A * still + a * 0.03 + a * 0.0144 + legDrop(crouch) - legDrop(a * 0.12) + kneelDrop(kneel);
+      B.hip.position.y = restHip.y - drop / SOLDIER.scale / hipUnit;
       const lean = 0.12 * a + 0.06 * (1 - a) * (A > 0.1 ? 1 : 0);
-      const tip = -pitch * 0.5 * a + S.hurt * 0.3;
-      const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3;
-      rot(B.waist, AXX, (lean + tip) * 0.34);
+      const tip = -pitch * 0.5 * a + S.hurt * 0.3 + SP.pitch.x + fold * 0.25 + kneel * 0.15;
+      const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3 + SP.twist.x;
+      const roll = SP.roll.x;
+      rot(B.waist, AXX, (lean + tip) * 0.34, AXZ, roll * 0.4);
       rot(B.sp1, AXX, (lean + tip) * 0.33, AXY, twist * 0.5);
       rot(B.sp2, AXX, (lean + tip) * 0.33 + Math.sin(S.breath * 1.7) * 0.012, AXY, twist * 0.5);
-      rot(B.head, AXX, -(lean + tip) * 0.7 + pitch * 0.3 * a);
+      // (the head keeps the eyes level through the trunk's lean, then takes its own snap)
+      rot(B.head, AXX, -(lean + tip) * 0.7 + pitch * 0.3 * a + SP.nod.x, AXY, SP.turn.x - roll * 0.3);
 
       wrapper.updateMatrixWorld(true);
       // the chest as it is now, in the root's frame
@@ -349,9 +395,13 @@ export function createModelSoldier(mats, variant = 0) {
       const hi = { p: V(0.06, 0.2, -0.2), pitch: pitch * 0.6, yaw: 0.0 };
       const pos = V(0, 0, 0).lerpVectors(lo.p, hi.p, a);
       pos.z += 0.035 * S.recoil;
+      // hit in the arm (or knocked down): the muzzle drops
+      const dip = Math.max(0, SP.dip.x);
+      pos.y -= dip * 0.14;
+      pos.z += dip * 0.04;
       pos.y += Math.sin(S.phase * 2) * 0.006 * A;
       pos.applyQuaternion(chestQ).add(chestP);
-      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil, lo.yaw * (1 - a), 0);
+      eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil - dip * 0.7, lo.yaw * (1 - a) + dip * 0.25, 0);
       rifle.position.copy(pos);
       rifle.quaternion.copy(chestQ).multiply(qa.setFromEuler(eul));
       rifle.updateMatrix();
@@ -375,6 +425,80 @@ export function createModelSoldier(mats, variant = 0) {
     flinch(side = 0) {
       S.hurt = 1;
       S.hurtDir = side;
+    },
+    /** His hit zones (hitzones.js). */
+    zones,
+    /**
+     * A round that did not kill him: how he takes it. zone (hitzones.js);
+     * side +1 his left, -1 his right (0 the middle); dir the round's way in
+     * the root's frame (x, z; he faces -z); k how hard it hits (1 a rifle
+     * round, 0.7 a pistol's, 2 and up a heavy rifle's or a load of buckshot).
+     * Returns how long it puts him off his aim (s).
+     */
+    react(zone, side, dir, k = 1) {
+      if (S.dead) return 0;
+      k = Math.min(3, Math.max(0.2, k));
+      // the round's way in his own frame: back (+) is along the root's +z, across (+) toward his left (root -x)
+      const back = Math.max(-0.3, dir.z), across = -dir.x;
+      const r = () => 0.8 + Math.random() * 0.4;
+      switch (zone) {
+        case "head":
+          // the head thrown back and round, the trunk after it
+          kick("nod", -back * 13 * k * r());
+          kick("turn", (side || across) * 5 * k * r());
+          kick("pitch", -back * 3 * k);
+          kick("knee", 1.5 * k, 0.35, 0.5);
+          kick("dip", 3, 0.8, 0.7);
+          return 0.9;
+        case "neck":
+          kick("nod", 4 * k * r());
+          kick("pitch", 2.5 * k);
+          kick("knee", 2 * k, 0.3, 0.6);
+          kick("dip", 3, 0.7, 0.8);
+          return 1;
+        case "chest":
+          // knocked back, turned by the side it came in on
+          kick("pitch", -back * 5.2 * k * r());
+          kick("twist", (side * back + across * 0.4) * 5 * k * r());
+          kick("roll", across * 1.4 * k);
+          if (k > 1.6) kick("knee", 2 * k, 0.55, 0.8), kick("dip", 3, 0.6, 0.6);
+          return 0.35 + 0.15 * k;
+        case "belly":
+        case "pelvis":
+          // doubles over
+          kick("pitch", (zone === "belly" ? 6.5 : 4.5) * k * r());
+          kick("knee", 2.4 * k, 0.25 + 0.2 * Math.min(1, Math.max(0, k - 0.5)), 0.55);
+          kick("twist", side * 1.5 * k);
+          kick("dip", 2, 0.45, 0.5);
+          return 0.55 + 0.15 * k;
+        case "arm":
+        case "forearm":
+          // spun round by it, the rifle down
+          kick("twist", (side * Math.max(0.3, back) + across * 0.3) * 6 * k * r());
+          kick("roll", side * 1.2 * k);
+          kick("dip", 5 * k, 0.9, zone === "arm" ? 0.9 : 0.7);
+          return 0.8 + 0.2 * k;
+        default: {
+          // a leg: it gives, down on that knee, the trunk over toward it
+          const leg = side >= 0 ? "kneeL" : "kneeR";
+          const down = zone === "foot" ? 0.5 : 0.75 + 0.25 * Math.min(1, Math.max(0, k - 0.6));
+          kick(leg, 6 * k, down, 0.7 + 0.35 * k);
+          kick("knee", 2 * k, 0.3, 0.6 + 0.3 * k);
+          kick("roll", side * 2.2 * k * r());
+          kick("pitch", 1.8 * k);
+          kick("dip", 2.5, 0.5, 0.6);
+          return 0.9 + 0.3 * k;
+        }
+      }
+    },
+    /** A blast he lived through: nearly thrown off his feet, away from it (dir in the root's frame). */
+    stun(dir, k = 1) {
+      if (S.dead) return;
+      kick("pitch", (dir.z > 0 ? -3 : 3) * k);
+      kick("roll", -dir.x * 3 * k);
+      kick("knee", 3 * k, 0.6, 0.9 * k);
+      kick("dip", 3, 0.9, 1);
+      kick("nod", 4 * (Math.random() - 0.5) * k);
     },
     /**
      * He falls. dir: the bullet's way in the root's frame (x, z); head: dropped
@@ -436,6 +560,7 @@ export function createModelSoldier(mats, variant = 0) {
       S.dead = false;
       S.fall = 0;
       S.death = null;
+      for (const k in SP) Object.assign(SP[k], { x: 0, v: 0, hold: 0, to: 0 });
       tilt.quaternion.identity();
       tilt.position.set(0, 0, 0);
       root.rotation.set(0, root.rotation.y, 0);

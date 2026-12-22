@@ -138,11 +138,25 @@ salen volando con las granadas y se empujan al andar. Las granadas rebotan y rue
 **Ragdoll**: al morir, cada enemigo pasa a ser un cuerpo físico de 12 piezas (pelvis, abdomen, pecho, cabeza,
 brazos, antebrazos, muslos y espinillas, unos 85 kg en total) unidas por articulaciones con su rango real:
 rodillas y codos que solo doblan hacia un lado, caderas y hombros con más giro hacia delante que hacia atrás,
-cuello y columna con poco juego. El impacto que lo mata empuja la parte alcanzada (cabeza, pecho o piernas,
-según el arma) y conserva la velocidad que llevaba si iba corriendo; cae doblando las rodillas, se queda
+cuello y columna con poco juego. El impacto que lo mata empuja la parte exacta alcanzada (con más fuerza
+cuanto más pesado es el calibre) y conserva la velocidad que llevaba si iba corriendo; cae doblando las rodillas, se queda
 apoyado contra un contenedor, rueda por el suelo. Las granadas lanzan los cuerpos, las balas los mueven, y su
 fusil cae aparte como un objeto más. Los cuerpos se quedan 45 s (o hasta que el soldado hace falta para la
 siguiente oleada: se recicla primero el que lleva más tiempo y está fuera de la vista).
+
+**Zonas de impacto**: cada enemigo lleva 17 cápsulas pegadas a sus huesos (cabeza, cuello, pecho y hombros,
+abdomen, pelvis, brazos, antebrazos, muslos, espinillas y pies) que siguen su postura de verdad: si se asoma
+solo el hombro, solo le das en el hombro, y los antebrazos tapan el pecho cuando apunta. El daño depende de
+la zona: cabeza como la cabeza del arma, cuello ×0,8 de ese daño, pecho ×1,08 del daño al torso, abdomen
+×0,95, pelvis ×0,9, brazos ×0,9 y antebrazos ×0,75 del daño a extremidades, muslos ×1,05, espinillas ×0,85 y
+pies ×0,6.
+
+**Reacción al impacto**: ningún impacto pasa sin efecto, y depende de la zona, del lado y del calibre. En el
+pecho se echa atrás y gira hacia el lado alcanzado; en el abdomen o la pelvis se dobla; en un brazo le hace
+girar y baja el fusil; en una pierna cae sobre esa rodilla un momento; en la cabeza (si sobrevive) le da un
+latigazo. Los calibres pesados (escopetas, tiradores, .50) lo ponen de rodillas. Mientras se recupera no
+dispara, va más lento y retrocede un paso por el golpe; un impacto en el brazo le obliga a volver a apuntar.
+Las granadas que no matan lo aturden y le doblan las rodillas.
 
 ## Jugar en el ordenador
 
@@ -227,7 +241,7 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
   `viewmodel.js` + `armsrig.js` + `grasp.js` (fusil y brazos en pantalla, agarre con colisión, recarga), `rifle.js` (el AR-15 y su mira),
   `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
-  humo, sangre, impactos, trazadoras), `physics.js` (el mundo físico, Rapier), `ragdoll.js` (los cuerpos de los caídos), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
+  humo, sangre, impactos, trazadoras), `physics.js` (el mundo físico, Rapier), `ragdoll.js` (los cuerpos de los caídos), `hitzones.js` (zonas de impacto), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
   cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),
@@ -239,7 +253,9 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `_vm.html` admite `&w=<arma>` (p. ej. `&w=m9&reload=0.9`) y `&shells=n` (recarga de escopeta);
   `_guns.html` (solo desarrollo) muestra las armas con sus piezas y miras.
 - `_rag.html` (solo desarrollo): un soldado y un contenedor para probar el ragdoll:
-  `__drop({ J: [0, 0, 25], at: "chest" | "head" | "legs", vel, blast })`, `__run(s)` y `__view("side")`.
+  `__drop({ J: [0, 0, 25], at: "chest" | "head" | "legs", vel, blast })`, `__run(s)` y `__view("side")`;
+  y las zonas y reacciones de un soldado vivo: `__stand({ aim })`, `__zones(true)` (las dibuja),
+  `__shoot([x, y, z], [x, y, z], k)`, `__live(s)` y `__look("side")`.
 - `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
   y `__view(...)` / `__game(...)` para verlo desde cualquier ángulo o desde la cámara del juego.
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento

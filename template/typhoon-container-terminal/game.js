@@ -12,6 +12,7 @@ import { WEAPON } from "./weapons.js";
 import * as THREE from "three";
 import { createModelSoldier, useRagdolls } from "./soldiermodel.js";
 import { GROUP } from "./physics.js";
+import { zoneDamage } from "./hitzones.js";
 import { gapTo } from "./engine.js";
 import { QUAY_Z } from "./structures.js";
 import { records } from "./records.js";
@@ -34,7 +35,6 @@ export const TUNE = {
 };
 const GRID = { cell: 1.2, x0: -190, x1: 190, z0: QUAY_Z + 1.2, z1: 70, r: 0.5 };
 const EYE_H = 1.42;
-const BODY = { headY: 1.70, headR: 0.15, torsoR: 0.27, torsoY0: 0.9, torsoY1: 1.52, legR: 0.19, legY0: 0.05, legY1: 0.9 };
 
 export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, physics, props = null, haptics = null, hero = null, lamps = null, doors = null, loadout = ["ar15", "g18"] }) {
   // ---- the guns carried: a primary and a sidearm; GUN is the one in the hands.
@@ -331,6 +331,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   }
   function activate(e) {
     e.alive = true;
+    e.kx = e.kz = 0;
     e.lx = e.lz = undefined;
     e.vx = e.vz = 0;
     e.hp = TUNE.enemyHP;
@@ -697,6 +698,14 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     // step (slides along solids; the others' bodies push him apart)
     const sp = e.stagger > 0 ? speed * 0.3 : speed;
     tmpV.set(e.x + moveX * sp * dt, 0, e.z + moveZ * sp * dt);
+    // a hit's shove, dying away
+    if (e.kx || e.kz) {
+      tmpV.x += e.kx * dt;
+      tmpV.z += e.kz * dt;
+      const f = Math.exp(-dt * 7);
+      e.kx = Math.abs(e.kx * f) < 0.01 ? 0 : e.kx * f;
+      e.kz = Math.abs(e.kz * f) < 0.01 ? 0 : e.kz * f;
+    }
     for (const o of enemies) {
       if (o === e || !o.alive) continue;
       const ox = tmpV.x - o.x, oz = tmpV.z - o.z, od = Math.hypot(ox, oz);
@@ -806,8 +815,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
         hud.hitMarker(true, false);
         sound.hitConfirm(true, false);
       } else {
-        e.sol.flinch(clamp(-lx * 2, -1, 1));
-        e.stagger = 0.8;
+        e.sol.stun(V(lx, 0, lz), Math.min(1.5, dmg / 40));
+        e.stagger = 0.8 + Math.min(0.8, dmg / 80);
+        e.kx = (e.kx || 0) + (bx / bl) * 1.2;
+        e.kz = (e.kz || 0) + (bz / bl) * 1.2;
         e.lastSeen.set(player.position.x, 0, player.position.z);
         e.repath = Math.min(e.repath, 0.3);
         hud.hitMarker(false, false);
@@ -828,29 +839,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   // ------------------------------------------------------------ the player's rifle
   let lastShotAt = -99;
   const rayOrigin = V(0, 0, 0), rayDir = V(0, 0, 0), hitP = V(0, 0, 0), muzzleW = V(0, 0, 0);
-  /** Ray against a vertical cylinder (no caps): returns t or -1 */
-  function rayCyl(o, d, cx, cz, r, y0, y1) {
-    const ox = o.x - cx, oz = o.z - cz;
-    const a = d.x * d.x + d.z * d.z;
-    if (a < 1e-9) return -1;
-    const b = ox * d.x + oz * d.z, c = ox * ox + oz * oz - r * r;
-    const disc = b * b - a * c;
-    if (disc < 0) return -1;
-    const sq = Math.sqrt(disc);
-    for (const t of [(-b - sq) / a, (-b + sq) / a]) {
-      if (t < 0) continue;
-      const y = o.y + d.y * t;
-      if (y >= y0 && y <= y1) return t;
-    }
-    return -1;
-  }
-  function raySphere(o, d, c, r) {
-    const ox = o.x - c.x, oy = o.y - c.y, oz = o.z - c.z;
-    const b = ox * d.x + oy * d.y + oz * d.z, cc = ox * ox + oy * oy + oz * oz - r * r;
-    const disc = b * b - cc;
-    if (disc < 0) return -1;
-    const t = -b - Math.sqrt(disc);
-    return t >= 0 ? t : -1;
+  /** Does a ray pass within r of c, ahead of its origin or from inside? */
+  function rayNear(o, d, c, r) {
+    const ox = c.x - o.x, oy = c.y - o.y, oz = c.z - o.z;
+    const t = ox * d.x + oy * d.y + oz * d.z;
+    const dd = ox * ox + oy * oy + oz * oz;
+    return dd <= r * r || (t > 0 && dd - t * t <= r * r);
   }
   const headC = V(0, 0, 0);
 
@@ -909,18 +903,20 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       }
     }
     if (rayDir.y < -1e-4 && -rayOrigin.y / rayDir.y < tBest) (tBest = -rayOrigin.y / rayDir.y), (surface = "ground");
-    let target = null, part = null;
+    // the soldiers: first a ball round each, then his own zones on his bones (hitzones.js)
+    let target = null, part = null, side = 0;
     for (const e of enemies) {
       if (!e.alive) continue;
       const dx = e.x - rayOrigin.x, dz = e.z - rayOrigin.z;
       if (dx * dx + dz * dz > (tBest + 2) * (tBest + 2)) continue;
-      headC.set(e.x, BODY.headY, e.z);
-      let t = raySphere(rayOrigin, rayDir, headC, BODY.headR);
-      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "head");
-      t = rayCyl(rayOrigin, rayDir, e.x, e.z, BODY.torsoR, BODY.torsoY0, BODY.torsoY1);
-      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "torso");
-      t = rayCyl(rayOrigin, rayDir, e.x, e.z, BODY.legR, BODY.legY0, BODY.legY1);
-      if (t >= 0 && t < tBest) (tBest = t), (target = e), (part = "legs");
+      headC.set(e.x, 1.0, e.z);
+      if (!rayNear(rayOrigin, rayDir, headC, 1.25)) continue;
+      // (just moved there, not yet drawn: his bones carried there first)
+      const rm = e.sol.root.matrixWorld.elements;
+      if (Math.abs(rm[12] - e.x) + Math.abs(rm[14] - e.z) > 0.3) e.sol.root.updateMatrixWorld(true), (e.posed = NaN);
+      const h = e.sol.zones.test(rayOrigin, rayDir, tBest, e.posed ?? S.time);
+      e.posed = S.time;
+      if (h) (tBest = h.t), (target = e), (part = h.zone), (side = h.side);
     }
     // the loose things on the apron (physprops.js): a round that meets one first pushes it
     const prop = props?.raycast(rayOrigin, rayDir, tBest);
@@ -940,8 +936,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     // effects and damage
     if (target) {
       S.hits++;
-      let dmg = part === "head" ? GUN.dmg[1] : part === "torso" ? GUN.dmg[0] : GUN.dmg[2];
-      dmg *= rnd(0.9, 1.1);
+      let dmg = zoneDamage(GUN.dmg, part) * rnd(0.9, 1.1);
       // a shotgun's pellets lose their punch with the distance
       if (pellets > 1) dmg *= clamp(1.3 - tBest / GUN.range, 0.2, 1);
       // through steel the round arrives slowed and tumbling
@@ -961,8 +956,17 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       const lx = rayDir.x * c - rayDir.z * sn, lz = rayDir.x * sn + rayDir.z * c;
       if (kill) killEnemy(target, V(lx, 0, lz), part === "head", { point: hitP.clone(), J: rayDir.clone().multiplyScalar(roundPush()) });
       else {
-        target.sol.flinch(clamp(-lx * 2, -1, 1));
-        target.stagger = 0.35;
+        // he takes it (soldiermodel.js react): by where it hit, which side, how heavy the round;
+        // on the trunk the side is where it went in, left (+) or right of his middle
+        if (!side) side = clamp(((hitP.x - target.x) * -c + (hitP.z - target.z) * sn) / 0.16, -1, 1);
+        const k = (GUN.dmg[0] / 35) * (through ? 0.6 : 1);
+        const off = target.sol.react(part, side, tmpA.set(lx, 0, lz), k);
+        target.stagger = Math.max(target.stagger, off);
+        target.aimT *= part === "arm" || part === "forearm" ? 0 : 0.4;
+        // and a step back along the round, less on the legs (they fold instead)
+        const shove = (/thigh|shin|foot/.test(part) ? 0.25 : 0.7) * Math.min(2.5, k);
+        target.kx = (target.kx || 0) + rayDir.x * shove;
+        target.kz = (target.kz || 0) + rayDir.z * shove;
         target.lastSeen.set(player.position.x, 0, player.position.z);
         target.sees = true;
         target.seeT = 0.5;
