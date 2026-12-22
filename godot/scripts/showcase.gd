@@ -71,6 +71,11 @@ func show_gun(id: String) -> void:
 	var box := AABB()
 	var first := true
 	for m in root.find_children("*", "MeshInstance3D", true, false):
+		var sm := (m as MeshInstance3D).material_override as ShaderMaterial
+		if sm and sm.shader == Optics.SHADER:
+			sm = sm.duplicate()
+			sm.set_shader_parameter("studio", 1.0)
+			m.material_override = sm
 		var t := Transform3D.IDENTITY
 		var k: Node = m
 		while k != null and k is Node3D:

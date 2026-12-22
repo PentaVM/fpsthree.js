@@ -25,7 +25,7 @@ const GUNS_2 := [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 
 
 # key: [default, section, label, choices | [min, max, step, format]]
 static var SPEC := {
-	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · niebla volumétrica y reflejos (Forward+)"], ["alta", "Alta · motor móvil, más ligero"]]],
+	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
 	"resolution": [1.0, "Gráficos", "Resolución de la escena", [0.6, 1.5, 0.05, "%"]],
 	"sharpen": [0.8, "Gráficos", "Nitidez", [0.0, 2.0, 0.05, "%"]],
 	"brightness": [0.0, "Gráficos", "Brillo", [-1.0, 1.5, 0.05, "ev"]],

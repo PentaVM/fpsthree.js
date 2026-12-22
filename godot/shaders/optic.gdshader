@@ -4,6 +4,7 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled, cull_disabled, depth_draw_never;
 global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
+uniform float studio = 0.0; // 1: on the arsenal's turntable, a world of its own (showcase.gd)
 uniform int kind = 0;
 uniform float aim = 0.0;
 uniform float radius = 0.015;
@@ -52,7 +53,7 @@ void fragment() {
 		// a breath of the coating's colour and the light that gathers at the glass's edge
 		vec3 haze = vec3(0.012, 0.02, 0.022) * smoothstep(0.2, 1.0, r);
 		float a = max(max(ink, rim), dt * 0.6);
-		ALBEDO = (mix(glass * K * 0.35, lit * gain * (dt + halo) * 0.35 + haze * K, aim)) * g_pre;
+		ALBEDO = (mix(glass * K * 0.35, lit * gain * (dt + halo) * 0.35 + haze * K, aim)) * mix(g_pre, 1.0, studio);
 		ALPHA = mix(1.0, clamp(a + 0.05 * r, 0.0, 1.0), aim);
 	} else if (kind == 1 || kind == 3) {
 		float f = fwidth(r);
@@ -73,11 +74,11 @@ void fragment() {
 		float l = max(max(ring, dt), tick);
 		float a = clamp((l + glow) * aim, 0.0, 1.0);
 		if (a < 0.004) discard;
-		ALBEDO = (lit * gain * 0.75) * g_pre;
+		ALBEDO = (lit * gain * 0.75) * mix(g_pre, 1.0, studio);
 		ALPHA = a;
 	} else {
 		if (r > 1.0) discard;
-		ALBEDO = (vec3(0.006, 0.012, 0.016) + vec3(0.05, 0.03, 0.08) * fr * fr + vec3(0.02, 0.05, 0.03) * smoothstep(0.3, 0.9, r)) * g_pre;
+		ALBEDO = (vec3(0.006, 0.012, 0.016) + vec3(0.05, 0.03, 0.08) * fr * fr + vec3(0.02, 0.05, 0.03) * smoothstep(0.3, 0.9, r)) * mix(g_pre, 1.0, studio);
 		ALBEDO *= K * 0.5;
 		ALPHA = 1.0 - smoothstep(0.3, 0.8, aim); // (at the eye it is what is looked through)
 	}
