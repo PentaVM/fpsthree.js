@@ -73,6 +73,7 @@ body.touch .hud-ammo { right: auto; left: 50%; transform: translateX(-50%); text
 .hud-marker i:nth-child(4) { transform: translate(7px,15px) rotate(45deg); }
 .hud-marker.kill i { background: #ff5a3c; width: 13px; }
 .hud-marker.head i { background: #ffd34a; }
+.hud-marker.armour i { background: #8fc3ff; width: 7px; }
 .hud-vignette { position: absolute; inset: 0; opacity: 0; background: radial-gradient(ellipse at center, rgba(120,0,0,0) 45%, rgba(150,10,5,.75) 100%); }
 .hud-arcs { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 .hud-arcs .arc { position: absolute; left: -90px; top: -90px; width: 180px; height: 180px; opacity: 0; }

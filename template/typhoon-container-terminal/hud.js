@@ -466,8 +466,9 @@ export function createHud({ root, player, onFire, onAim, onReload, onRestart, on
       reticle.style.opacity = String(Math.max(0, 1 - aimAmount * 1.6) * 0.9);
       reticle.style.setProperty("--g", spreadPx.toFixed(1) + "px");
     },
-    hitMarker(kill, head) {
-      marker.className = "hud-marker on" + (kill ? " kill" : "") + (head ? " head" : "");
+    /** A hit: kill, head (a headshot), armour (stopped by a helmet or a plate). */
+    hitMarker(kill, head, armour = false) {
+      marker.className = "hud-marker on" + (kill ? " kill" : "") + (head ? " head" : "") + (armour ? " armour" : "");
       markT = markLen = kill ? 0.5 : head ? 0.3 : 0.22;
       if (kill) {
         streak = hudT - lastKillT < 4 ? streak + 1 : 1;

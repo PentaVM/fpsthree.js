@@ -104,20 +104,22 @@ window.__stand = (o = {}) => {
   return true;
 };
 let standAim = 1;
-window.__shoot = (from, at, k = 1) => {
+window.__shoot = (from, at, k = 1, caliber = "5.56") => {
   sol.root.updateMatrixWorld(true);
   const o = V(...from), d = V(...at).sub(o).normalize();
   const h = sol.zones.test(o, d, 100, Math.random());
   if (!h) return null;
+  // his helmet or a plate first (armor.js)
+  const a = sol.armor.take(h.part, h.normal, d, caliber);
   const yaw = sol.root.rotation.y, c = Math.cos(yaw), sn = Math.sin(yaw);
   const lx = d.x * c - d.z * sn, lz = d.x * sn + d.z * c;
   const p = sol.root.position;
   const side = h.side || Math.max(-1, Math.min(1, ((h.point.x - p.x) * -c + (h.point.z - p.z) * sn) / 0.16));
-  const off = sol.react(h.zone, side, V(lx, 0, lz), k);
-  return { zone: h.zone, side: +side.toFixed(2), t: +h.t.toFixed(3), off: +off.toFixed(2) };
+  const off = sol.react(h.zone, side, V(lx, 0, lz), k * (a?.stopped ? 0.75 : 1));
+  return { zone: h.zone, part: h.part, side: +side.toFixed(2), t: +h.t.toFixed(3), off: +off.toFixed(2), armour: a, helmet: sol.armor.helmet, plates: sol.armor.plates.slice() };
 };
 window.__live = (secs = 0.2, aim = standAim) => {
-  for (let t = 0; t < secs - 1e-9; t += 1 / 60) sol.update(1 / 60, { speed: 0, aim, pitch: 0 });
+  for (let t = 0; t < secs - 1e-9; t += 1 / 60) physics.step(1 / 60), sol.update(1 / 60, { speed: 0, aim, pitch: 0 });
   sol.root.updateMatrixWorld(true);
   if (zoneMeshes.length) window.__zones(true);
 };

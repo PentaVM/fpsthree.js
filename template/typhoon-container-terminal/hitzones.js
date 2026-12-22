@@ -83,7 +83,7 @@ export function createHitZones(R, armL, armR, inner) {
   const pin = (b, p) => ({ b, l: p.clone().applyMatrix4(inv.copy(b.matrixWorld).invert()) });
   const caps = [];
   /** A capsule (or a ball, a = b) of zone `zone`, its ends carried by bones ba and bb. */
-  const cap = (zone, side, ba, pa, bb, pb, r) => caps.push({ zone, side, a: pin(ba, pa), b: pin(bb, pb), r, A: new THREE.Vector3(), B: new THREE.Vector3() });
+  const cap = (zone, side, ba, pa, bb, pb, r, part = zone) => caps.push({ zone, part, side, a: pin(ba, pa), b: pin(bb, pb), r, A: new THREE.Vector3(), B: new THREE.Vector3() });
 
   const hip = at(B.hip), waist = at(B.waist), sp2 = at(B.sp2), head = at(B.head);
   const thL = at(B.thighL), thR = at(B.thighR), caL = at(B.calfL), caR = at(B.calfR), ftL = at(B.footL), ftR = at(B.footR);
@@ -95,7 +95,7 @@ export function createHitZones(R, armL, armR, inner) {
   cap("head", 0, B.head, skull, B.head, skull, 0.118);
   cap("neck", 0, B.sp2, off(neckBase, 0.02, 0), B.head, off(head, 0.03, 0), 0.062);
   cap("chest", 0, B.sp2, off(sp2, 0, 0.02), B.sp2, off(neckBase, -0.01, 0.01), 0.165);
-  cap("chest", 0, B.sp2, off(sL, 0.01, 0), B.sp2, off(sR, 0.01, 0), 0.09);
+  cap("chest", 0, B.sp2, off(sL, 0.01, 0), B.sp2, off(sR, 0.01, 0), 0.09, "shoulders");
   cap("belly", 0, B.waist, off(waist, 0, 0.02), B.sp2, off(sp2, -0.02, 0.02), 0.15);
   cap("pelvis", 0, B.hip, hip, B.waist, waist, 0.14);
   cap("pelvis", 0, B.hip, off(thL, 0.02, 0), B.hip, off(thR, 0.02, 0), 0.115);
@@ -110,7 +110,9 @@ export function createHitZones(R, armL, armR, inner) {
   }
 
   let posedAt = -1;
-  const hit = { t: 0, zone: "", side: 0, point: new THREE.Vector3() };
+  // part: which capsule ("shoulders" of the chest's two); normal: out from its axis at the point
+  const hit = { t: 0, zone: "", part: "", side: 0, point: new THREE.Vector3(), normal: new THREE.Vector3() };
+  const ab = new THREE.Vector3();
   return {
     caps,
     /** Carry the capsules to the pose drawn now (once per stamp). */
@@ -122,7 +124,7 @@ export function createHitZones(R, armL, armR, inner) {
         c.B.copy(c.b.l).applyMatrix4(c.b.b.matrixWorld);
       }
     },
-    /** The first zone along a ray (o, unit d) nearer than maxT: { t, zone, side, point } (reused), or null. */
+    /** The first zone along a ray (o, unit d) nearer than maxT: { t, zone, part, side, point, normal } (reused), or null. */
     test(o, d, maxT, stamp) {
       this.pose(stamp);
       let best = maxT, found = null;
@@ -133,8 +135,14 @@ export function createHitZones(R, armL, armR, inner) {
       if (!found) return null;
       hit.t = best;
       hit.zone = found.zone;
+      hit.part = found.part;
       hit.side = found.side;
       hit.point.copy(o).addScaledVector(d, best);
+      // the nearest point of the axis, and out from it
+      ab.subVectors(found.B, found.A);
+      const L = ab.lengthSq();
+      const u = L > 1e-9 ? Math.min(1, Math.max(0, hit.normal.subVectors(hit.point, found.A).dot(ab) / L)) : 0;
+      hit.normal.copy(found.A).addScaledVector(ab, u).sub(hit.point).negate().normalize();
       return hit;
     },
   };

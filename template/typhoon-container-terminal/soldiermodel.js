@@ -19,6 +19,7 @@ import { armFromBones, solveArm, POSE0 } from "./armsrig.js";
 import { measureHand } from "./grasp.js";
 import { createRagdoll } from "./ragdoll.js";
 import { createHitZones } from "./hitzones.js";
+import { createArmor } from "./armor.js";
 import { GROUP, groups } from "./physics.js";
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
@@ -276,6 +277,16 @@ export function createModelSoldier(mats, variant = 0) {
   const restHip = restPos.get(B.hip).clone();
   // where he can be hit (hitzones.js), on his bones as drawn
   const zones = createHitZones(R, armL, armR, inner);
+  // his helmet and plates (armor.js)
+  const armor = createArmor({ inner, head: B.head, root, physics: () => PHYS });
+  /** Near or far model shown, and the helmet only while he wears it. */
+  function showDetail() {
+    const { near, far: lo } = inner.userData.detail;
+    const far = farNow && lo.length > 0;
+    for (const o of near) o.visible = !far;
+    for (const o of lo) o.visible = far;
+    if (!armor.helmet) for (const m of armor.meshes) m.visible = false;
+  }
 
   // his rifle: the same model, without the riflescope or the suppressor (his shots are loud and bright)
   const rifle = createRifle(mats, { scope: false, suppressor: false });
@@ -340,11 +351,10 @@ export function createModelSoldier(mats, variant = 0) {
     detail(far) {
       if (far === farNow) return;
       farNow = far;
-      const { near, far: lo } = inner.userData.detail;
-      if (!lo.length) return;
-      for (const o of near) o.visible = !far;
-      for (const o of lo) o.visible = far;
+      showDetail();
     },
+    /** His helmet and plates (armor.js). */
+    armor,
     get far() {
       return farNow;
     },
@@ -561,6 +571,8 @@ export function createModelSoldier(mats, variant = 0) {
       S.fall = 0;
       S.death = null;
       for (const k in SP) Object.assign(SP[k], { x: 0, v: 0, hold: 0, to: 0 });
+      armor.reset();
+      showDetail();
       tilt.quaternion.identity();
       tilt.position.set(0, 0, 0);
       root.rotation.set(0, root.rotation.y, 0);

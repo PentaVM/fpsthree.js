@@ -158,6 +158,24 @@ latigazo. Los calibres pesados (escopetas, tiradores, .50) lo ponen de rodillas.
 dispara, va más lento y retrocede un paso por el golpe; un impacto en el brazo le obliga a volver a apuntar.
 Las granadas que no matan lo aturden y le doblan las rodillas.
 
+**Casco y chaleco**: el casco (nivel IIIA) cubre la parte de arriba, la nuca y los lados de la cabeza, no la
+cara; el chaleco lleva una placa delante y otra detrás (nivel III) sobre el pecho, no en los hombros, los
+costados ni el abdomen. Lo que paran depende del calibre:
+
+| Munición | Casco | Placa | Placa rota |
+|---|---|---|---|
+| Pistola 9 mm y .45 | la para | la para | pasa (60 % del daño) |
+| Escopeta (perdigones) | la para | la para | la para |
+| .50 AE (Desert Eagle) | pasa 1 de cada 3 (70 %) | la para | pasa (70 %) |
+| Fusil 5.56 | pasa (85 %) | la para y se agrieta | pasa (80 %) |
+| Fusil 7.62 | pasa (90 %) | la para y se agrieta más | pasa (85 %) |
+| .50 BMG (M82) | pasa | la atraviesa y la rompe | pasa |
+
+Lo que se para salta en chispas con un golpe metálico y aun así hace daño contuso (entre un 10 % y un 40 %) y
+lo echa atrás; la marca de impacto sale azul. Cada placa aguanta unas dos balas de fusil antes de romperse
+(aviso «PLACA ROTA»). Un impacto en el casco puede arrancárselo: sale volando como objeto físico y desde
+entonces la cabeza queda al descubierto.
+
 ## Jugar en el ordenador
 
 ```bash
@@ -241,7 +259,7 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `template/typhoon-container-terminal/` el juego: `main.js` (render y cableado), `game.js` (combate, IA, oleadas),
   `viewmodel.js` + `armsrig.js` + `grasp.js` (fusil y brazos en pantalla, agarre con colisión, recarga), `rifle.js` (el AR-15 y su mira),
   `soldiermodel.js` (enemigos, cuerpo del jugador y brazos), `effects.js` (casquillos, cargadores, chispas,
-  humo, sangre, impactos, trazadoras), `physics.js` (el mundo físico, Rapier), `ragdoll.js` (los cuerpos de los caídos), `hitzones.js` (zonas de impacto), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
+  humo, sangre, impactos, trazadoras), `physics.js` (el mundo físico, Rapier), `ragdoll.js` (los cuerpos de los caídos), `hitzones.js` (zonas de impacto), `armor.js` (casco y placas), `physprops.js` (objetos con física), `minimap.js` (minimapa), `settings.js` + `menu.js` (ajustes), `aimassist.js` (asistencia de apuntado), `haptics.js` (vibración), `bench.js` (prueba de rendimiento), `player.js` (movimiento y
   cámara dinámica), `actors.js` (materiales y fogonazos), `hud.js` (interfaz y controles
   táctiles), `gunsound.js` (disparos sintetizados), `assets/*.glb` (modelos).
 - `locomotion.js` + `assets/locomotion.json` (animaciones de captura de movimiento del personaje),

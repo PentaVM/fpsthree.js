@@ -846,7 +846,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     const dd = ox * ox + oy * oy + oz * oz;
     return dd <= r * r || (t > 0 && dd - t * t <= r * r);
   }
-  const headC = V(0, 0, 0);
+  const headC = V(0, 0, 0), hitN = V(0, 0, 0);
 
   function fireRound() {
     S.mag--;
@@ -904,7 +904,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     }
     if (rayDir.y < -1e-4 && -rayOrigin.y / rayDir.y < tBest) (tBest = -rayOrigin.y / rayDir.y), (surface = "ground");
     // the soldiers: first a ball round each, then his own zones on his bones (hitzones.js)
-    let target = null, part = null, side = 0;
+    let target = null, part = null, side = 0, cap = null;
     for (const e of enemies) {
       if (!e.alive) continue;
       const dx = e.x - rayOrigin.x, dz = e.z - rayOrigin.z;
@@ -916,7 +916,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       if (Math.abs(rm[12] - e.x) + Math.abs(rm[14] - e.z) > 0.3) e.sol.root.updateMatrixWorld(true), (e.posed = NaN);
       const h = e.sol.zones.test(rayOrigin, rayDir, tBest, e.posed ?? S.time);
       e.posed = S.time;
-      if (h) (tBest = h.t), (target = e), (part = h.zone), (side = h.side);
+      if (h) (tBest = h.t), (target = e), (part = h.zone), (side = h.side), (cap = h.part), hitN.copy(h.normal);
     }
     // the loose things on the apron (physprops.js): a round that meets one first pushes it
     const prop = props?.raycast(rayOrigin, rayDir, tBest);
@@ -936,7 +936,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     // effects and damage
     if (target) {
       S.hits++;
-      let dmg = zoneDamage(GUN.dmg, part) * rnd(0.9, 1.1);
+      // his helmet or a plate (armor.js): stopped, or through with less
+      const armour = target.sol.armor.take(cap, hitN, rayDir, GUN.caliber);
+      const stopped = !!armour?.stopped;
+      let dmg = zoneDamage(GUN.dmg, part) * rnd(0.9, 1.1) * (armour ? armour.keep : 1);
       // a shotgun's pellets lose their punch with the distance
       if (pellets > 1) dmg *= clamp(1.3 - tBest / GUN.range, 0.2, 1);
       // through steel the round arrives slowed and tumbling
@@ -944,22 +947,31 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       if (through) dmg *= 0.55;
       if (target.hp - dmg <= 0) (through && S.wallbangs++), (player.slideAmount > 0.2 && S.slideKills++);
       target.hp -= dmg;
-      fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
-      if (i < 3) sound.impact(tBest, panFor(target.x, target.z), "body");
+      if (stopped) {
+        // sparks off the steel, a clang, and maybe a whine away
+        fx.impact(hitP, hitN, "metal", rayDir);
+        if (i < 3) sound.impact(tBest, panFor(target.x, target.z), "metal");
+        if (i === 0 && Math.random() < 0.4) sound.ricochet(panFor(target.x, target.z), tBest);
+      } else {
+        fx.impact(hitP, tmpV.copy(rayDir).negate(), part === "head" ? "head" : "body", rayDir);
+        if (i < 3) sound.impact(tBest, panFor(target.x, target.z), "body");
+      }
       const kill = target.hp <= 0;
-      hud.hitMarker(kill, part === "head");
-      sound.hitConfirm(kill, part === "head");
-      haptics?.hit(kill, part === "head");
-      if (part === "head") S.headshots += kill ? 1 : 0;
+      const headshot = part === "head" && !stopped;
+      hud.hitMarker(kill, headshot, stopped && !kill);
+      sound.hitConfirm(kill, headshot);
+      haptics?.hit(kill, headshot);
+      if (headshot) S.headshots += kill ? 1 : 0;
+      if (armour?.cracked && i === 0) hud.toast("PLACA ROTA", 0.9);
       // the bullet's way in his own frame, and the side it came from
       const c = Math.cos(target.yaw), sn = Math.sin(target.yaw);
       const lx = rayDir.x * c - rayDir.z * sn, lz = rayDir.x * sn + rayDir.z * c;
-      if (kill) killEnemy(target, V(lx, 0, lz), part === "head", { point: hitP.clone(), J: rayDir.clone().multiplyScalar(roundPush()) });
+      if (kill) killEnemy(target, V(lx, 0, lz), headshot, { point: hitP.clone(), J: rayDir.clone().multiplyScalar(roundPush()) });
       else {
         // he takes it (soldiermodel.js react): by where it hit, which side, how heavy the round;
         // on the trunk the side is where it went in, left (+) or right of his middle
         if (!side) side = clamp(((hitP.x - target.x) * -c + (hitP.z - target.z) * sn) / 0.16, -1, 1);
-        const k = (GUN.dmg[0] / 35) * (through ? 0.6 : 1);
+        const k = (GUN.dmg[0] / 35) * (through ? 0.6 : 1) * (stopped ? 0.75 : 1);
         const off = target.sol.react(part, side, tmpA.set(lx, 0, lz), k);
         target.stagger = Math.max(target.stagger, off);
         target.aimT *= part === "arm" || part === "forearm" ? 0 : 0.4;
