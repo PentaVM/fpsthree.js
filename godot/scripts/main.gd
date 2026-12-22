@@ -49,6 +49,12 @@ func _ready() -> void:
 	sm.set_shader_parameter("mast_col", mc)
 	sm.set_shader_parameter("env_gain", float(args.get("envg", "2.5")))
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
+	if not args.has("norain"):
+		var rain := Node3D.new()
+		rain.set_script(preload("res://scripts/rain.gd"))
+		rain.name = "Rain"
+		add_child(rain)
+		rain.setup(mobile)
 	var mirror := preload("res://scripts/mirror.gd").new()
 	mirror.name = "Mirror"
 	add_child(mirror)
