@@ -278,6 +278,12 @@ void fragment() {
   n2 *= mix(0.2, 1.0, nfade);
   tt_rough = min(1.0, tt_rough + (1.0 - nfade) * 0.08);
   n2 += (tt_hash22(pc) - 0.5) * 0.07 * pav * pfade;
+  // looked down on from close by, the stones of the surface stand through the film and the
+  // drops keep it in slopes: a flood overhead glares off it as broken sparks, not one ball
+  float tt_down = smoothstep(0.2, 0.7, normalize(CAMERA_POSITION_WORLD - vWp).y) * damp;
+  vec2 grit = TT_N(p * 23.0).gb + TT_N(p.yx * 57.0 + 0.37).gb - 1.0;
+  n2 += (bump * 0.25 + grit * 0.3) * tt_down * nfade * (1.0 - 0.65 * tt_puddle);
+  tt_rough = max(tt_rough, 0.3 * g_rain * tt_down);
   tt_nofs = vec3(n2.x, 0.0, n2.y);
 }
 	ALBEDO = dc;
@@ -288,7 +294,9 @@ void fragment() {
   // vertically as roughness rises, like lights on wet tarmac
   vec4 mc = mirror_vp * vec4(vWp, 1.0);
   vec2 uv = mc.xy / mc.w * 0.5 + 0.5; uv.y = 1.0 - uv.y;
-  uv += tt_nofs.xz * vec2(0.05, 0.16) + tt_hit * vec2(0.01, 0.025);
+  // (looked down on, the same ripple throws the reflection much further aside)
+  float steep = smoothstep(0.3, 0.8, normalize(CAMERA_POSITION_WORLD - vWp).y);
+  uv += (tt_nofs.xz * vec2(0.05, 0.16) + tt_hit * vec2(0.01, 0.025)) * mix(vec2(1.0), vec2(3.0, 1.5), steep);
   // rain hammering a puddle never leaves a clean mirror: over a 1/30 s
   // exposure the rings average into the same vertical smear as wet concrete
   float rr = max(tt_rough, tt_puddle * g_rain * 0.2);
@@ -298,9 +306,13 @@ void fragment() {
   // the surface texture
   float stretch = 0.05 + rr * 0.5;
   float brk = 0.6 + 0.8 * TT_N(vWp.xz * vec2(3.0, 0.8)).g;
+  // from above, a lamp's own glare on the water comes from its light (the sparks it strikes
+  // on the wet stones): its picture here is held down, or it would be there twice, as a ball
+  float most = exp(mix(6.0, -1.2, steep)) * g_pre;
   for (int i = 0; i < 10; i++) {
     float o = (float(i) / 9.0 - 0.35) * stretch * brk;
-    refl += texture(mirror_tex, uv + vec2(0.0, -o)).rgb;
+    vec3 c = texture(mirror_tex, uv + vec2(0.0, -o)).rgb;
+    refl += c * min(1.0, most / max(max(c.r, c.g), max(c.b, 1e-5)));
   }
   refl /= 10.0;
   // wind ripples cut each streak into short bright dashes that crawl
@@ -314,7 +326,8 @@ void fragment() {
 	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
 	float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
-	EMISSION = tt_refl / g_pre * mix(fr, 1.0, 0.25) * mix(0.25, 1.0, gloss);
+	// (the web's floor under it, for the lights far off; from above, water gives back what it does: little)
+	EMISSION = tt_refl / g_pre * mix(fr, 1.0, 0.25 * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
 	SPECULAR = 0.35;
 }

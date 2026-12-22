@@ -69,7 +69,7 @@ func _ready() -> void:
 	var doors := _add(Doors.new(), "Doors") as Doors
 	doors.setup(world)
 	var props := _add(Props.new(), "Props") as Props
-	props.setup()
+	props.setup(world.loose)
 	if not args.has("norain"):
 		(_add(Rain.new(), "Rain") as Rain).setup(world)
 	mirror = preload("res://scripts/mirror.gd").new()

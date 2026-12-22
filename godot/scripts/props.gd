@@ -2,7 +2,8 @@ class_name Props
 extends Node3D
 ## Loose things on the apron that answer to the world (the web game's physprops.js on
 ## Jolt): traffic cones, steel drums, wooden crates, jerrycans, each with its real shape,
-## weight, balance and grip. Rounds, blasts, bodies and boots move them.
+## weight, balance and grip. Rounds, blasts, bodies and boots move them. What the yard's own
+## furniture had standing or lying loose (world.gd LOOSE) is one of them too: no cone is a picture.
 
 const SPOTS := [
 	["cone", 34.5, -6.2, 0.3, false], ["cone", 33.8, -2.9, 1.2, false], ["cone", 31.0, -6.6, 2.0, false],
@@ -11,7 +12,7 @@ const SPOTS := [
 	["crate", 26.0, -3.0, 0.15, false], ["crate", 16.0, -6.8, -0.4, false], ["crate", 15.4, -2.4, 0.9, false],
 	["can", 33.0, -7.1, 0.5, false], ["can", 18.5, -2.0, 2.2, false], ["can", 28.0, -6.2, 1.4, true],
 ]
-const HIT := {"cone": "plastic", "drum": "metal", "crate": "wood", "can": "metal"}
+const HIT := {"cone": "plastic", "drum": "metal", "crate": "wood", "can": "metal", "pallet": "wood", "chock": "plastic"}
 
 var bodies: Array[RigidBody3D] = []
 static var _paint: Shader
@@ -61,7 +62,7 @@ static func bbox(s: Vector3) -> BoxMesh:
 	b.size = s
 	return b
 
-static func make(kind: String) -> RigidBody3D:
+static func make(kind: String, tint := Color.TRANSPARENT) -> RigidBody3D:
 	var rb := RigidBody3D.new()
 	rb.collision_layer = Phys.PROP
 	rb.collision_mask = 0xFFFF & ~Phys.CASE
@@ -104,7 +105,7 @@ static func make(kind: String) -> RigidBody3D:
 		"drum":
 			var r := 0.29
 			var h := 0.44
-			var c: Color = [Color(0.12, 0.31, 0.54), Color(0.54, 0.137, 0.094), Color(0.18, 0.35, 0.16)].pick_random()
+			var c: Color = [Color(0.12, 0.31, 0.54), Color(0.54, 0.137, 0.094), Color(0.18, 0.35, 0.16)].pick_random() if tint.a == 0.0 else tint
 			var m := paint(c, 0.42, 0.25, 0.9, 0.7)
 			var hoop := func(y: float) -> Array: return [[r, y - 0.022], [r + 0.006, y - 0.012], [r + 0.012, y], [r + 0.006, y + 0.012], [r, y + 0.022]]
 			var prof := [[0.0, -h + 0.02], [r - 0.02, -h + 0.02], [r - 0.012, -h], [r + 0.003, -h], [r + 0.006, -h + 0.012], [r, -h + 0.024]]
@@ -171,6 +172,62 @@ static func make(kind: String) -> RigidBody3D:
 			rb.continuous_cd = true
 			pm.bounce = 0.25
 			pm.friction = 0.6
+		"pallet": # EUR, 1200 x 800 x 144: five deck boards on three stringers, nine blocks, three boards under
+			var w := paint(Color(0.5, 0.37, 0.23), 0.85, 0.0, 0.0, 0.8, 1.0)
+			var dark := paint(Color(0.42, 0.3, 0.18), 0.88, 0.0, 0.0, 0.9, 1.0)
+			var y0 := -0.072
+			for q in [[-0.3275, 0.145], [-0.164, 0.1], [0.0, 0.145], [0.164, 0.1], [0.3275, 0.145]]:
+				_mesh(rb, _rounded(Vector3(1.2, 0.022, q[1]), 0.003), w, Vector3(0, y0 + 0.133, q[0]))
+			for x in [-0.5275, 0.0, 0.5275]:
+				_mesh(rb, _rounded(Vector3(0.145, 0.022, 0.8), 0.003), w, Vector3(x, y0 + 0.111, 0))
+				for z in [-0.3275, 0.0, 0.3275]:
+					_mesh(rb, _rounded(Vector3(0.145, 0.078, 0.145 if z == 0.0 else 0.1), 0.003), dark, Vector3(x, y0 + 0.061, z))
+			for z in [-0.35, 0.0, 0.35]:
+				_mesh(rb, _rounded(Vector3(1.2, 0.022, 0.145 if z == 0.0 else 0.1), 0.003), w, Vector3(0, y0 + 0.011, z))
+			var b := BoxShape3D.new()
+			b.size = Vector3(1.2, 0.144, 0.8)
+			cs.shape = b
+			rb.mass = 22.0
+			rb.inertia = Vector3(1.21, 3.8, 2.68)
+			pm.bounce = 0.08
+			pm.friction = 0.75
+		"chock": # a lorry's wheel chock: a moulded wedge with a curved face
+			var prof := [Vector2(0, 0), Vector2(0.42, 0), Vector2(0.42, 0.05), Vector2(0.37, 0.24), Vector2(0.31, 0.24), Vector2(0.2, 0.13), Vector2(0.1, 0.06), Vector2(0, 0.03)]
+			var mid := Vector2(0.24, 0.09)
+			var st := SurfaceTool.new()
+			st.begin(Mesh.PRIMITIVE_TRIANGLES)
+			st.set_smooth_group(-1)
+			var quad := func(a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+				for v: Vector3 in [a, b, c, a, c, d]:
+					st.set_uv(Vector2(v.x, v.y))
+					st.add_vertex(v)
+			var hull := PackedVector3Array()
+			for i in prof.size():
+				var a: Vector2 = prof[i] - mid
+				var b: Vector2 = prof[(i + 1) % prof.size()] - mid
+				quad.call(Vector3(a.x, a.y, 0.1), Vector3(a.x, a.y, -0.1), Vector3(b.x, b.y, -0.1), Vector3(b.x, b.y, 0.1))
+				hull.append(Vector3(a.x, a.y, 0.1))
+				hull.append(Vector3(a.x, a.y, -0.1))
+			var tris := Geometry2D.triangulate_polygon(PackedVector2Array(prof))
+			for s in [-1.0, 1.0]:
+				for k in range(0, tris.size(), 3):
+					var t: Array = [prof[tris[k]] - mid, prof[tris[k + 1]] - mid, prof[tris[k + 2]] - mid]
+					if ((t[1] - t[0]).cross(t[2] - t[0]) > 0.0) == (s > 0.0): # (clockwise from outside)
+						t.reverse()
+					for v: Vector2 in t:
+						st.set_uv(v)
+						st.add_vertex(Vector3(v.x, v.y, s * 0.1))
+			st.generate_normals()
+			_mesh(rb, st.commit(), paint(Color(0.8, 0.58, 0.06), 0.5, 0.0, 0.3, 0.8))
+			_mesh(rb, lathe([[0.03, -0.103], [0.03, 0.103], [0.0, 0.103]], 24), paint(Color(0.03, 0.03, 0.03), 0.8), Vector3(0.33 - mid.x, 0.1 - mid.y, 0), Basis(Vector3.RIGHT, PI / 2))
+			var h := ConvexPolygonShape3D.new()
+			h.points = hull
+			cs.shape = h
+			rb.mass = 5.0
+			rb.inertia = Vector3(0.04, 0.08, 0.08)
+			rb.continuous_cd = true
+			pm.bounce = 0.15
+			pm.friction = 0.85
 	rb.add_child(cs)
 	rb.set_meta("prop", kind)
 	rb.set_meta("hit", HIT[kind])
@@ -207,9 +264,9 @@ static func _rounded(s: Vector3, r: float) -> ArrayMesh:
 						st.add_vertex(q[0])
 	return st.commit()
 
-func setup() -> void:
-	for s in SPOTS:
-		var rb := make(s[0])
+func setup(loose: Array = []) -> void:
+	for s: Array in SPOTS + loose:
+		var rb := make(s[0], s[2] if s[1] is Transform3D else Color.TRANSPARENT)
 		add_child(rb)
 		bodies.append(rb)
 		rb.set_meta("home", s)
@@ -218,12 +275,16 @@ func setup() -> void:
 
 func place(rb: RigidBody3D) -> void:
 	var s: Array = rb.get_meta("home")
+	rb.linear_velocity = Vector3.ZERO
+	rb.angular_velocity = Vector3.ZERO
+	if s[1] is Transform3D:
+		rb.global_transform = s[1]
+		rb.reset_physics_interpolation()
+		return
 	var b := Basis.from_euler(Vector3(PI / 2 if s[4] else 0.0, s[3], 0))
 	var low := {"cone": 0.2, "drum": 0.44, "crate": 0.24, "can": 0.235}
 	var lie := {"cone": 0.2, "drum": 0.3, "crate": 0.24, "can": 0.175}
 	rb.global_transform = Transform3D(b, Vector3(s[1], (lie[s[0]] if s[4] else low[s[0]]) + 0.004, s[2]))
-	rb.linear_velocity = Vector3.ZERO
-	rb.angular_velocity = Vector3.ZERO
 	rb.reset_physics_interpolation()
 
 func reset() -> void:
@@ -237,7 +298,7 @@ func _knock(_rid: RID, _other: Node, _os: int, _ls: int, rb: RigidBody3D) -> voi
 	if v < 1.2 or now - int(_heard.get(rb, [0.0, 0])[1]) < 90:
 		return
 	_heard[rb][1] = now
-	var name: String = {"cone": "body_fall", "drum": "drum", "crate": "crate", "can": "clunk"}[rb.get_meta("prop")]
+	var name: String = {"cone": "body_fall", "drum": "drum", "crate": "crate", "can": "clunk", "pallet": "crate", "chock": "body_fall"}[rb.get_meta("prop")]
 	Sfx.at(name, rb.global_position, linear_to_db(clampf(v / 5.0, 0.1, 1.0)), randf_range(0.9, 1.1), 5.0)
 
 func _physics_process(_dt: float) -> void:

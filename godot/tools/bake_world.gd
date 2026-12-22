@@ -14,8 +14,12 @@ func _initialize() -> void:
 	w.build()
 	w.set_meta("spawn", w.spawn)
 	w.set_meta("solids", w.solids)
+	w.set_meta("loose", w.loose)
 	w.set_meta("lamp_list", w.lamp_list)
 	w.set_meta("ground_mat", w.ground_mat)
+	print("loose ", w.loose.size())
+	for l in w.loose:
+		print("  ", l[0], " ", l[1].origin)
 	_own(w, w)
 	var ps := PackedScene.new()
 	var err := ps.pack(w)

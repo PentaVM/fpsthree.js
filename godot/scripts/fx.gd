@@ -97,7 +97,7 @@ func _ready() -> void:
 	_flash_light.omni_range = 45.0
 	_flash_light.omni_attenuation = 1.4
 	_flash_light.shadow_enabled = true
-	_flash_light.light_volumetric_fog_energy = 3.0
+	_flash_light.light_volumetric_fog_energy = 0.8
 	_flash_light.visible = false
 	add_child(_flash_light)
 
@@ -194,11 +194,11 @@ func clear() -> void:
 	_fogs.clear()
 
 ## Smoke in the air itself that swells and thins (only where the renderer has volumetric fog).
-func fog(p: Vector3, radius: float, density: float, life: float, grey := 0.8) -> void:
-	var b := Air.blob(grey, 0.75)
+func fog(p: Vector3, radius: float, density: float, life: float, grey := 0.8, h := 0.75, v := Vector3(0, 0.12, 0)) -> void:
+	var b := Air.blob(grey, h)
 	if b:
 		b.p = p
-		_fogs.append([b, 0.0, life, density, radius])
+		_fogs.append([b, 0.0, life, density, radius, v])
 
 # ---------------------------------------------------------------- events
 static func blood_c() -> Vector3:
@@ -288,7 +288,13 @@ func explosion(p: Vector3) -> void:
 		bit(p, Vector3(cos(a) * out, randf_range(2, 11), sin(a) * out), randf_range(0.006, 0.02), Vector3(0.55, 0.6, 0.64) if wet else Vector3(0.2, 0.19, 0.18), 0.9, randf_range(1.2, 2.4), 1.0 if wet else 0.0)
 	if ground:
 		decal(K_SCORCH, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(2.2, 2.9))
-	fog(p + Vector3(0, 0.9, 0), 4.6, 0.6, 9.0, 0.38)
+	# what hangs after it: a column that climbs, and lobes thrown out of it, each coming apart in its own time
+	fog(p + Vector3(0, 0.8, 0), randf_range(2.3, 2.9), 0.75, randf_range(6.5, 9.0), 0.3, 1.15, Vector3(0, 0.55, 0))
+	var a0 := randf() * TAU
+	for i in 3:
+		var a := a0 + i * TAU / 3 + randf_range(-0.6, 0.6)
+		var out := Vector3(cos(a), 0, sin(a))
+		fog(p + out * randf_range(0.8, 1.7) + Vector3(0, randf_range(0.3, 1.5), 0), randf_range(1.5, 2.7), randf_range(0.35, 0.65), randf_range(4.0, 9.5), randf_range(0.3, 0.5), randf_range(0.55, 0.9), out * randf_range(0.2, 0.7) + Vector3(0, randf_range(0.05, 0.5), 0))
 
 ## A floodhead shot out at p: a blue-white arc, sparks and hot glass raining down.
 func lamp_burst(p: Vector3) -> void:
@@ -303,10 +309,10 @@ func lamp_burst(p: Vector3) -> void:
 ## Smoke curling from the muzzle after shots; heavier after a long burst.
 func muzzle_smoke(p: Vector3, dir: Vector3, heat := 0.0) -> void:
 	# (seen once the flash is over, not as a ball before it)
-	puff(p, dir * randf_range(0.8, 2.2) + Vector3(0, 0.15, 0), 0.03, 0.28 + heat * 0.3, Vector3(0.62, 0.62, 0.64), 0.16 + heat * 0.2, randf_range(0.6, 1.0) + heat, 2.4).fade = 0.14
+	puff(p, dir * randf_range(0.8, 2.2) + Vector3(0, 0.15, 0), 0.03, 0.28 + heat * 0.3, Vector3(0.62, 0.62, 0.64), 0.055 + heat * 0.08, randf_range(0.6, 1.0) + heat, 2.4).fade = 0.14
 
 func enemy_muzzle(p: Vector3, dir: Vector3) -> void:
-	puff(p, dir * 1.5 + Vector3(0, 0.2, 0), 0.08, 0.6, Vector3(0.55, 0.55, 0.56), 0.35, 0.9).fade = 0.12
+	puff(p, dir * 1.5 + Vector3(0, 0.2, 0), 0.08, 0.6, Vector3(0.55, 0.55, 0.56), 0.13, 0.9).fade = 0.12
 
 func pool(p: Vector3) -> void:
 	decal(K_POOL, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(0.9, 1.5))
@@ -350,7 +356,7 @@ func _process(dt: float) -> void:
 			continue
 		var g := 1.0 - exp(-f[1] * 1.4)
 		f[0].r = f[4] * (0.2 + 0.8 * g)
-		f[0].p += wind * dt * 0.25 + Vector3(0, dt * 0.12, 0)
+		f[0].p += wind * dt * 0.25 + f[5] * dt
 		f[0].d = f[3] * minf(1.0, f[1] * 4.0) * pow(1.0 - u, 1.3)
 
 func _do_puffs(dt: float) -> void:

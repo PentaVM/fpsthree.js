@@ -48,7 +48,8 @@ void fragment() {
 	float scene = -w.z / w.w;
 	float mine = -VERTEX.z;
 	float soft = clamp((scene - mine) / max(half_size * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(half_size * 0.6, 0.8), 0.05), 0.0, 1.0);
-	ALPHA = clamp(1.0 - pow(max(1.0 - a.a, 0.0), density * cust.y), 0.0, 1.0) * soft;
+	// (the picture's heart is full: capped, or the faintest breath would be a solid lump there)
+	ALPHA = clamp(1.0 - pow(1.0 - min(a.a, 0.97), density * cust.y), 0.0, 1.0) * soft;
 	if (ALPHA < 0.003) discard;
 	ALBEDO = tint;
 	ROUGHNESS = 1.0;

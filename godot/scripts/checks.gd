@@ -201,6 +201,12 @@ func lookhero() -> void:
 			await frames(10 if d != "die" else 14)
 
 func _aim_at(p: Vector3) -> void:
+	if P.third > 0.5: # over the shoulder the camera's middle is the sight
+		var q := p - P.cam.global_position
+		var f := -P.cam.global_basis.z
+		P.yaw += wrapf(atan2(-q.x, -q.z) - atan2(-f.x, -f.z), -PI, PI)
+		P.pitch += atan2(q.y, Vector2(q.x, q.z).length()) - asin(f.y)
+		return
 	var d := p - P.eye()
 	P.yaw = atan2(-d.x, -d.z)
 	P.pitch = atan2(d.y, Vector2(d.x, d.z).length())
@@ -447,6 +453,23 @@ func fxlook() -> void:
 					await snap("%s%d" % [d, i])
 				main.hud.firing = false
 				await frames(4)
+			"fpaim", "fpinspect", "fpreload", "fpnade", "fpdown":
+				Settings.put("view", 0)
+				P.third = 0.0
+				if main.args.has("gun"):
+					G.vm.set_weapon(String(main.args["gun"]), true)
+				main.hud.aim = d == "fpaim"
+				await frames(4)
+				match d:
+					"fpinspect": G.vm.inspect()
+					"fpreload": G.vm.start_reload(true)
+					"fpnade": G.vm.throw_grenade("frag")
+					"fpdown": P.pitch = -0.9
+				for i in 2:
+					await frames(8 if d != "fpaim" else 6)
+					await snap("%s%d" % [d, i])
+				main.hud.aim = false
+				P.pitch = 0.0
 			"blast":
 				G.nades.throw("frag", P.global_position + Vector3(-9, 0.4, 1.5), Vector3.ZERO)
 				(G.nades.live[-1]).t = 99.0
@@ -674,3 +697,32 @@ func tpaim() -> void:
 			e.bury()
 			await frames(4)
 			G.mag = 30
+
+## What lies loose in the yard: it rests where it was put, and a round moves each kind.
+func loose() -> void:
+	var props := main.get_node("Props") as Props
+	var from := []
+	for b in props.bodies:
+		from.append(b.global_position)
+	await frames(240)
+	var asleep := 0
+	for i in props.bodies.size():
+		var b := props.bodies[i]
+		asleep += int(b.sleeping)
+		var d: float = b.global_position.distance_to(from[i])
+		if d > 0.12 or b.global_position.y < 0.03:
+			say("moved", b.get_meta("prop"), from[i], "%.2f m" % d, b.global_position)
+	say("bodies", props.bodies.size(), "asleep", asleep)
+	var done := {}
+	for i in range(props.bodies.size() - 1, -1, -1):
+		var b := props.bodies[i]
+		var kind: String = b.get_meta("prop")
+		if done.has(kind):
+			continue
+		done[kind] = true
+		var at := b.global_position
+		var eye := at + Vector3(2.5, 1.2, 2.0)
+		var hit := Phys.ray(P, eye, at, 0xFFFF)
+		Bullets.I.shoot(eye, (at + Vector3(0, 0.05, 0) - eye).normalized(), G.gun, null, eye)
+		await frames(90)
+		say("shot", kind, hit.get("collider", null) == b, "went %.2f m" % b.global_position.distance_to(at))

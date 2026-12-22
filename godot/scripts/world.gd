@@ -13,6 +13,7 @@ var ground_mat: ShaderMaterial
 var colliders: Array = []   # [{x0,x1,z0,z1,h,y0}]
 var solids: Array = []      # low obstacles with their heights
 var spawn := {"pos": Vector3(40, 0, -4.6), "yaw": 1.57}
+var loose: Array = []       # [kind, Transform3D, colour]: what lies about, for props.gd
 var lamp_list: Array = []   # mast and crane floods, for halos and the ground
 var portable := false # baking (tools/bake_world.gd): compressed meshes and textures, kept in world.scn
 var compress_meshes := true
@@ -34,6 +35,7 @@ func build() -> void:
 	var geos := {}
 	for g in data.geos:
 		geos[g.id] = g
+	_find_loose()
 	var mesh_cache := {}
 	for m in data.meshes:
 		var mat_desc: Dictionary = m.mats[0]
@@ -43,7 +45,7 @@ func build() -> void:
 		var key: String = m.geo
 		var am: ArrayMesh = mesh_cache.get(key)
 		if am == null:
-			am = make_mesh(geos[key])
+			am = make_mesh(geos[key], mat4(m.matrix), not m.has("inst") and mat_desc.key not in ["tt-ground", "tt-sea"])
 			mesh_cache[key] = am
 		var xf := mat4(m.matrix)
 		if m.has("inst"):
@@ -59,6 +61,7 @@ func build() -> void:
 			if mat_desc.key == "tt-sea":
 				mi.layers = 2
 			add_child(mi)
+	_set_loose()
 	build_colliders()
 	build_lights()
 	var s = data.spawn
@@ -80,7 +83,94 @@ func bytes_of(ref: Array) -> PackedByteArray:
 	return bin.slice(off, off + int(ref[1]) * 4)
 
 
-func make_mesh(g: Dictionary) -> ArrayMesh:
+# ---- what lies loose among the yard's furniture (furniture.js): cut out of the still meshes
+var _bits: Array = [] # {kind, box: AABB in the world, pts: what was cut out of it}
+
+func _find_loose() -> void:
+	var keep := []
+	for s in data.solids:
+		var kind: String = {"cone": "cone", "fallen cone": "fallen", "loose drum": "drum", "leaning pallet": "leaning"}.get(s.name, "")
+		if kind == "":
+			keep.append(s)
+			continue
+		var r := maxf(float(s.hx), float(s.hz)) * (1.42 if kind == "cone" else 1.0) + 0.012
+		var half := Vector2(r, r) if kind == "cone" else Vector2(float(s.hx) + 0.012, float(s.hz) + 0.012)
+		_bits.append({"kind": kind, "at": Vector3(float(s.cx), 0, float(s.cz)), "ry": float(s.ry),
+			"box": AABB(Vector3(float(s.cx) - half.x, -0.02, float(s.cz) - half.y), Vector3(half.x * 2, float(s.h) + 0.04, half.y * 2)), "pts": PackedVector3Array()})
+	data.solids = keep
+	_bits.append({"kind": "pallet", "box": AABB(Vector3(-51.6 - 0.74, -0.02, -32.2 - 0.66), Vector3(1.48, 0.19, 1.32)), "pts": PackedVector3Array()})
+	_bits.append({"kind": "chock", "box": AABB(Vector3(37.9 - 0.45, -0.02, -34.35 - 0.45), Vector3(0.9, 0.26, 0.9)), "pts": PackedVector3Array()})
+
+## The triangles of a mesh without those that lie whole in one of the boxes.
+func _cut(idx: PackedInt32Array, v: PackedVector3Array, xf: Transform3D) -> PackedInt32Array:
+	var tag := PackedByteArray() # which box each vertex is in, +1
+	tag.resize(v.size())
+	var some := false
+	var all := AABB(xf * v[0], Vector3.ZERO)
+	for p in v:
+		all = all.expand(xf * p)
+	for k in _bits.size():
+		var box: AABB = _bits[k].box
+		if not all.intersects(box):
+			continue
+		for i in v.size():
+			if box.has_point(xf * v[i]):
+				tag[i] = k + 1
+				some = true
+	if not some:
+		return idx
+	var out := PackedInt32Array()
+	for i in range(0, idx.size(), 3):
+		var t := tag[idx[i]]
+		if t > 0 and tag[idx[i + 1]] == t and tag[idx[i + 2]] == t:
+			for j in 3:
+				_bits[t - 1].pts.append(xf * v[idx[i + j]])
+		else:
+			for j in 3:
+				out.append(idx[i + j])
+	return out
+
+func _set_loose() -> void:
+	for b in _bits:
+		var pts: PackedVector3Array = b.pts
+		if pts.is_empty():
+			push_warning("nothing loose found: %s %s" % [b.kind, b.box])
+			continue
+		var clear := Vector3(0, 0.004, 0)
+		match b.kind:
+			"cone":
+				loose.append(["cone", Transform3D(Basis(Vector3.UP, b.ry), b.at + Vector3(0, 0.2, 0) + clear), Color.TRANSPARENT])
+			"fallen": # its foot's edge and its tip on the ground: which way it points, from its points
+				var foot := Vector3.ZERO
+				var n := 0
+				for p in pts:
+					if p.y > 0.36:
+						foot += p
+						n += 1
+				foot = Vector3(foot.x / n, 0, foot.z / n)
+				var tip := foot
+				for p in pts:
+					if Vector2(p.x - foot.x, p.z - foot.z).length() > Vector2(tip.x - foot.x, tip.z - foot.z).length():
+						tip = p
+				var d := Vector3(tip.x - foot.x, 0, tip.z - foot.z).normalized()
+				var lean := atan2(0.17, 0.75)
+				var up := d * cos(lean) + Vector3.DOWN * sin(lean)
+				var side := d.cross(Vector3.UP).normalized()
+				var bs := Basis(side, up, side.cross(up))
+				loose.append(["cone", Transform3D(bs, Vector3(foot.x, 0.2 * cos(lean), foot.z) + up * 0.2 + clear), Color.TRANSPARENT])
+			"drum":
+				loose.append(["drum", Transform3D(Basis(Vector3.UP, 0.1) * Basis(Vector3.BACK, PI / 2), Vector3(-48.5 - 0.44 * cos(0.1), 0.3, -34.68 + 0.44 * sin(0.1)) + clear), Color(0.54, 0.137, 0.094)])
+			"leaning":
+				var bs := Basis(Vector3.UP, 0.04) * Basis(Vector3.RIGHT, -1.29)
+				loose.append(["pallet", Transform3D(bs, Vector3(32.9, 0.384, -34.115) + bs * Vector3(0, 0.072, 0) + clear), Color.TRANSPARENT])
+			"pallet":
+				loose.append(["pallet", Transform3D(Basis(Vector3.UP, 0.5), Vector3(-51.6, 0.072, -32.2) + clear), Color.TRANSPARENT])
+			"chock":
+				var bs := Basis(Vector3.UP, 2.3) * Basis(Vector3.RIGHT, PI / 2)
+				loose.append(["chock", Transform3D(bs, Vector3(37.9, 0.1, -34.35) + bs * Vector3(0.24, 0.09, 0) + clear), Color.TRANSPARENT])
+	_bits.clear()
+
+func make_mesh(g: Dictionary, xf := Transform3D.IDENTITY, cut := false) -> ArrayMesh:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	var a: Dictionary = g.attrs
@@ -98,6 +188,12 @@ func make_mesh(g: Dictionary) -> ArrayMesh:
 	if g.has("index"):
 		var off := int(g.index[0])
 		arr[Mesh.ARRAY_INDEX] = bin.slice(off, off + int(g.index[1]) * 4).to_int32_array()
+	if cut:
+		var v: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx = arr[Mesh.ARRAY_INDEX]
+		if idx == null:
+			idx = PackedInt32Array(range(v.size()))
+		arr[Mesh.ARRAY_INDEX] = _cut(idx, v, xf)
 	if portable and compress_meshes and arr[Mesh.ARRAY_NORMAL] != null:
 		flags |= Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES
 	var am := ArrayMesh.new()
@@ -336,6 +432,7 @@ func build_lights() -> void:
 func adopt_baked() -> void:
 	spawn = get_meta("spawn")
 	solids = get_meta("solids")
+	loose = get_meta("loose")
 	lamp_list = get_meta("lamp_list")
 	ground_mat = get_meta("ground_mat")
 
