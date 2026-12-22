@@ -73,6 +73,7 @@ func _ready() -> void:
 	doors.setup(world)
 	var props := _add(Props.new(), "Props") as Props
 	props.setup(world.loose)
+	print("props in ", Time.get_ticks_msec() - t0, " ms")
 	if not args.has("norain"):
 		(_add(Rain.new(), "Rain") as Rain).setup(world)
 	mirror = preload("res://scripts/mirror.gd").new()

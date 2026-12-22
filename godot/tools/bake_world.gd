@@ -16,6 +16,7 @@ func _initialize() -> void:
 	shade.yard(w)
 	shade.split(w, w.compress_meshes)
 	preload("res://tools/lit.gd").yard(w, shade.depth)
+	print("lods: ", Lods.under(w), " pieces")
 	w.set_meta("spawn", w.spawn)
 	w.set_meta("solids", w.solids)
 	w.set_meta("loose", w.loose)

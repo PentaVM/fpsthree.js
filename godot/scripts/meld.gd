@@ -37,6 +37,7 @@ static func body(root: Node3D, key := "") -> void:
 	var made: Array = _made.get(key, []) if key else []
 	if made.is_empty():
 		made = _build(parts)
+		made[0] = Lods.of(made[0])
 		if key:
 			_made[key] = made
 	for p in parts:
