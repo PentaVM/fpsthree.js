@@ -58,6 +58,7 @@ var frag := 2
 var smoke := 2
 var cooldown := 0.0
 var spread := 0.0
+var _look_t := 0.0
 var reload_t := -1.0
 var reload_len := 1.0
 var _dry := false
@@ -500,6 +501,31 @@ func _release() -> void:
 	nades.throw(throw_kind, p, f * (15.0 if throw_kind == "frag" else 13.5) + Vector3(0, 3.2, 0) + player.velocity * 0.6)
 	Sfx.ui("whoosh", -5.0, randf_range(0.95, 1.08))
 
+## How far from the sight's line a round may leave, now (radians).
+func _cone() -> float:
+	var a := vm.aim
+	var moving := clampf(player.moving_speed() / 2.3, 0.0, 1.0)
+	var sp: Array = gun["spread"]
+	return ((sp[0] * (1.0 - a) + sp[1] * a) * (1.0 + moving * 0.9) + spread * (0.014 - a * 0.009)) * (1.0 - 0.22 * player.crouch)
+
+## Is a soldier under the crosshair, with nothing before him?
+func _on_target() -> bool:
+	var c := player.cam.global_transform
+	var f := -c.basis.z
+	var far := float(gun["range"])
+	for e in enemies:
+		if not e.alive:
+			continue
+		var to: Vector3 = e.global_position + Vector3(0, 1.0, 0) - c.origin
+		var d := to.dot(f)
+		if d < 1.0 or d > far or (to - f * d).length_squared() > 2.0:
+			continue
+		var h: Dictionary = e.body.hit_test(c.origin, f, far)
+		if not h.is_empty():
+			var from := c.origin + f * maxf(0.0, (player.eye() - c.origin).dot(f))
+			return Phys.ray(self, from, c.origin + f * float(h["t"]), Phys.SOLID).is_empty() and not nades.smoke_blocks(from, e.eye())
+	return false
+
 func _fire() -> void:
 	mag -= 1
 	stat["shots"] += 1
@@ -508,9 +534,7 @@ func _fire() -> void:
 	_last_shot = time
 	var a := vm.aim
 	var kick: float = gun["recoil"]
-	var moving := clampf(player.moving_speed() / 2.3, 0.0, 1.0)
-	var sp: Array = gun["spread"]
-	var cone: float = ((sp[0] * (1.0 - a) + sp[1] * a) * (1.0 + moving * 0.9) + spread * (0.014 - a * 0.009)) * (1.0 - 0.22 * player.crouch)
+	var cone := _cone()
 	spread = minf(1.0, spread + 0.11 * sqrt(kick))
 	var third := player.third > 0.5
 	var c := player.cam.global_transform
@@ -878,7 +902,12 @@ func _process(dt: float) -> void:
 	_kit_sounds()
 	# ---- the screen
 	var tp := player.third > 0.5
-	var gap := 8.0 + (spread * 30.0 + player.moving_speed() / 2.3 * 12.0) * (1.0 - vm.aim * (0.75 if tp else 1.0))
+	# (the crosshair opens as far as a round may stray, on this screen and through this lens)
+	var gap := clampf(maxf(_cone(), float(gun.get("choke", 0.0))) / tan(deg_to_rad(player.cam.fov * 0.5)) * hud.W.y * 0.5, 5.0, 80.0)
+	_look_t -= dt
+	if _look_t <= 0.0:
+		_look_t = 0.05
+		hud.hot = not dead and _on_target()
 	hud.frame(1.0 if dead else (0.0 if tp else vm.aim), gap, tp and vm.aim > 0.5)
 
 func use() -> bool:

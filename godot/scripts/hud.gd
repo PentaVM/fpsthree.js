@@ -50,6 +50,8 @@ var _radar_m: ShaderMaterial
 var _aim_amt := 0.0
 var _gap := 8.0
 var _dot := false
+var hot := false # a soldier is under the crosshair
+var _hot := 0.0
 var _mark_t := 0.0
 var _mark_len := 0.22
 var _mark := [false, false, false]
@@ -458,14 +460,16 @@ func _pill(c: Control, r: Rect2, fill: Color, edge := Color.TRANSPARENT) -> void
 	c.draw_style_box(s, r)
 
 func _tick(c: Control, a: Vector2, b: Vector2, w: float, col: Color) -> void:
-	c.draw_line(a, b, Color(0, 0, 0, col.a * 0.5), w + 1.5, true)
+	c.draw_line(a, b, Color(0, 0, 0, col.a * 0.62), w + 2.0, true)
 	c.draw_line(a, b, col, w, true)
 
 func _reticle(c: Control, m: Vector2) -> void:
 	var a := clampf(1.0 - _aim_amt * 1.6, 0.0, 1.0) * 0.9
 	if a <= 0.01:
 		return
-	var col := Color(0.94, 0.925, 0.886, 0.88 * a)
+	_hot = move_toward(_hot, float(hot), 0.15)
+	var col := Color(0.96, 0.95, 0.92, 0.95 * a).lerp(Color(1.0, 0.29, 0.2, a), _hot)
+	var z := 1.3 if touch else 1.0 # (a phone's units are smaller)
 	var g := _gap
 	var style: String = Settings.v["reticle"]
 	if not Progress.unlocked("reticle", style):
@@ -485,8 +489,8 @@ func _reticle(c: Control, m: Vector2) -> void:
 				_tick(c, q, q - Vector2(s.x * 9.0, 0), 2.0, col)
 				_tick(c, q, q - Vector2(0, s.y * 9.0), 2.0, col)
 		_:
-			var l := 14.0 if style == "fine" else 9.0
-			var w := 1.0 if style == "fine" else 2.0
+			var l := (14.0 if style == "fine" else 9.0) * z
+			var w := (1.0 if style == "fine" else 2.0) * z
 			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
 				_tick(c, m + d * g, m + d * (g + l), w, col)
 	if _dot:
@@ -803,6 +807,7 @@ func _slide(e: InputEventScreenDrag) -> void:
 		var now := Time.get_ticks_usec()
 		var dt := clampf((now - int(s["t"])) / 1e6, 0.004, 0.05)
 		var gain: float = 1.0 + Settings.v["touchCurve"] * clampf((d.length() / dt - 350.0) / 900.0, 0.0, 1.6)
+		gain *= lerpf(0.7, 1.0, clampf(d.length() / dt / 110.0, 0.0, 1.0)) # (a slow thumb is a careful one)
 		player.in_look += d * 0.52 * 2.2 * gain
 		s["p"] = p
 		s["t"] = now

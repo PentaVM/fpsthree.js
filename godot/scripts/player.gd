@@ -213,6 +213,11 @@ func n1(x: float, seed: float) -> float:
 static func _dz(x: float) -> float:
 	return 0.0 if absf(x) < 0.15 else signf(x) * (absf(x) - 0.15) / 0.85
 
+## The right stick: fine near its middle, all of it at its rim.
+static func _fine(x: float) -> float:
+	var v := _dz(x)
+	return v * (0.45 + 0.55 * absf(v))
+
 func _ask(dt: float) -> void:
 	var S := Settings.v
 	var m := Vector2.ZERO # x right, y ahead
@@ -230,8 +235,8 @@ func _ask(dt: float) -> void:
 		for id in Input.get_connected_joypads():
 			m.x += _dz(Input.get_joy_axis(id, JOY_AXIS_LEFT_X))
 			m.y -= _dz(Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
-			look.x += _dz(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X)) * 900.0 * dt
-			look.y += _dz(Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y)) * 600.0 * dt
+			look.x += _fine(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X)) * 900.0 * dt
+			look.y += _fine(Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y)) * 600.0 * dt
 			if Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_STICK):
 				r = true
 	in_look = Vector2.ZERO
@@ -366,7 +371,7 @@ func _process(dt: float) -> void:
 	var k := 1.0 - exp(-dt / 0.09)
 	_yaw_s += (yaw - _yaw_s) * k
 	_pitch_s += (pitch - _pitch_s) * k
-	var kc := 1.0 - exp(-dt / 0.016)
+	var kc := 1.0 if mouse else 1.0 - exp(-dt / 0.016) # (a thumb trembles; a mouse is taken at its word)
 	_yaw_c += (yaw - _yaw_c) * kc
 	_pitch_c += (pitch - _pitch_c) * kc
 	# the wind leans on him, and buffets in the gusts; less inside a box

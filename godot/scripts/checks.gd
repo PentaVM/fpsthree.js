@@ -771,6 +771,9 @@ func lookui() -> void:
 					await frames(4)
 					await snap("ui_" + s.to_ascii_buffer().hex_encode().left(8))
 				continue
+			_ when d in Settings.SECTIONS:
+				M._sec = d
+				M.settings()
 		await frames(4)
 		await snap("ui_" + d)
 

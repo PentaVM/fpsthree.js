@@ -14,7 +14,7 @@ const KINDS := {
 	"noche lluvia": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.955, "air": 1.0, "curtain": 1.0, "gaps": 0.0, "grey": 0.03, "lum": -8.8},
 	"noche seco": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.0, "air": 0.42, "curtain": 0.0, "gaps": 1.0, "grey": 0.034, "lum": -9.0},
 	"dia lluvia": {"haze": Vector3(0.056, 0.062, 0.067), "sun": 0.0, "wet": 0.955, "air": 1.15, "curtain": 1.0, "gaps": 0.0, "grey": 0.11, "lum": -7.0},
-	"dia seco": {"haze": Vector3(0.085, 0.1, 0.115), "sun": 1.0, "wet": 0.0, "air": 0.14, "curtain": 0.0, "gaps": 0.0, "grey": 0.15, "lum": -6.3},
+	"dia seco": {"haze": Vector3(0.085, 0.1, 0.115), "sun": 1.0, "wet": 0.0, "air": 0.14, "curtain": 0.0, "gaps": 0.0, "grey": 0.115, "lum": -6.3},
 }
 
 var main: Node3D
@@ -26,7 +26,7 @@ var _sun: DirectionalLight3D
 func setup(m: Node3D) -> void:
 	main = m
 	_sun = DirectionalLight3D.new()
-	_sun.light_color = Color(1.0, 0.93, 0.8)
+	_sun.light_color = Color(1.0, 0.95, 0.86)
 	Weigh.add(_sun)
 	_sun.light_energy = 0.75
 	_sun.light_angular_distance = 0.5
@@ -56,7 +56,7 @@ func apply() -> void:
 	RenderingServer.global_shader_parameter_set("g_day", Vector4(h.x, h.y, h.z, float(day)))
 	RenderingServer.global_shader_parameter_set("g_sun", Vector4(s.x, s.y, s.z, now["sun"]))
 	RenderingServer.global_shader_parameter_set("g_wet", now["wet"])
-	_sun.visible = now["sun"] > 0.0
+	_sun.visible = now["sun"] > 0.0 and not main.args.has("nosun")
 	main.game.lamps.burn(not day)
 	main.storm.wet = wet
 	Sfx.I.rain = wet
