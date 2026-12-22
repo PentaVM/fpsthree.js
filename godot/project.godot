@@ -62,6 +62,18 @@ g_pre={
 "type": "float",
 "value": 1.0
 }
+g_open={
+"type": "sampler3D",
+"value": "res://world/open.res"
+}
+g_day={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_sun={
+"type": "vec4",
+"value": Vector4(0.45, 0.6, -0.66, 0)
+}
 g_wet={
 "type": "float",
 "value": 0.955

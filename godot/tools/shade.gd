@@ -126,6 +126,7 @@ static func _gone(c: Node3D) -> bool: # what the game takes out of it, to put ba
 const NEAR_CELL := 12.0 # metres: what a lamp of ten metres has to draw of the yard
 const YARD := 1 << 8 # the render layer of the yard's plain shadow meshes (the floods do not look there)
 const OWN := [1 << 9, 1 << 11, 1 << 12, 1 << 13, 1 << 14, 1 << 15, 1 << 16, 1 << 17, 1 << 18, 1 << 19] # and of each flood's own map
+const SUN := 1 << 2 # and of what the sun finds of it
 const MAP := 2048
 
 static func _both_sides(m: Material) -> bool:
@@ -181,6 +182,7 @@ static func yard(w: Node3D) -> void:
 		w.add_child(mi)
 	print("shade: %d triangles in %d" % [n, cells.size()])
 	_maps(w, soup)
+	_sun(w, soup)
 
 static func _put(cells: Dictionary, v: PackedVector3Array, ix: PackedInt32Array, both: int, turned: bool) -> void:
 	var to := {} # cell -> {old index: new}
@@ -292,7 +294,7 @@ static func _maps(w: Node3D, soup: Array) -> void:
 		bs.attachments.append(RDPipelineColorBlendStateAttachment.new())
 		pipes.append(rd.render_pipeline_create(shader, rd.framebuffer_get_format(fb), vf, RenderingDevice.RENDER_PRIMITIVE_TRIANGLES, rs, RDPipelineMultisampleState.new(), ds, bs))
 	var lamps := w.get_children().filter(func(c: Node) -> bool: return c is SpotLight3D)
-	var none := 0xFFFFF & ~YARD
+	var none := 0xFFFFF & ~YARD & ~SUN
 	for b: int in OWN:
 		none &= ~b
 	var maps: Array[Image] = []
@@ -351,6 +353,114 @@ static func _maps(w: Node3D, soup: Array) -> void:
 	for q in quads:
 		q.set_shader_parameter("floods", all)
 	w.set_meta("floods", all) # (the rain asks them too: rain.gd)
+
+const SUN_V := """#version 450
+layout(location = 0) in vec3 at;
+layout(location = 0) flat out uint id;
+layout(push_constant) uniform P { mat4 view; vec4 k; uvec4 n; } p; // k: scale, and where of it
+void main() {
+	vec3 v = (p.view * vec4(at, 1.0)).xyz;
+	id = p.n.x + uint(gl_VertexIndex) / 3u;
+	gl_Position = vec4(v.x * p.k.x + p.k.z, -v.y * p.k.x + p.k.w, 0.5 + v.z / 700.0, 1.0);
+}"""
+const SUN_F := """#version 450
+layout(early_fragment_tests) in;
+layout(location = 0) flat in uint id;
+layout(set = 0, binding = 0, std430) buffer B { uint seen[]; };
+void main() { seen[id] = 1u; }"""
+
+## The day's shadows: of all the yard only the triangles the sun itself finds (what stands behind
+## another throws none of its own), for it is drawn again for each part of the view.
+static func _sun(w: Node3D, soup: Array) -> void:
+	const PX := 8192
+	const HALF := 176.0 # metres the sun's picture reaches from its middle
+	const PARTS := 2
+	var rd := RenderingServer.create_local_rendering_device()
+	var src := RDShaderSource.new()
+	src.source_vertex = SUN_V
+	src.source_fragment = SUN_F
+	var spirv := rd.shader_compile_spirv_from_source(src)
+	assert(spirv.compile_error_vertex == "" and spirv.compile_error_fragment == "", spirv.compile_error_vertex + spirv.compile_error_fragment)
+	var shader := rd.shader_create_from_spirv(spirv)
+	var df := RDTextureFormat.new()
+	df.width = PX
+	df.height = PX
+	df.format = RenderingDevice.DATA_FORMAT_D32_SFLOAT
+	df.usage_bits = RenderingDevice.TEXTURE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT
+	var fb := rd.framebuffer_create([rd.texture_create(df, RDTextureView.new())])
+	var at := RDVertexAttribute.new()
+	at.format = RenderingDevice.DATA_FORMAT_R32G32B32_SFLOAT
+	at.stride = 12
+	var vf := rd.vertex_format_create([at])
+	var all := [PackedVector3Array(), PackedVector3Array()]
+	var arrays := []
+	var pipes := []
+	for side in 2:
+		for v: PackedVector3Array in soup[side]:
+			all[side].append_array(v)
+		var bytes: PackedByteArray = all[side].to_byte_array()
+		arrays.append(rd.vertex_array_create(all[side].size(), vf, [rd.vertex_buffer_create(bytes.size(), bytes)]))
+		var rs := RDPipelineRasterizationState.new()
+		rs.cull_mode = RenderingDevice.POLYGON_CULL_DISABLED if side else RenderingDevice.POLYGON_CULL_BACK
+		rs.front_face = RenderingDevice.POLYGON_FRONT_FACE_CLOCKWISE
+		var ds := RDPipelineDepthStencilState.new()
+		ds.enable_depth_test = true
+		ds.enable_depth_write = true
+		ds.depth_compare_operator = RenderingDevice.COMPARE_OP_GREATER_OR_EQUAL
+		pipes.append(rd.render_pipeline_create(shader, rd.framebuffer_get_format(fb), vf, RenderingDevice.RENDER_PRIMITIVE_TRIANGLES, rs, RDPipelineMultisampleState.new(), ds, RDPipelineColorBlendState.new()))
+	var n: int = (all[0].size() + all[1].size()) / 3
+	var zero := PackedByteArray()
+	zero.resize(n * 4)
+	var spare := rd.storage_buffer_create(zero.size(), zero)
+	var seen := rd.storage_buffer_create(zero.size(), zero)
+	var sets := []
+	for b: RID in [spare, seen]:
+		var u := RDUniform.new()
+		u.binding = 0
+		u.uniform_type = RenderingDevice.UNIFORM_TYPE_STORAGE_BUFFER
+		u.add_id(b)
+		sets.append(rd.uniform_set_create([u], shader, 0))
+	var t := Transform3D(Basis.looking_at(-Weather.TO_SUN), Vector3.ZERO).affine_inverse()
+	for part in PARTS * PARTS:
+		var pc := PackedFloat32Array()
+		for c in [t.basis.x, t.basis.y, t.basis.z]:
+			pc.append_array([c.x, c.y, c.z, 0.0])
+		pc.append_array([0, 0, 0, 1.0, PARTS / HALF, 0.0, 1.0 - 2.0 * (part % PARTS), 1.0 - 2.0 * (part / PARTS)])
+		var by := pc.to_byte_array()
+		by.append_array(PackedInt32Array([0, 0, 0, 0]).to_byte_array())
+		# (once for the depths, once more to see who made them)
+		var dl := rd.draw_list_begin(fb, RenderingDevice.DRAW_CLEAR_ALL, PackedColorArray(), 0.0)
+		for round in 2:
+			for side in 2:
+				by.encode_u32(80, 0 if side == 0 else all[0].size() / 3)
+				rd.draw_list_bind_render_pipeline(dl, pipes[side])
+				rd.draw_list_bind_uniform_set(dl, sets[round], 0)
+				rd.draw_list_bind_vertex_array(dl, arrays[side])
+				rd.draw_list_set_push_constant(dl, by, by.size())
+				rd.draw_list_draw(dl, false, 1)
+		rd.draw_list_end()
+		rd.submit()
+		rd.sync()
+	var got := rd.buffer_get_data(seen).to_int32_array()
+	var cells := {}
+	var kept := 0
+	for side in 2:
+		var v := PackedVector3Array()
+		var o: int = 0 if side == 0 else all[0].size() / 3
+		for i in all[side].size() / 3:
+			if got[o + i]:
+				v.append_array(all[side].slice(i * 3, i * 3 + 3))
+		kept += v.size() / 3
+		if v.size() > 0:
+			var q := weld(v)
+			_put(cells, q[0], q[1], side, false)
+	for k: Vector3i in cells:
+		var mi := Meld.shade(mesh(cells[k][0], cells[k][1]), k.z == 1)
+		mi.name = "Sun_%d_%d_%d" % [k.x + 50, k.y + 50, k.z]
+		mi.layers = SUN
+		w.add_child(mi)
+	print("sun: %d triangles of %d, in %d" % [kept, n, cells.size()])
+	rd.free()
 
 ## The great meshes in pieces by where they stand. A thing is never cut in two, but for the long ones
 ## (rails, kerbs): those keep their exact points, so that no seam opens.

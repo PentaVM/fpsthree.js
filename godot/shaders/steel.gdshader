@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode cull_back;
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/day.gdshaderinc"
 uniform vec3 color : source_color = vec3(1.0);
 uniform float rough = 0.55;
 uniform float metal = 0.2;
@@ -36,4 +37,5 @@ void fragment() {
 	ALBEDO = base;
 	ROUGHNESS = mix(r, r * 0.55, g_wet);
 	METALLIC = metal;
+	AO = tt_open(wp, nw);
 }

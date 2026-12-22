@@ -22,6 +22,8 @@ uniform int cloud_count = 0;
 uniform vec4 cloud_at[8];
 uniform vec4 cloud_k[8];
 global uniform vec4 g_strike;
+global uniform vec4 g_day; // the light of the air by day (weather.gd)
+global uniform vec4 g_sun; // the way to the sun, and how much of it
 global uniform float g_time;
 
 float vn(vec3 q) { return textureLod(noise3, q / 32.0, 0.0).r; }
@@ -64,7 +66,8 @@ void air_at(vec3 p, vec3 eye, out float thick, out vec3 light) {
 	}
 	// what the floods throw into it: their pattern, the stacks' shadows, and forward to the eye
 	vec3 inS = vec3(0.6, 0.7, 0.95) * g_strike.w * 0.12;
-	vec3 all = inS * 1.5; // (deep in smoke the light has lost its way)
+	vec3 all = inS * 1.5 + g_day.rgb * 1.4 + vec3(1.0, 0.9, 0.74) * g_sun.w * 0.2; // (deep in smoke the light has lost its way)
+	inS += g_day.rgb;
 	vec3 e = vec3(0.0);
 	vec2 cuv = (p.xz - vec2(-128.0, -72.0)) / vec2(256.0, 144.0);
 	float over = step(0.0, cuv.x) * step(cuv.x, 1.0) * step(0.0, cuv.y) * step(cuv.y, 1.0);
@@ -72,6 +75,7 @@ void air_at(vec3 p, vec3 eye, out float thick, out vec3 light) {
 	vec4 cb = textureLod(ceil1, cuv, 0.0) * over;
 	vec4 cc = textureLod(ceil2, cuv, 0.0) * over;
 	vec3 rd = (p - eye) / max(far, 1e-3);
+	if (g_sun.w > 0.0) inS += vec3(1.0, 0.9, 0.74) * g_sun.w * hg(dot(rd, g_sun.xyz));
 	float side = min(min(p.x + 144.0, 144.0 - p.x) / 288.0, min(p.z + 112.0, 80.0 - p.z) / 192.0);
 	float box = smoothstep(0.0, 0.04, side) * smoothstep(0.0, 0.06, 1.0 - p.y / 48.0);
 	for (int i = 0; i < lamp_count; i++) {

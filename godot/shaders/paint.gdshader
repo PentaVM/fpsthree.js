@@ -2,6 +2,7 @@
 // cones, crates): wear, grime and grain anchored to the thing itself, wet from the rain.
 shader_type spatial;
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/day.gdshaderinc"
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.5;
 uniform float metal = 0.0;
@@ -16,11 +17,13 @@ varying vec3 lp;
 varying vec3 ln;
 varying float up;
 varying vec3 vc;
+varying float v_open;
 void vertex() {
 	lp = melded ? CUSTOM0.xyz : VERTEX;
 	ln = melded ? CUSTOM1.xyz : NORMAL;
 	vc = COLOR.rgb;
 	up = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
+	v_open = tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(MODEL_MATRIX) * NORMAL));
 }
 #define pn(p) tt_noise3(p)
 float pf(vec3 p) { return pn(p) * 0.5 + pn(p * 2.03) * 0.26 + pn(p * 4.1) * 0.15 + pn(p * 8.2) * 0.09; }
@@ -48,5 +51,5 @@ void fragment() {
 	float e = 0.004;
 	vec3 gn = vec3(pn((p + vec3(e, 0, 0)) * 90.0) - pn((p - vec3(e, 0, 0)) * 90.0), pn((p + vec3(0, e, 0)) * 90.0) - pn((p - vec3(0, e, 0)) * 90.0), pn((p + vec3(0, 0, e)) * 90.0) - pn((p - vec3(0, 0, e)) * 90.0));
 	NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(gn * (0.10 + 0.25 * rust + 0.2 * wood), 0.0)).xyz);
-	AO = 1.0;
+	AO = v_open;
 }

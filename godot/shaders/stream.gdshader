@@ -30,7 +30,7 @@ void vertex() {
 	v_a = vec3(0.0);
 	if (va > 0.0) {
 		vec3 rd = -normalize(to);
-		v_a = (lamps(p, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08) * va;
+		v_a = (lamps(p, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08 + g_day.rgb * 1.6) * va;
 	}
 }
 void fragment() {

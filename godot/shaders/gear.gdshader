@@ -5,6 +5,7 @@
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, cull_back;
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/day.gdshaderinc"
 global uniform float g_wet;
 global uniform float g_pre;
 uniform float studio = 0.0;   // on the arsenal's turntable: a light of its own
@@ -32,9 +33,11 @@ varying vec3 lp;
 varying float upw;
 float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
 #define vn(p) tt_noise3(p)
+varying float v_open;
 void vertex() {
 	lp = VERTEX * length(MODEL_MATRIX[0].xyz);
 	upw = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
+	v_open = studio > 0.5 ? 1.0 : tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(MODEL_MATRIX) * NORMAL));
 	if (vm_fov > 0.0 && !IN_SHADOW_PASS) {
 		Z_CLIP_SCALE = 0.12;
 		float flip = sign(PROJECTION_MATRIX[1][1]);
@@ -116,6 +119,7 @@ void fragment() {
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
 	SPECULAR = 0.5;
-	if (has_ao) { AO = orm.r; AO_LIGHT_AFFECT = 0.3; }
+	AO = v_open;
+	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }
 	EMISSION = (emission + col * fill * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0))) * mix(g_pre, 1.0, studio);
 }

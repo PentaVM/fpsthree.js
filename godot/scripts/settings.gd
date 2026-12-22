@@ -25,6 +25,8 @@ const GUNS_2 := [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 
 
 # key: [default, section, label, choices | [min, max, step, format]]
 static var SPEC := {
+	"hour": ["noche", "Escenario", "Hora", [["noche", "Noche"], ["dia", "Día"]]],
+	"weather": ["lluvia", "Escenario", "Clima", [["lluvia", "Tormenta · con lluvia"], ["seco", "Despejado · sin lluvia"]]],
 	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
 	"resolution": [1.0, "Gráficos", "Resolución de la escena", [0.6, 1.5, 0.05, "%"]],
 	"sharpen": [0.8, "Gráficos", "Nitidez", [0.0, 2.0, 0.05, "%"]],
@@ -67,7 +69,7 @@ static var SPEC := {
 	"camo": ["none", "Desafíos", "Camuflaje del arma", []],
 	"reticle": ["cross", "Desafíos", "Retícula de cadera", []],
 }
-const SECTIONS := ["Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
+const SECTIONS := ["Escenario", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
 
 static func boot(mobile: bool) -> void:
 	for k in Progress.CAMOS:

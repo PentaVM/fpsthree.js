@@ -18,6 +18,7 @@ uniform vec4 spark_at[4]; // w: one over its reach
 uniform vec4 spark_col[4]; // w: how fast it falls
 uniform vec4 spark_cut[4]; // nothing past this plane
 global uniform float g_pre;
+global uniform vec4 g_day; // the light of the air by day (weather.gd)
 
 // Is a thing at e (before the eye), r metres about, out of the picture? (The box of the rain goes all
 // round the eye: four drops in five are behind it or to its sides, and need no light.)

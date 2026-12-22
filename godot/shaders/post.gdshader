@@ -15,6 +15,7 @@ uniform float suppress = 0.0;
 uniform float scope = 0.0;
 uniform float scope_r = 1.0;
 uniform float bloom = 1.0;
+global uniform vec4 g_day;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
@@ -131,7 +132,7 @@ void fragment() {
 	}
 	// mixed sodium and white floods: the shadows drift to teal; blacks are black
 	float l2 = luma(lin);
-	lin = mix(lin, lin * vec3(0.9, 1.03, 1.05), 1.0 - smoothstep(0.0, 0.35, l2));
+	lin = mix(lin, lin * vec3(0.9, 1.03, 1.05), (1.0 - smoothstep(0.0, 0.35, l2)) * (1.0 - 0.75 * g_day.w));
 	lin = mix(vec3(l2), lin, 1.1);
 	float blk = 0.002 * (1.0 - lift);
 	lin = max(lin - blk, 0.0) / (1.0 - blk);

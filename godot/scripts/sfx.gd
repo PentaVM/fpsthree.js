@@ -26,6 +26,7 @@ var _amb_t := 6.0
 var _step := 0.0
 var openness := 1.0 # 0 inside a shut container
 var swell := 0.0
+var rain := true # (weather.gd: on a dry day the storm's bed is no more than the wind and the sea, far off)
 var _duck := 0.0
 var _heart_t := 0.0
 
@@ -179,8 +180,8 @@ static func step(pos: Vector3, running: bool, loud := 1.0, own := false) -> void
 func _process(dt: float) -> void:
 	_duck = maxf(0.0, _duck - dt * 1.6)
 	var open := clampf(openness, 0.0, 1.0)
-	_bed_lp.cutoff_hz = lerpf(_bed_lp.cutoff_hz, 700.0 + 19800.0 * open * open, minf(1.0, dt * 5.0))
-	_bed.volume_db = lerpf(_bed.volume_db, -3.0 - (1.0 - open) * 5.0 + swell * 4.0 - minf(_duck, 1.0) * 5.0, minf(1.0, dt * 6.0))
+	_bed_lp.cutoff_hz = lerpf(_bed_lp.cutoff_hz, 700.0 + 19800.0 * open * open if rain else 420.0, minf(1.0, dt * 5.0))
+	_bed.volume_db = lerpf(_bed.volume_db, (-3.0 if rain else -15.0) - (1.0 - open) * 5.0 + swell * 4.0 - minf(_duck, 1.0) * 5.0, minf(1.0, dt * 6.0))
 	_amb_t -= dt
 	if _amb_t <= 0.0: # the stacks working in the wind
 		_amb_t = randf_range(5.0, 15.0) / (1.0 + swell)

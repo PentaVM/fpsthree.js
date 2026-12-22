@@ -12,6 +12,8 @@ var time := 0.0
 var swell := 1.0
 var power := 0.0
 var still := false # (checks: no lightning)
+var wet := true # it rains (weather.gd)
+var calm := 0.45 # the wind's swell when it does not
 var _next := 2.5
 var _strokes := [] # [at, power]
 var _at := -9.0
@@ -31,6 +33,7 @@ func setup(g: Game, e: Environment) -> void:
 	_light.light_color = Color(0.75, 0.82, 1.0)
 	Weigh.add(_light)
 	_light.shadow_enabled = true
+	_light.shadow_caster_mask = Weather.CASTERS
 	_light.directional_shadow_max_distance = 90.0
 	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
 	_light.light_volumetric_fog_energy = 0.4
@@ -101,9 +104,9 @@ func from_sky() -> void:
 func _process(dt: float) -> void:
 	time += dt
 	RenderingServer.global_shader_parameter_set("g_time", fmod(time, 3600.0))
-	swell = clampf(0.86 + 0.26 * sin(time * 0.041 + 0.6) + 0.13 * sin(time * 0.113 + 2.1), 0.55, 1.25)
-	RenderingServer.global_shader_parameter_set("g_rain", minf(1.25, 0.96 * swell))
-	if time > _next and not still:
+	swell = clampf(0.86 + 0.26 * sin(time * 0.041 + 0.6) + 0.13 * sin(time * 0.113 + 2.1), 0.55, 1.25) if wet else calm + 0.1 * sin(time * 0.07)
+	RenderingServer.global_shader_parameter_set("g_rain", minf(1.25, 0.96 * swell) if wet else 0.0)
+	if time > _next and not still and wet:
 		strike()
 		_next = time + EVERY * (0.7 + randf() * 0.8)
 	power = 0.0

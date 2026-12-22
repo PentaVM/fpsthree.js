@@ -46,7 +46,7 @@ void vertex() {
 	if (vk <= 0.0 || p.z < -69.8 || unseen((VIEW_MATRIX * vec4(p, 1.0)).xyz, 0.5, PROJECTION_MATRIX)) wp = p;
 	else {
 		vec3 rd = normalize(wp - cam), at = wp + vec3(0.0, 0.02, 0.0);
-		v_k = ((lamps(at, rd) + bolt(at, rd, g_strike, cover, cover_at)) * 1.3 + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08) * vk;
+		v_k = ((lamps(at, rd) + bolt(at, rd, g_strike, cover, cover_at)) * 1.3 + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08 + g_day.rgb * 0.7) * vk;
 	}
 	VERTEX = (VIEW_MATRIX * vec4(wp, 1.0)).xyz;
 }

@@ -24,6 +24,12 @@ func setup(ground_mat: ShaderMaterial, k: float, e: Environment) -> void:
 	add_child(cam)
 	ground.set_shader_parameter("mirror_tex", get_texture())
 
+## Off: a dry yard gives nothing back, and nothing is drawn for it.
+func on(yes: bool) -> void:
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS if yes else SubViewport.UPDATE_DISABLED
+	ground.set_shader_parameter("mirror_on", float(yes))
+	set_process(yes)
+
 func _process(_dt: float) -> void:
 	var main := get_parent().get_viewport().get_camera_3d()
 	if main == null or ground == null:

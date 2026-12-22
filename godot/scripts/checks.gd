@@ -484,7 +484,7 @@ void fragment() { %s }
 	add_child(sv)
 	var cam := Camera3D.new()
 	cam.fov = 37.0
-	cam.cull_mask = 1 << 2 | 0xFFA00 # (and the floods' maps of the yard: tools/shade.gd)
+	cam.cull_mask = 1 << 31 | 0xFFA00 # (and the floods' maps of the yard: tools/shade.gd)
 	var e := Environment.new()
 	e.background_mode = Environment.BG_COLOR
 	e.background_color = Color.BLACK
@@ -497,13 +497,13 @@ void fragment() { %s }
 	pm.size = Vector2(120, 60)
 	var mi := MeshInstance3D.new()
 	mi.mesh = pm
-	mi.layers = 1 << 2
+	mi.layers = 1 << 31
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.position = Vector3(20, 1.5, 0)
 	add_child(mi)
 	var rain: Rain = main.get_node("Rain")
 	for l in main.world.find_children("*", "SpotLight3D", true, false):
-		l.layers |= 1 << 2
+		l.layers |= 1 << 31
 	var im := []
 	for k: int in [1, 0]:
 		var m := ShaderMaterial.new()

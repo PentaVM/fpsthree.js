@@ -57,8 +57,9 @@ func setup(world: Node3D, l: Lamps) -> void:
 		m.set_shader_parameter(["cookie", "ceil0", "ceil1", "ceil2"][i], maps[i])
 	_tick()
 
+var part := 1.0 # of the storm's air, what this weather has (weather.gd)
 func thick(clarity: float, swell: float) -> void:
-	var d := BASE * (1.0 - 0.45 * clarity) * (0.78 + 0.26 * swell)
+	var d := BASE * part * (1.0 - 0.45 * clarity) * (0.78 + 0.26 * swell)
 	m.set_shader_parameter("density", d)
 	m.set_shader_parameter("glow", d)
 

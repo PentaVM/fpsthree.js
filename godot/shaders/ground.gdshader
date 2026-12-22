@@ -4,6 +4,7 @@
 shader_type spatial;
 render_mode cull_back;
 #include "res://shaders/noise.gdshaderinc"
+#include "res://shaders/day.gdshaderinc"
 uniform sampler2D fields : filter_linear_mipmap, repeat_disable;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D labels : filter_linear_mipmap, repeat_disable;
@@ -298,7 +299,8 @@ void fragment() {
   }
   refl /= 10.0;
   // wind ripples cut each streak into short bright dashes that crawl
-  refl *= 0.35 + 1.3 * smoothstep(0.3, 0.75, TT_N(vWp.xz * vec2(1.6, 7.0) + vec2(0.0, TIME * 1.7)).b);
+  // (lamps; a whole sky over it is only stirred)
+  refl *= mix(0.35 + 1.3 * smoothstep(0.3, 0.75, TT_N(vWp.xz * vec2(1.6, 7.0) + vec2(0.0, TIME * 1.7)).b), 1.0, 0.8 * g_day.w);
   refl = max(refl, vec3(0.0));
   float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
   tt_refl = refl * inside * mix(0.35, 1.0, g_wet) * (mc.w > 0.0 ? 1.0 : 0.0);
@@ -309,7 +311,8 @@ void fragment() {
 	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
 	float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
 	// (the web's floor under it, for the lights far off; from above, water gives back what it does: little)
-	EMISSION = tt_refl * mix(fr, 1.0, 0.25 * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
+	EMISSION = tt_refl * mix(fr, 1.0, 0.25 * (1.0 - g_day.w) * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
+	AO = tt_open(vWp, vec3(0.0, 1.0, 0.0));
 	SPECULAR = 0.35;
 }

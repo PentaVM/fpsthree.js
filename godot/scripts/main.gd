@@ -18,6 +18,7 @@ var player: Player
 var game: Game
 var hud: Hud
 var storm: Storm
+var weather: Weather
 var mirror: SubViewport
 var air: Air
 var meter: Meter
@@ -126,6 +127,8 @@ func _ready() -> void:
 	storm.setup(game, env)
 	storm.others = [mirror_env]
 	storm.still = args.has("shot") and not args.has("strike")
+	weather = _add(Weather.new(), "Weather") as Weather
+	weather.setup(self)
 	var s: Dictionary = world.spawn
 	player.respawn(s["pos"], s["yaw"])
 	Settings.bus.changed.connect(func(k: String, _x: Variant) -> void: apply(k))
@@ -261,7 +264,7 @@ func _expose(dt: float) -> void:
 	if _lum == INF or args.has("shot"):
 		_lum = seen
 	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
-	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(0.03) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
+	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(float(weather.now["grey"])) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
 	var gain := pow(2.0, ev) * Air.UNIT * 1.6 * 0.34 * float(args.get("exposure", "1.0"))
 	# the lighter renderer keeps the picture in ten bits up to twice white, far too coarse for a
 	# night's light as it is: there every light is weighed by the exposure before it is written
@@ -323,12 +326,15 @@ func apply(k: String) -> void:
 		env.glow_enabled = v["bloom"] > 0.01
 		env.glow_intensity = 0.6 * v["bloom"]
 		_post_m.set_shader_parameter("lift", v["clarity"])
+	if all or k in ["hour", "weather"]:
+		weather.apply()
 	if all or k == "resolution":
 		var r: float = v["resolution"]
 		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if r < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
 		get_viewport().scaling_3d_scale = r
-	for p in [["sharpen", "sharpen"], ["grain", "grain"], ["wetLens", "wet"], ["vignette", "vig"], ["lens", "lens"]]:
+	for p in [["sharpen", "sharpen"], ["grain", "grain"], ["vignette", "vig"], ["lens", "lens"]]:
 		_post_m.set_shader_parameter(p[1], v[p[0]])
+	wet_lens()
 	Sfx.volume(v["volume"])
 	player.vm.sway = v["weaponSway"]
 	player.vm.sight = v["sight"]
@@ -340,6 +346,9 @@ func apply(k: String) -> void:
 		Looks.set_camo(c.get("cols", []), c.get("metal", 0.0))
 	if k == "quality":
 		Quality.write(v["quality"])
+
+func wet_lens() -> void:
+	_post_m.set_shader_parameter("wet", Settings.v["wetLens"] if weather.wet else 0.0)
 
 # ------------------------------------------------------------------- the picture
 func _post() -> void:

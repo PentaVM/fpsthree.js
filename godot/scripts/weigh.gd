@@ -10,6 +10,8 @@ static var _all: Array = [] # [the light, its own colour (linear)]
 static func add(l: Light3D) -> void:
 	_all.append([l, l.light_color.srgb_to_linear()])
 	_put(l, _all[-1][1])
+	if l is OmniLight3D: # (not the maps made for the floods and the sun: tools/shade.gd)
+		l.shadow_caster_mask = Weather.CASTERS
 
 static func own(l: Light3D) -> Color:
 	for e: Array in _all:

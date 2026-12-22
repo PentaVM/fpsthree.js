@@ -20,7 +20,9 @@ class Head:
 	var glass: MeshInstance3D
 
 var heads: Array[Head] = []
+var halide: Array[Node3D] = []
 static var _dead: Material
+var on := true # (by day they are out: weather.gd)
 
 ## world: the yard (world.gd), its spots and halos in the lamp list's order.
 func setup(world: Node3D) -> void:
@@ -34,7 +36,10 @@ func setup(world: Node3D) -> void:
 	for i in world.lamp_list.size():
 		var l: Dictionary = world.lamp_list[i]
 		if l["kind"] == "halide":
-			continue # (the crane's own)
+			halide.append(spots[i]) # (the crane's own)
+			if i < halos.size():
+				halide.append(halos[i])
+			continue
 		var h := Head.new()
 		h.i = i
 		h.pos = Vector3(l["pos"][0], l["pos"][1], l["pos"][2])
@@ -45,6 +50,8 @@ func setup(world: Node3D) -> void:
 		heads.append(h)
 
 func _power(h: Head, k: float) -> void:
+	if not on:
+		k = 0.0
 	h.light.light_energy = h.energy * k
 	h.light.visible = k > 0.001
 	if h.halo:
@@ -102,6 +109,8 @@ func _dead_glass(h: Head) -> MeshInstance3D:
 
 ## How much of its floodlight the apron at p still has, 0..1.
 func light_at(p: Vector3) -> float:
+	if not on:
+		return 1.0
 	var now := 0.0
 	var full := 0.0
 	for h in heads:
@@ -133,6 +142,15 @@ func reset() -> void:
 			h.glass.queue_free()
 			h.glass = null
 		_power(h, 1.0)
+
+## All of them lit, or none; those shot out stay out.
+func burn(lit: bool) -> void:
+	on = lit
+	for h in heads:
+		if not h.out:
+			_power(h, 0.55 + float(h.hp) / HITS * 0.45)
+	for l in halide:
+		l.visible = lit
 
 func dark() -> int:
 	return heads.filter(func(h: Head) -> bool: return h.out).size()
