@@ -1,0 +1,45 @@
+extends SubViewport
+## The wet ground's mirror: the yard drawn from under the ground by a camera
+## at the main camera's reflection in the ground plane. The ground shader
+## projects each point through this camera to find what it reflects, then
+## smears it into the long vertical streaks wet tarmac makes of lights.
+
+var cam: Camera3D
+var ground: ShaderMaterial
+var scale_k := 0.5
+
+func setup(ground_mat: ShaderMaterial, k: float) -> void:
+	ground = ground_mat
+	if ground == null:
+		return
+	scale_k = k
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	msaa_3d = Viewport.MSAA_DISABLED
+	positional_shadow_atlas_size = 0
+	cam = Camera3D.new()
+	cam.cull_mask = 1  # the ground and the sea (layer 2) stay out
+	add_child(cam)
+	ground.set_shader_parameter("mirror_tex", get_texture())
+
+func _process(_dt: float) -> void:
+	var main := get_parent().get_viewport().get_camera_3d()
+	if main == null or ground == null:
+		return
+	var vs := get_parent().get_viewport().get_visible_rect().size
+	var want := Vector2i(maxi(64, int(vs.x * scale_k)), maxi(36, int(vs.y * scale_k)))
+	if size != want:
+		size = want
+	var t := main.global_transform
+	var p := t.origin
+	var f := -t.basis.z
+	var rp := Vector3(p.x, -p.y, p.z)
+	var rf := Vector3(f.x, -f.y, f.z)
+	# a little wider than the main view: the ripples push the lookups past its edge
+	cam.fov = minf(main.fov * 1.15, 150.0)
+	cam.near = 0.1
+	cam.far = main.far
+	if absf(rf.normalized().y) > 0.98:
+		rf += Vector3(0.0, 0.0, 0.05)
+	cam.look_at_from_position(rp, rp + rf, Vector3.UP)
+	var vp := cam.get_camera_projection() * Projection(cam.global_transform.affine_inverse())
+	ground.set_shader_parameter("mirror_vp", vp)

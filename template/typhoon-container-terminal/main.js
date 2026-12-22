@@ -393,7 +393,7 @@ async function build() {
   scene.traverse((o) => o.isLight && o.layers.enable(VM_LAYER));
   shareSkeletons(scene);
   singlePassFlat(scene);
-  return { yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors, physics };
+  return { atlas, env, crane, props, yard, codes, mirror, ground, list, shadowMaps, lights, rain, splash, streams, post, player, lightning, sound, colliders, vm, game, hud, gun, mats, fx, body, loose, minimap, assist, haptics, hero, lamps, doors, physics };
 }
 
 // Build every shader program twice (see linksFasterTwice in quality.js):

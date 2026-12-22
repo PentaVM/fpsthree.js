@@ -43,12 +43,70 @@ jobs:
           name: operacion-tifon-windows
           path: desktop/dist/operacion-tifon-windows.exe
 
+  # the Godot version (godot/): its own APK and Windows .exe, exported with the
+  # official 4.8 templates. The web builds above stay until the port catches up.
+  godot:
+    runs-on: ubuntu-latest
+    env:
+      GODOT_VERSION: "4.8"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - uses: actions/cache@v4
+        with:
+          path: ~/godot-dl
+          key: godot-${{ env.GODOT_VERSION }}-stable
+      - name: Get Godot and its export templates
+        run: |
+          mkdir -p ~/godot-dl && cd ~/godot-dl
+          base=https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable
+          [ -f godot.zip ] || curl -fsSL -o godot.zip $base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip
+          [ -f templates.tpz ] || curl -fsSL -o templates.tpz $base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz
+          unzip -o -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          t=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p $t && unzip -o -q templates.tpz -d /tmp/tpl && mv /tmp/tpl/templates/* $t/
+          ls $t | head -50
+      - name: Android SDK, Java and a signing key for Godot
+        run: |
+          mkdir -p ~/.config/godot
+          for f in editor_settings-4.tres editor_settings-${GODOT_VERSION}.tres; do
+            printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/java_sdk_path = "%s"\n' "$ANDROID_HOME" "$JAVA_HOME" > ~/.config/godot/$f
+          done
+          keytool -genkeypair -v -keystore $HOME/tifon.keystore -alias tifon -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass tifon123 -keypass tifon123 -dname "CN=Operacion Tifon, O=PentaVM, C=CL"
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PATH=$HOME/tifon.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_USER=tifon" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD=tifon123" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/tifon.keystore" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=tifon" >> $GITHUB_ENV
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=tifon123" >> $GITHUB_ENV
+      - name: Import the project
+        working-directory: godot
+        run: godot --headless --path . --import || godot --headless --path . --import
+      - name: Export Android and Windows
+        working-directory: godot
+        run: |
+          mkdir -p ../build
+          godot --headless --path . --export-release "Android" ../build/operacion-tifon-godot.apk
+          godot --headless --path . --export-release "Windows" ../build/operacion-tifon-godot-windows.exe
+          ls -l ../build
+          test -s ../build/operacion-tifon-godot.apk
+          test -s ../build/operacion-tifon-godot-windows.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: operacion-tifon-godot
+          path: |
+            build/operacion-tifon-godot.apk
+            build/operacion-tifon-godot-windows.exe
+
   # every build is also a release: plain files anyone with the link can
   # download, the newest always at
   # https://github.com/<owner>/<repo>/releases/latest/download/operacion-tifon.apk
   # https://github.com/<owner>/<repo>/releases/latest/download/operacion-tifon-windows.exe
   release:
-    needs: [apk, windows]
+    needs: [apk, windows, godot]
     if: always() && needs.apk.result == 'success' && github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -65,5 +123,5 @@ jobs:
             --repo "${{ github.repository }}" \
             --target "${{ github.sha }}" \
             --title "Operación Tifón · compilación ${{ github.run_number }}" \
-            --notes "Compilado de ${{ github.ref_name }} en ${GITHUB_SHA::7}. Android: abre operacion-tifon.apk en el móvil y permite instalar apps de origen desconocido. Windows: ejecuta operacion-tifon-windows.exe (no necesita instalación; si Windows SmartScreen avisa, pulsa «Más información» → «Ejecutar de todas formas»)." \
+            --notes "Compilado de ${{ github.ref_name }} en ${GITHUB_SHA::7}. Versión Godot (nueva): operacion-tifon-godot.apk y operacion-tifon-godot-windows.exe. Versión web: operacion-tifon.apk y operacion-tifon-windows.exe. Android: abre operacion-tifon.apk en el móvil y permite instalar apps de origen desconocido. Windows: ejecuta operacion-tifon-windows.exe (no necesita instalación; si Windows SmartScreen avisa, pulsa «Más información» → «Ejecutar de todas formas»)." \
             --latest
