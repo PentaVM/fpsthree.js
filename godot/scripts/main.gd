@@ -65,6 +65,7 @@ func _ready() -> void:
 	lamps.setup(world)
 	for l in world.find_children("*", "Light3D", true, false):
 		Weigh.add(l)
+	(_add(Floods.new(), "Floods") as Floods).setup(world)
 	if not (args.has("nofog") or args.has("bare")):
 		air = _add(Air.new(), "Air") as Air
 		air.setup(world, lamps)
@@ -216,6 +217,7 @@ func _options() -> void:
 		(get_node("Post") as CanvasLayer).visible = false
 		_plain = true
 	if args.has("allfloods"): # (as if no piece knew which floods reach it: tools/lit.gd)
+		get_node("Floods").process_mode = Node.PROCESS_MODE_DISABLED
 		for l in world.find_children("*", "SpotLight3D", false, false):
 			l.light_cull_mask = 0xFFFFFFFF
 	if args.has("nossr"):

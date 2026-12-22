@@ -101,6 +101,7 @@ func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:
 	rb.set_meta("leaf", lf)
 	Meld.body(rb)
 	add_child(rb)
+	Floods.follow(rb, 2.2, 0.0, true)
 	rb.global_position = lf.pivot
 	rb.freeze = true
 	rb.reset_physics_interpolation()

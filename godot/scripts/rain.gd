@@ -7,6 +7,7 @@ extends Node3D
 ## What flares and goes (shots, blasts, the work lamp): whoever makes one tells it here.
 static var sparks: Array[OmniLight3D] = []
 
+var rings: SubViewport
 var _mats: Array[ShaderMaterial] = []
 var _spots: Array[SpotLight3D] = []
 var _full: Array[float] = []
@@ -33,6 +34,21 @@ func setup(world: Node3D) -> void:
 		var s: Vector4 = spots[i]
 		mm.set_instance_custom_data(i, Color(s.x, s.y, s.z, s.w))
 
+	# the rings on the puddles: a tile of them, drawn once a frame for the ground to read
+	rings = SubViewport.new()
+	rings.name = "Rings"
+	rings.size = Vector2i(512, 512)
+	rings.disable_3d = true
+	rings.use_hdr_2d = true
+	rings.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var r := ColorRect.new()
+	r.size = Vector2(512, 512)
+	var rm := ShaderMaterial.new()
+	rm.shader = preload("res://shaders/rings.gdshader")
+	r.material = rm
+	rings.add_child(r)
+	add_child(rings)
+	world.ground_mat.set_shader_parameter("rings", rings.get_texture())
 	_lamps(world)
 
 ## The floods as the engine lights by them, for drops.gdshaderinc.
@@ -123,6 +139,7 @@ func _layer(n: int, mesh: Mesh, mat: Material, custom := false) -> MultiMesh:
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
 	mi.material_override = mat
+	mi.layers = 16
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	# (placed by the shader about the camera: never culled)
 	mi.custom_aabb = AABB(Vector3(-300, -10, -300), Vector3(600, 80, 600))

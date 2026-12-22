@@ -18,27 +18,9 @@ varying vec3 vWp;
 #define TT_F(q) texture(grain_tex, (q) / 64.0)
 #define TT_N(q) texture(grain_tex, (q) / 256.0)
 vec2 flipv(vec2 u) { return vec2(u.x, 1.0 - u.y); }
-vec2 tt_ripples(vec2 p, float t) {
-  vec2 acc = vec2(0.0);
-  for (int layer = 0; layer < 2; layer++) {
-    float sc = layer == 0 ? 1.0 : 1.7;
-    vec2 q = p * sc + float(layer) * 7.3;
-    vec2 cell = floor(q);
-    for (int j = -1; j <= 1; j++)
-    for (int i = -1; i <= 1; i++) {
-      vec2 c = cell + vec2(float(i), float(j));
-      vec2 h = tt_hash22(c);
-      float phase = fract(t * 1.3 + h.x * 7.0);
-      vec2 d = q - (c + h);
-      float r = length(d);
-      float ring = phase * 1.1;
-      float w = exp(-pow((r - ring) * 9.0, 2.0)) * (1.0 - phase) * (1.0 - phase);
-      acc += (r > 1e-4 ? d / r : vec2(0.0)) * w * sin((r - ring) * 40.0);
-    }
-  }
-  return acc * 0.5;
-}
-
+uniform sampler2D rings : filter_linear, repeat_enable, hint_default_black; // ten cells of them (rings.gdshader)
+vec2 tt_ring(vec2 p) { return textureLod(rings, p / 10.0, 0.0).rg; }
+vec2 tt_ripples(vec2 p) { return (tt_ring(p) + tt_ring(p * 1.7 + 7.3)) * 0.5; }
 
 // painted markings: lane edges, centre dashes, bay slots and the aisle box
 float tt_line(float d, float w) { return 1.0 - smoothstep(w * 0.5 - 0.012, w * 0.5 + 0.012, abs(d)); }
@@ -253,7 +235,7 @@ void fragment() {
   r = mix(r, 0.5, (yel + wht) * 0.5 * (1.0 - tt_puddle));
   tt_rough = mix(mix(r, 0.2, head), 0.45, grate * (1.0 - gslot));
   // micro-relief everywhere, rain rings in the water, wind ripples
-  vec2 rip = (tt_ripples(p * 5.5, TIME) + tt_ripples(p * 8.0 + 3.0, TIME * 1.13)) * 0.6 * g_rain;
+  vec2 rip = (tt_ripples(p * 5.5) + tt_ripples(p.yx * 8.0 + 3.0).yx) * 0.6 * g_rain;
   vec2 wind = vec2(TT_N(p * vec2(2.0, 6.0) - g_wind * TIME * 1.2).g, TT_N(p * vec2(6.0, 2.0) - g_wind.yx * TIME * 1.2 + 4.0).b) - 0.5;
   vec2 bump = TT_N(p * 9.0).gb - 0.5;
   // sheet flow: the film runs toward the drains in wandering threads, and

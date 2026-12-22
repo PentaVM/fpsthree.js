@@ -1,6 +1,7 @@
 // Painted steel, rubber, plastic and wood on things that move (doors, drums,
 // cones, crates): wear, grime and grain anchored to the thing itself, wet from the rain.
 shader_type spatial;
+#include "res://shaders/noise.gdshaderinc"
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.5;
 uniform float metal = 0.0;
@@ -21,13 +22,7 @@ void vertex() {
 	vc = COLOR.rgb;
 	up = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
 }
-float ph(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
-float pn(vec3 x) {
-	vec3 i = floor(x), f = fract(x);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(ph(i), ph(i + vec3(1, 0, 0)), f.x), mix(ph(i + vec3(0, 1, 0)), ph(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(ph(i + vec3(0, 0, 1)), ph(i + vec3(1, 0, 1)), f.x), mix(ph(i + vec3(0, 1, 1)), ph(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+#define pn(p) tt_noise3(p)
 float pf(vec3 p) { return pn(p) * 0.5 + pn(p * 2.03) * 0.26 + pn(p * 4.1) * 0.15 + pn(p * 8.2) * 0.09; }
 void fragment() {
 	vec3 p = lp * scale;

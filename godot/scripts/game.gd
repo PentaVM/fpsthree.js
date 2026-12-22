@@ -92,6 +92,7 @@ func setup(p: Player, h: Hud, w: Node3D) -> void:
 		var e := Enemy.new()
 		e.name = "Soldier%d" % i
 		add_child(e)
+		Floods.follow(e, 1.6, 0.9)
 		e.setup(self, player, i)
 		e.global_position = Vector3(0, -40 - i * 3, 0)
 		enemies.append(e)

@@ -282,6 +282,7 @@ func setup(loose: Array = []) -> void:
 		var c: Color = s[2] if s[1] is Transform3D else Color.TRANSPARENT
 		Meld.body(rb, "" if s[0] == "drum" and c.a == 0.0 else "%s %s" % [s[0], c.to_html()])
 		add_child(rb)
+		Floods.follow(rb, 1.2, 0.0, true)
 		bodies.append(rb)
 		rb.set_meta("home", s)
 		rb.body_shape_entered.connect(_knock.bind(rb))

@@ -4,6 +4,7 @@
 // riflescope cut through what stands ahead of the eyepiece.
 shader_type spatial;
 render_mode diffuse_burley, specular_schlick_ggx, cull_back;
+#include "res://shaders/noise.gdshaderinc"
 global uniform float g_wet;
 global uniform float g_pre;
 uniform float studio = 0.0;   // on the arsenal's turntable: a light of its own
@@ -30,12 +31,7 @@ uniform vec4 cut = vec4(0.0); // eyepiece in view space, and its radius (0: no c
 varying vec3 lp;
 varying float upw;
 float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-float vn(vec3 p) {
-	vec3 i = floor(p), f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(h(i), h(i + vec3(1, 0, 0)), f.x), mix(h(i + vec3(0, 1, 0)), h(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(h(i + vec3(0, 0, 1)), h(i + vec3(1, 0, 1)), f.x), mix(h(i + vec3(0, 1, 1)), h(i + vec3(1, 1, 1)), f.x), f.y), f.z);
-}
+#define vn(p) tt_noise3(p)
 void vertex() {
 	lp = VERTEX * length(MODEL_MATRIX[0].xyz);
 	upw = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;

@@ -173,11 +173,16 @@ static func yard(w: Node3D, depth: Array) -> void:
 		ls[i].light_cull_mask = 0xFFFFFFFF & ~STILL & ~2 & ~(bits & ~(1 << (FLOOD + i)))
 	var asked := PackedVector4Array()
 	var who := [] # [node, how many spots, area]
+	var boxes: Array[Transform3D] = []
 	var sum := [0.0, 0.0]
 	for c in w.get_children():
 		if c.has_meta("shade"):
 			continue
 		if c is MultiMeshInstance3D and c.multimesh.use_custom_data:
+			for i in c.multimesh.instance_count:
+				var t: Transform3D = c.transform * c.multimesh.get_instance_transform(i)
+				if not Doors.AT.any(func(a: Vector3) -> bool: return Vector2(a.x - t.origin.x, a.z - t.origin.z).length() < 7.0 and t.origin.y < 1.0): # (one that opens is no shade)
+					boxes.append(t)
 			_boxes(w, c, sum)
 		elif c is MeshInstance3D and c.material_override is ShaderMaterial and c.material_override.shader == w.SH_GROUND:
 			_ground(w, c, sum)
@@ -195,6 +200,7 @@ static func yard(w: Node3D, depth: Array) -> void:
 				for s in c.mesh.get_surface_count():
 					area += _spots(Shade.triangles(c.mesh, s, c.transform), not both, asked)
 			who.append([c, (asked.size() - from) / 2, area])
+	_first(w, boxes)
 	var got := _ask(asked)
 	var at := 0
 	for q: Array in who:
@@ -205,8 +211,51 @@ static func yard(w: Node3D, depth: Array) -> void:
 		q[0].layers = (STILL if q[0].layers == 1 else q[0].layers) | layers(m)
 		sum[0] += q[2]
 		sum[1] += q[2] * _bits(m)
+	_rests(w, depth)
 	print("floods: %d spots of %d pieces, %.2f a piece; all: %.2f" % [got.size(), who.size(), _mean(who), sum[1] / sum[0]])
 	_rd.free()
+
+## For what moves (scripts/floods.gd): the most each block of a flood's map sees.
+static func _rests(w: Node3D, depth: Array) -> void:
+	const B := 16
+	var n: int = Shade.MAP / B
+	var out := PackedFloat32Array()
+	for raw: PackedByteArray in depth:
+		var f := raw.to_float32_array()
+		for y in n:
+			for x in n:
+				var m := 0.0
+				for j in B:
+					var o: int = (y * B + j) * Shade.MAP + x * B
+					for i in B:
+						m = maxf(m, f[o + i])
+				out.append(m)
+	w.set_meta("floods_far", out)
+
+## A plain dark box a little inside each container, drawn before all else: what stands behind it is
+## then known to be hidden before any of its light is worked out. No eye ever sees one.
+static func _first(w: Node3D, at: Array[Transform3D]) -> void:
+	var box := BoxMesh.new()
+	box.size = Vector3(11.9, 2.7, 2.14)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = box
+	mm.instance_count = at.size()
+	for i in at.size():
+		mm.set_instance_transform(i, at[i] * Transform3D(Basis.IDENTITY, Vector3(0, 1.4, 0)))
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color.BLACK
+	m.disable_fog = true
+	m.render_priority = -100
+	var g := MultiMeshInstance3D.new()
+	g.name = "First"
+	g.multimesh = mm
+	g.material_override = m
+	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	g.layers = STILL
+	w.add_child(g)
+	print("first: %d boxes" % at.size())
 
 static func _mean(who: Array) -> float:
 	var a := 0.0
@@ -217,7 +266,7 @@ static func _mean(who: Array) -> float:
 	return b / a
 
 const CELL := 34.0
-const WORTH := 90.0 # square metres lit by one lamp more for each piece less there is to draw
+const WORTH := 450.0 # square metres lit by one lamp more for each piece less there is to draw
 
 ## Of the groups that hang in one place, those that differ least are one.
 static func _fewer(groups: Dictionary, area: Dictionary, worth: float) -> Dictionary:
@@ -295,7 +344,7 @@ static func _boxes(w: Node3D, c: MultiMeshInstance3D, sum: Array) -> void:
 		mine[1] += r[3] * _bits(f)
 	sum[0] += mine[0]
 	sum[1] += mine[1]
-	groups = _fewer(groups, size, WORTH if v.size() > 100 else WORTH * 5.0)
+	groups = _fewer(groups, size, WORTH if v.size() > 100 else WORTH * 3.0)
 	var after := 0.0
 	for k: Vector4i in groups:
 		after += groups[k].size() * mine[0] / rows.size() * _bits(k.y)
@@ -375,6 +424,17 @@ static func _ground(w: Node3D, c: MeshInstance3D, sum: Array) -> void:
 		if not groups.has(f):
 			groups[f] = PackedInt32Array()
 		groups[f].append(t)
+	var by := {}
+	var size := {}
+	for f: int in groups:
+		by[Vector4i(0, f, 0, 0)] = Array(groups[f])
+		size[Vector4i(0, f, 0, 0)] = groups[f].size() * k.x * k.y
+	by = _fewer(by, size, WORTH)
+	groups = {}
+	mean = 0.0
+	for q: Vector4i in by:
+		groups[q.y] = PackedInt32Array(by[q])
+		mean += by[q].size() * _bits(q.y)
 	sum[0] += box.size.x * box.size.z
 	sum[1] += box.size.x * box.size.z * mean / (nx * nz)
 	for f: int in groups:

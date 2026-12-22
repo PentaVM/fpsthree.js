@@ -105,7 +105,7 @@ func rigs(host: Node3D) -> void:
 	cam.near = 0.04
 	cam.far = 900.0
 	cam.fov = 62.0
-	cam.cull_mask = 0x1FFFFF & ~(1 << 10) # (layer 11: only the mirror sees)
+	cam.cull_mask = 0x1FFFFF & ~(1 << 10 | Floods.MIRRORED) # (layer 11: only the mirror sees)
 	host.add_child(cam)
 	cam.current = true
 	vm = ViewModel.new()
@@ -117,6 +117,9 @@ func rigs(host: Node3D) -> void:
 	own_body = OwnBody.new()
 	own_body.name = "OwnBody"
 	host.add_child(own_body)
+	Floods.follow(vm, 1.0)
+	Floods.follow(hero, 1.5, 0.9)
+	Floods.follow(own_body, 1.5, 0.9)
 	own_body.setup(hero)
 
 func eye_h() -> float:

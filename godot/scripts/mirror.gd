@@ -18,7 +18,7 @@ func setup(ground_mat: ShaderMaterial, k: float, e: Environment) -> void:
 	positional_shadow_atlas_size = 0
 	cam = Camera3D.new()
 	# the ground and the sea (layer 2) stay out; the player's body, which his own eyes do not see (layer 11), is in
-	cam.cull_mask = 1 | (1 << 10) | (1 << 20) # (the last: the yard's still pieces, tools/lit.gd)
+	cam.cull_mask = 1 | (1 << 10) | (1 << 20) | Floods.PLAIN | Floods.MIRRORED # (the yard's still pieces: tools/lit.gd)
 	cam.environment = e
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
