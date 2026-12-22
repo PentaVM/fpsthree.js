@@ -246,6 +246,8 @@ static func _tiles(f: PackedFloat32Array, reach: float) -> ArrayMesh:
 	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
 
+static var depth: Array[PackedByteArray] = [] # what each flood sees, in metres (tools/lit.gd)
+
 static func _maps(w: Node3D, soup: Array) -> void:
 	var rd := RenderingServer.create_local_rendering_device()
 	var src := RDShaderSource.new()
@@ -313,7 +315,9 @@ static func _maps(w: Node3D, soup: Array) -> void:
 		rd.draw_list_end()
 		rd.submit()
 		rd.sync()
-		var f := rd.texture_get_data(col, 0).to_float32_array()
+		var raw := rd.texture_get_data(col, 0)
+		depth.append(raw)
+		var f := raw.to_float32_array()
 		var px := PackedByteArray()
 		px.resize(f.size() * 2)
 		var lit := 0

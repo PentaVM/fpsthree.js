@@ -15,6 +15,7 @@ func _initialize() -> void:
 	var shade := preload("res://tools/shade.gd")
 	shade.yard(w)
 	shade.split(w, w.compress_meshes)
+	preload("res://tools/lit.gd").yard(w, shade.depth)
 	w.set_meta("spawn", w.spawn)
 	w.set_meta("solids", w.solids)
 	w.set_meta("loose", w.loose)

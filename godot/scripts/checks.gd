@@ -585,8 +585,11 @@ func proftrace() -> void:
 			"lights":
 				for l in main.world.find_children("*", "Light3D", true, false):
 					l.visible = false
+			"world": main.world.visible = false
+			"ground": main.world.ground_mat.shader = load("res://shaders/glass.gdshader")
+			"none": pass
 			_: main.get_node(k).process_mode = Node.PROCESS_MODE_DISABLED
-		await frames(3)
+		await frames(int(main.args.get("each", "3")))
 	say("frame")
 
 ## One start, many pictures: --seq=base,nomirror,nossr,nofog,... (each toggles off, is taken, and is put back)

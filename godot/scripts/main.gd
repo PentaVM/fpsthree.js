@@ -215,6 +215,9 @@ func _options() -> void:
 		add_child(sun)
 		(get_node("Post") as CanvasLayer).visible = false
 		_plain = true
+	if args.has("allfloods"): # (as if no piece knew which floods reach it: tools/lit.gd)
+		for l in world.find_children("*", "SpotLight3D", false, false):
+			l.light_cull_mask = 0xFFFFFFFF
 	if args.has("nossr"):
 		env.ssr_enabled = false
 	if args.has("nofog"):
