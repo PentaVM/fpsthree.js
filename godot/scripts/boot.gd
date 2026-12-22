@@ -187,10 +187,12 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 	await _frame()
 	_say("Mojando el suelo", 0.94)
 	await _frame()
-	# behind the curtain still: the fog fills in, and the eye takes in the light that is really there
+	# behind the curtain still: what a fight shows; then the fog fills in, and the eye takes in the light that is really there
 	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)
-	_say("Listo", 1.0)
 	get_tree().paused = was
+	_say("Ensayando el combate", 0.97)
+	await main.game.rehearse(_frame)
+	_say("Listo", 1.0)
 	var t0 := Time.get_ticks_msec()
 	for n in 24:
 		main.lum_now()

@@ -18,6 +18,10 @@ func run(name: String) -> void:
 	G = main.game
 	P = main.player
 	G.held_back = true
+	if main.args.has("boot"): # (as it is played: once the loading screen is gone)
+		for c in get_tree().root.get_children():
+			while is_instance_valid(c) and c is CanvasLayer and c.has_method("_warm"):
+				await get_tree().process_frame
 	await frames(3)
 	await call(name)
 	get_tree().quit()

@@ -774,6 +774,72 @@ func debug_spawn(x: float, z: float) -> Enemy:
 			return e
 	return null
 
+## Behind the loading screen: everything that only a fight shows, before the eye for a few frames, so
+## that the first shot and the first man down find their drawing ready made. (Each new kind of it
+## stopped the game at the worst moment, for as long as the driver took to make it.)
+func rehearse(frame: Callable) -> void:
+	var back := held_back
+	var was := player.third
+	var view: Variant = Settings.v["view"]
+	var eye := player.eye()
+	var f := Vector3(-sin(player.yaw), 0, -cos(player.yaw))
+	var side := Vector3(-f.z, 0, f.x)
+	var men := []
+	for i in 2:
+		var q := eye + f * (3.6 + i) + side * (i * 1.6 - 0.8)
+		var e := debug_spawn(q.x, q.z)
+		if e:
+			e.frozen = true
+			men.append(e)
+	await frame.call()
+	if men.size() > 1: # (one of them already down, without his helmet)
+		men[1].alive = false
+		men[1].body.knock_helmet(f)
+		men[1].body.die(f * 0.5, eye + f * 4.6, f * 5.0)
+	for third in [0.0, 1.0]:
+		Settings.v["view"] = int(third)
+		player.third = third
+		await frame.call()
+		var p := eye + f * 2.8
+		for kind in ["metal", "ground", "wood", "plastic", "head"]:
+			Fx.I.impact(p + side * randf_range(-0.8, 0.8), -f, kind, f)
+		Fx.I.explosion(Vector3(p.x, 0.2, p.z) + f * 3.0)
+		Fx.I.pool(p)
+		Fx.I.lamp_burst(p + f)
+		Fx.I.muzzle_smoke(p, f, 1.0)
+		for cal in ["5.56", "12"]:
+			Debris.I.casing(Transform3D(Basis.IDENTITY, p), cal)
+		_drop_mag()
+		if third == 0.0:
+			for kind in ["frag", "smoke"]:
+				nades.throw(kind, p + side * 0.4 + Vector3(0, 0.3, 0), Vector3.ZERO)
+				nades.live[-1].t = 99.0
+		for lit in 2:
+			vm.K["flash"].shot(true)
+			vm._flash_t = 0.05
+			player.hero.fire(true)
+			for e: Enemy in men:
+				e.body.flash.shot(true)
+				e.body._s_flash = 0.05
+			Fx.I.streak(p + f * 4.0, f * 2.0 + side, 0.02, Vector3.ONE, 1.0)
+			await frame.call()
+	Settings.v["view"] = view
+	player.third = was
+	held_back = back
+	Fx.I.clear()
+	Fx.I._flash_k = 0.0
+	Fx.I._flash_light.visible = false
+	Debris.I.clear()
+	nades.clear()
+	Bullets.I.clear()
+	for e: Enemy in men:
+		e.frozen = false
+		e.alive = false
+		e.collision_layer = 0
+		e.set_physics_process(false)
+		e.bury()
+	await frame.call()
+
 func restart() -> void:
 	hp = HP
 	dead = false
