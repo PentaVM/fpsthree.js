@@ -1,0 +1,8 @@
+shader_type spatial;
+// The lightning's channel: a white core in a violet glare, gone with the stroke.
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+uniform float k = 0.0;
+void fragment() {
+	float d = abs(UV.x);
+	ALBEDO = (vec3(1.0, 0.96, 1.0) * smoothstep(0.22, 0.05, d) * 24.0 + vec3(0.5, 0.55, 1.0) * exp(-d * d * 14.0) * 2.0 * (1.0 - d)) * k * UV.y;
+}

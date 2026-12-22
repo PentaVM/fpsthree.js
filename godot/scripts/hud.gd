@@ -1,272 +1,948 @@
+class_name Hud
 extends CanvasLayer
-## The HUD: the crosshair (a red dot when aiming), health and rounds, and on a
-## phone the touch controls: a stick on the left, looking by dragging on the
-## right, and buttons for firing, aiming, reloading, crouching and running.
+## The screen of the game (hud.js): health, rounds, the crosshair, hit markers, where the damage
+## comes from, banners, the radar, and the controls: touch, keyboard and mouse, and gamepad.
+## Everything is laid out in the web version's units and scaled to the screen.
 
-var player: Node
-var game: Node
-var _status: Label
-var _banner: Label
-var _banner_sub: Label
-var _banner_t := 0.0
-var _hit_t := 0.0
-var _hit_kill := false
-var _hit_head := false
-var _hurt_t := 0.0
-var _hurt_dir := 0.0
-var _death: Control
-var _death_text: Label
+const INK := Color("efe9df")
+const DIM := Color(0.937, 0.914, 0.875, 0.62)
+const AMBER := Color("f0a43a")
+const GREEN := Color("9bd16b")
+const RED := Color("e0503a")
+const BTN := { # size, corner, offset from it, label, type size, square
+	"fire": [96, "br", Vector2(14, 34), "FUEGO", 13], "aim": [64, "br", Vector2(122, 18), "APUNTAR", 11],
+	"reload": [56, "br", Vector2(6, 146), "RECARGAR", 9], "run": [58, "br", Vector2(128, 96), "CORRER", 9],
+	"crouch": [58, "br", Vector2(198, 20), "AGACHAR", 8.5], "sight": [48, "br", Vector2(74, 150), "MIRA", 9],
+	"carry": [44, "br", Vector2(6, 214), "ARMA", 9], "swap": [50, "br", Vector2(66, 214), "PISTOLA", 7],
+	"pause": [40, "tr", Vector2(0, 0), "II", 14, true], "view": [40, "tr", Vector2(0, 50), "1ª", 13, true],
+	"frag": [54, "br", Vector2(200, 96), "GRANADA", 7.5], "smoke": [48, "br", Vector2(262, 84), "HUMO", 8.5],
+	"lean_l": [46, "tl", Vector2(4, 218), "<", 15], "lean_r": [46, "tl", Vector2(58, 218), ">", 15],
+	"use": [64, "br", Vector2(116, 200), "ABRIR", 9]}
+const STICK := 64.0
+const LAYOUT := "user://botones.json"
+
+static var F: Font # Inter
+static var FB: Font # Inter, bold
+static var FT: Font # Archivo, heavy
+
+var game: Game
+var player: Player
 var mobile := false
+var touch := false
+var menu: Menu
+var post: ShaderMaterial
+# what the hands ask of the gun
+var aim := false
+var firing := false
+var pulls := 0
+var U := 1.0 # pixels a unit
+var W := Vector2(1280, 720) # the screen, in units
+var _pad := Vector4(14, 10, 14, 12) # left, top, right, bottom
+
 var _root: Control
-var _ammo: Label
-var _hp: ProgressBar
-var _fps: Label
-var _cross: Control
+var _draw_c: Control
+var _radar: ColorRect
+var _radar_c: Control
+var _radar_m: ShaderMaterial
+var _aim_amt := 0.0
+var _gap := 8.0
+var _dot := false
+var _mark_t := 0.0
+var _mark_len := 0.22
+var _mark := [false, false, false]
+var _tag := ""
+var _tag_head := false
+var _tag_t := 0.0
+var _streak := 0
+var _kill_at := -9.0
+var _t := 0.0
+var _arcs := [] # [from, t, k, pulse]
+var _vig := 0.0
+var _sup := 0.0
+var _toast := ""
+var _toast_t := 0.0
+var _banner := ["", ""]
+var _banner_t := 0.0
+var _use := ""
+var _gun := {}
+var _other := {}
+var _fps := 0.0
+var _fps_n := 0
+var _fps_t := 0.0
+var _flash_hud := 0.0
+var _pulse := 0.0
 # touch
-var _stick_id := -1
-var _stick_c := Vector2.ZERO
-var _stick_v := Vector2.ZERO
-var _look_id := -1
-var _look_last := Vector2.ZERO
-var _btns := {} # name -> Rect2
-var _held := {} # touch index -> button name
-const STICK_R := 90.0
+var _move := {} # { id, o, p }
+var _look := {} # { id, p, t }
+var _fire := {} # { id, p0, p, t, look }
+var _lean := 0
+var layout := {}
+var editing := false
+var _sel := ""
+var _drag := {}
 
 func _ready() -> void:
+	layer = 5
+	F = _font("inter", 550)
+	FB = _font("inter", 700)
+	FT = _font("archivo", 800)
+	touch = mobile or DisplayServer.is_touchscreen_available()
 	_root = Control.new()
-	_root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_root)
-	_cross = Control.new()
-	_cross.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_cross.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_cross.draw.connect(_draw_cross)
-	_root.add_child(_cross)
-	_ammo = Label.new()
-	_ammo.add_theme_font_size_override("font_size", 30)
-	_ammo.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_ammo.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	_ammo.position = Vector2(-220, -70)
-	_ammo.size = Vector2(200, 50)
-	_ammo.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_root.add_child(_ammo)
-	_hp = ProgressBar.new()
-	_hp.max_value = 100
-	_hp.show_percentage = false
-	_hp.position = Vector2(20, 18)
-	_hp.size = Vector2(220, 10)
-	var fg := StyleBoxFlat.new()
-	fg.bg_color = Color(0.36, 0.85, 0.45)
-	var bg := StyleBoxFlat.new()
-	bg.bg_color = Color(0, 0, 0, 0.45)
-	_hp.add_theme_stylebox_override("fill", fg)
-	_hp.add_theme_stylebox_override("background", bg)
-	_root.add_child(_hp)
-	_fps = Label.new()
-	_fps.position = Vector2(20, 34)
-	_fps.add_theme_font_size_override("font_size", 14)
-	_fps.add_theme_color_override("font_color", Color(1, 1, 1, 0.7))
-	_root.add_child(_fps)
-	_status = Label.new()
-	_status.position = Vector2(20, 52)
-	_status.add_theme_font_size_override("font_size", 18)
-	_status.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_root.add_child(_status)
-	_banner = Label.new()
-	_banner.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner.position = Vector2(-300, 90)
-	_banner.size = Vector2(600, 60)
-	_banner.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner.add_theme_font_size_override("font_size", 44)
-	_banner.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_root.add_child(_banner)
-	_banner_sub = Label.new()
-	_banner_sub.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	_banner_sub.position = Vector2(-300, 145)
-	_banner_sub.size = Vector2(600, 30)
-	_banner_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_banner_sub.add_theme_font_size_override("font_size", 20)
-	_banner_sub.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
-	_root.add_child(_banner_sub)
-	_death = ColorRect.new()
-	(_death as ColorRect).color = Color(0.25, 0, 0, 0.55)
-	_death.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_death.visible = false
-	_root.add_child(_death)
-	_death_text = Label.new()
-	_death_text.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_death_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_death_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_death_text.add_theme_font_size_override("font_size", 30)
-	_death.add_child(_death_text)
-	if mobile:
-		var t := Control.new()
-		t.set_anchors_preset(Control.PRESET_FULL_RECT)
-		t.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		t.draw.connect(_draw_touch.bind(t))
-		_root.add_child(t)
-		set_meta("touch", t)
+	_radar = ColorRect.new()
+	_radar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_m = ShaderMaterial.new()
+	_radar_m.shader = preload("res://shaders/radar.gdshader")
+	_radar.material = _radar_m
+	_root.add_child(_radar)
+	_radar_c = Control.new()
+	_radar_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_radar_c.draw.connect(_draw_radar)
+	_radar.add_child(_radar_c)
+	_draw_c = Control.new()
+	_draw_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_draw_c.draw.connect(_draw)
+	_root.add_child(_draw_c)
+	var d: Variant = Settings.read_json(LAYOUT)
+	if d is Dictionary:
+		layout = d
+	menu = Menu.new()
+	menu.hud = self
+	add_child(menu)
 
-func _layout() -> void:
-	var s := get_viewport().get_visible_rect().size
-	var u := clampf(s.y / 720.0, 0.6, 2.0) * 1.0
-	var r := 62.0 * u
-	_btns = {
-		"fire": Rect2(s.x - 170 * u, s.y - 300 * u, r * 2.1, r * 2.1),
-		"aim": Rect2(s.x - 330 * u, s.y - 190 * u, r * 1.6, r * 1.6),
-		"reload": Rect2(s.x - 150 * u, s.y - 150 * u, r * 1.3, r * 1.3),
-		"crouch": Rect2(s.x - 300 * u, s.y - 330 * u, r * 1.3, r * 1.3),
-		"run": Rect2(40 * u, s.y - 360 * u, r * 1.3, r * 1.3),
-	}
+static func _font(name: String, wght: int) -> Font:
+	var v := FontVariation.new()
+	var axis := "wdth" if name == "archivo" else "wght"
+	var base: Font = load("res://fonts/%s-latin-%s-normal.woff2" % [name, axis])
+	v.base_font = base
+	v.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): wght}
+	v.fallbacks = [load("res://fonts/%s-latin-ext-%s-normal.woff2" % [name, axis])]
+	return v
 
-func banner(title: String, sub: String) -> void:
-	_banner.text = title
-	_banner_sub.text = sub
-	_banner_t = 3.0
+func boot(g: Game) -> void:
+	game = g
+	# the yard's walls, a pixel a cell
+	var n := g.grid_size()
+	var img := Image.create(n.x, n.y, true, Image.FORMAT_RGBA8)
+	for j in n.y:
+		for i in n.x:
+			if g.blocked(i, j):
+				var edge := not (g.blocked(i - 1, j) and g.blocked(i + 1, j) and g.blocked(i, j - 1) and g.blocked(i, j + 1))
+				img.set_pixel(i, j, Color8(196, 204, 196, 235) if edge else Color8(120, 128, 124, 150))
+			else:
+				img.set_pixel(i, j, Color8(150, 158, 152, 0))
+	img.generate_mipmaps()
+	_radar_m.set_shader_parameter("walls", ImageTexture.create_from_image(img))
+	_radar_m.set_shader_parameter("area", Vector4(Game.X0, Game.Z0, n.x * Game.CELL, n.y * Game.CELL))
 
-func set_status(t: String) -> void:
-	_status.text = t
+func playing() -> bool:
+	return not menu.open and not editing
 
-func hit_marker(head: bool, kill := false) -> void:
-	_hit_t = 0.25 if not kill else 0.45
-	_hit_kill = kill
-	_hit_head = head
+# ------------------------------------------------------------------- what the game tells
+func aim_off() -> void:
+	aim = false
 
-## Hit by a round from `from`: the screen's edge reddens on that side.
-func hurt(from: Vector3) -> void:
-	_hurt_t = 0.6
-	var cam: Camera3D = player.cam
-	var d := from - cam.global_position
-	var r := cam.global_basis.x
-	var f := -cam.global_basis.z
-	_hurt_dir = atan2(d.dot(r), d.dot(f))
-	if mobile:
-		Input.vibrate_handheld(60)
+func toast(text: String, seconds := 1.6) -> void:
+	_toast = text
+	_toast_t = seconds
 
-func death(wave: int, kills: int, heads: int) -> void:
-	_death.visible = true
-	_death_text.text = "HAS MUERTO\n\nOleada %d · Bajas %d · A la cabeza %d\n\n%s para volver a empezar" % [wave, kills, heads, "Toca" if mobile else "Haz clic"]
+func banner(text: String, sub := "", seconds := 2.6) -> void:
+	_banner = [text, sub]
+	_banner_t = seconds
 
-func _input(e: InputEvent) -> void:
-	if game and game.dead and game.dead_t > 2.0 and ((e is InputEventMouseButton and e.pressed) or (e is InputEventScreenTouch and e.pressed)):
-		_death.visible = false
-		game.restart()
-		get_viewport().set_input_as_handled()
+func suppress(a: float) -> void:
+	_sup = minf(1.0, _sup + a)
+
+func set_weapon(d: Dictionary, other: Dictionary) -> void:
+	_gun = d
+	_other = other
+
+func set_use(label: String) -> void:
+	_use = label
+
+func frame(aim_amt: float, gap: float, dot: bool) -> void:
+	_aim_amt = aim_amt
+	_gap = gap
+	_dot = dot
+
+func hit_marker(kill: bool, head: bool, armour := false) -> void:
+	if _mark_t > 0.0 and _mark[0] and not kill and _mark_t > 0.3:
+		return # (a kill's marker is not wiped by the next pellet)
+	_mark = [kill, head, armour]
+	_mark_len = 0.5 if kill else (0.3 if head else 0.22)
+	_mark_t = _mark_len
+	if kill:
+		_streak = _streak + 1 if _t - _kill_at < 4.0 else 1
+		_kill_at = _t
+		_tag = "TIRO A LA CABEZA" if head else "BAJA"
+		_tag_head = head
+		_tag_t = 1.3
+
+func damage(from: Vector3, amount: float) -> void:
+	_vig = minf(1.0, _vig + amount / 30.0)
+	for a in _arcs:
+		if a[0].distance_to(from) < 3.0:
+			a[0] = from
+			a[1] = 2.2
+			a[2] = minf(1.0, a[2] * 0.5 + amount / 14.0)
+			a[3] = 1.0
+			return
+	_arcs.append([from, 2.2, minf(1.0, amount / 14.0), 1.0])
+
+func show_death(rec: Dictionary, shots: int) -> void:
+	menu.death(rec, shots)
+
+func hide_death() -> void:
+	_vig = 0.0
+	_arcs.clear()
+	menu.hide_all()
+
+# ------------------------------------------------------------------- the frame
+func _process(dt: float) -> void:
+	if game == null:
 		return
-	if not mobile or player == null:
+	var vp := get_viewport().get_visible_rect().size
+	if touch:
+		var dpi := DisplayServer.screen_get_dpi() if mobile and OS.has_feature("mobile") else 160
+		U = clampf(dpi / 160.0, vp.y / 480.0, vp.y / 370.0)
+	else:
+		U = maxf(1.0, vp.y / 900.0)
+	W = vp / U
+	_root.scale = Vector2(U, U)
+	_root.size = W
+	_draw_c.size = W
+	_pad = Vector4(14, 10, 14, 12)
+	if OS.has_feature("mobile"):
+		var s := DisplayServer.get_display_safe_area()
+		var full := Vector2(DisplayServer.screen_get_size())
+		_pad.x = maxf(_pad.x, s.position.x / U)
+		_pad.y = maxf(_pad.y, s.position.y / U)
+		_pad.z = maxf(_pad.z, (full.x - s.end.x) / U)
+		_pad.w = maxf(_pad.w, (full.y - s.end.y) / U)
+	_t += dt
+	_pulse += dt
+	_mark_t = maxf(0.0, _mark_t - dt)
+	_tag_t = maxf(0.0, _tag_t - dt)
+	_banner_t = maxf(-0.3, _banner_t - dt)
+	_toast_t = maxf(-0.3, _toast_t - dt)
+	_vig = maxf(0.0, _vig - dt * 0.7)
+	_sup = maxf(0.0, _sup - dt * 1.4)
+	for i in range(_arcs.size() - 1, -1, -1):
+		_arcs[i][1] -= dt
+		_arcs[i][3] = maxf(0.0, _arcs[i][3] - dt * 4.0)
+		if _arcs[i][1] <= 0.0:
+			_arcs.remove_at(i)
+	_fps_n += 1
+	_fps_t += dt
+	if _fps_t >= 0.5:
+		_fps = _fps_n / _fps_t
+		_fps_n = 0
+		_fps_t = 0.0
+	var hp := game.hp / Game.HP
+	post.set_shader_parameter("hurt", minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0)))
+	post.set_shader_parameter("suppress", _sup)
+	_place_radar()
+	_draw_c.queue_redraw()
+
+func _hud_k() -> float:
+	return Settings.v["hudScale"]
+
+func rect(name: String) -> Rect2:
+	var b: Array = BTN[name]
+	var k := _hud_k()
+	var L: Dictionary = layout.get(name, {})
+	var s: float = b[0] * k * float(L.get("s", 1.0))
+	var o: Vector2 = b[2] * k
+	var p: Vector2
+	match b[1]:
+		"br":
+			p = Vector2(W.x - _pad.z - o.x - b[0] * k, W.y - _pad.w - o.y - b[0] * k)
+		"tr":
+			p = Vector2(W.x - _pad.z - o.x - b[0] * k, _pad.y + o.y)
+		_:
+			p = Vector2(_pad.x + o.x, _pad.y + o.y)
+	p += Vector2.ONE * (b[0] * k - s) * 0.5 + Vector2(float(L.get("dx", 0.0)), float(L.get("dy", 0.0)))
+	return Rect2(p, Vector2(s, s))
+
+func _shown(name: String) -> bool:
+	if editing:
+		return true
+	if not touch:
+		return name == "pause"
+	return _use != "" if name == "use" else true
+
+# ------------------------------------------------------------------- drawing
+func text(c: Control, f: Font, s: String, p: Vector2, size: float, col: Color, al := 0, shadow := true) -> float: # al: 0 left, 1 centre, 2 right
+	var n := maxi(1, roundi(size * U)) # drawn at the screen's own resolution
+	var w := f.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, n).x / U
+	var q := p - Vector2(w * 0.5 * al, 0)
+	c.draw_set_transform(q, 0.0, Vector2.ONE / U)
+	if shadow:
+		c.draw_string(f, Vector2(0, 1.2 * U), s, HORIZONTAL_ALIGNMENT_LEFT, -1, n, Color(0, 0, 0, 0.75 * col.a))
+	c.draw_string(f, Vector2.ZERO, s, HORIZONTAL_ALIGNMENT_LEFT, -1, n, col)
+	c.draw_set_transform(Vector2.ZERO)
+	return w
+
+func _draw() -> void:
+	if game == null or menu.open and not editing:
+		return
+	var c := _draw_c
+	var mid := W * 0.5
+	if not editing:
+		_draw_state(c, mid)
+	if touch or editing:
+		_draw_touch(c)
+	elif _shown("pause"):
+		_button(c, "pause")
+	if editing:
+		_draw_editor(c)
+	if Settings.v["fps"]:
+		text(c, FB, "%d FPS" % roundi(_fps), Vector2(_pad.x, W.y - _pad.w), 11, GREEN)
+
+func _draw_state(c: Control, mid: Vector2) -> void:
+	var k := _hud_k()
+	# ---- health and the wave
+	var o := Vector2(_pad.x, _pad.y)
+	var f := clampf(game.hp / Game.HP, 0.0, 1.0)
+	var bw := minf(W.x * 0.34, 220.0) * k
+	var col := GREEN if f > 0.5 else (Color("e0b24a") if f > 0.25 else RED)
+	_pill(c, Rect2(o + Vector2(0, 5) * k, Vector2(bw, 9 * k)), Color(0, 0, 0, 0.5), Color(1, 1, 1, 0.16))
+	if f > 0.0:
+		_pill(c, Rect2(o + Vector2(0, 5) * k, Vector2(maxf(bw * f, 9 * k), 9 * k)), col)
+	text(c, FT, str(ceili(maxf(0.0, game.hp))), o + Vector2(bw + 10 * k, 17 * k), 20 * k, INK)
+	var w := text(c, FB, "OLEADA %d" % maxi(game.wave, 1), o + Vector2(0, 38 * k), 12 * k, INK)
+	text(c, FB, "Hostiles: %d" % (game.alive() + game.queue), o + Vector2(w + 12 * k, 38 * k), 12 * k, DIM)
+	# ---- the rounds
+	var low := maxi(1, roundi(float(_gun.get("mag", 30)) * 0.27))
+	var state := "RECARGANDO" if game.reload_t >= 0.0 else ("SIN BALAS · RECARGA" if game.mag == 0 else "")
+	var name: String = String(_gun.get("name", "")).to_upper()
+	var magc := AMBER if game.mag <= low else INK
+	var ms := str(game.mag)
+	var rs := "/ %d" % game.reserve
+	var mw := FT.get_string_size(ms, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x * k
+	var rw := FT.get_string_size(rs, HORIZONTAL_ALIGNMENT_LEFT, -1, 16).x * k
+	var tw := mw + 5 * k + rw
+	var x := mid.x - tw * 0.5 if touch else W.x - _pad.z - tw
+	var y := W.y - _pad.w - 15 * k
+	text(c, FT, ms, Vector2(x, y), 34 * k, magc)
+	text(c, FT, rs, Vector2(x + mw + 5 * k, y), 16 * k, Color(INK, 0.7))
+	var al := 1 if touch else 2
+	var ax := mid.x if touch else W.x - _pad.z
+	text(c, FB, state, Vector2(ax, y + 14 * k), 11 * k, AMBER, al)
+	text(c, FB, name, Vector2(ax, y - 33 * k), 10 * k, Color(INK, 0.75), al)
+	# ---- the stance and the sight
+	var run := player.run_latched or (player.speed > 3.4 and not player.aiming)
+	var st := "AGACHADO" if player.crouching() else ("CORRIENDO" if run else "DE PIE")
+	var sc: Variant = _gun.get("scope")
+	var si := "MIRA DE HIERRO"
+	if sc:
+		si = "VISOR %s×" % str(sc["mag"]).replace(".0", "").replace(".", ",")
+	elif player.vm.has_optic():
+		si = "HOLOGRÁFICA" if player.vm.sight == 1 else "MIRA 3,6×"
+	si += " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][player.vm.carry]
+	if not touch:
+		text(c, FB, si, Vector2(ax, y - 48 * k), 10 * k, DIM, al)
+		text(c, FB, st, Vector2(ax, y - 62 * k), 10 * k, INK, al)
+		_grenades(c, Vector2(ax, y - 80 * k), k)
+	else:
+		text(c, FB, st + "  ·  " + si, Vector2(ax, y - 47 * k), 9 * k, DIM, al)
+	# ---- the crosshair
+	if Settings.v["crosshair"] and not game.dead:
+		_reticle(c, mid)
+	# ---- what the round did
+	if _mark_t > 0.0:
+		var u := _mark_t / _mark_len
+		var s := 1.0 + 0.55 * u * u
+		var mc := Color.WHITE
+		if _mark[0]:
+			mc = Color("ffb02e") if _mark[1] else Color("ff5a3c")
+		elif _mark[1]:
+			mc = Color("ffd34a")
+		elif _mark[2]:
+			mc = Color("8fc3ff")
+		mc.a = minf(1.0, u * 3.0)
+		var len := 13.0 if _mark[0] else (12.0 if _mark[1] else (7.0 if _mark[2] else 10.0))
+		for a in 4:
+			var d := Vector2.from_angle(PI / 4 + a * PI / 2)
+			c.draw_line(mid + d * 9.0 * s, mid + d * (9.0 + len) * s, Color(0, 0, 0, mc.a * 0.6), 4.0, true)
+			c.draw_line(mid + d * 9.0 * s, mid + d * (9.0 + len) * s, mc, 3.0 if _mark[0] or _mark[1] else 2.0, true)
+	if _tag_t > 0.0:
+		var a := minf(1.0, _tag_t * 4.0)
+		var ty := mid.y + 46.0 + (1.0 - minf(1.0, (1.3 - _tag_t) * 5.0)) * 6.0
+		var s := _tag + (" ×%d" % _streak if _streak > 1 else "")
+		text(c, FB, s, Vector2(mid.x, ty), 12, Color(Color("ffc23a") if _tag_head else Color("ff7a5c"), a), 1)
+	# ---- where the damage comes from
+	var y0 := player.yaw
+	for a in _arcs:
+		var d: Vector3 = a[0] - player.global_position
+		var ang := atan2(d.x * cos(y0) - d.z * sin(y0), -d.x * sin(y0) - d.z * cos(y0))
+		var r: float = W.y * 0.34 * (0.85 + 0.3 * a[2] + 0.18 * a[3])
+		var al2: float = clampf(a[1], 0.0, 1.0) * (0.55 + 0.45 * a[2])
+		for i in 6:
+			var half := 0.20 * (1.0 - i * 0.1)
+			c.draw_arc(mid, r - i * 3.2, ang - PI / 2 - half, ang - PI / 2 + half, 24, Color(1.0, 0.16, 0.08, al2 * (1.0 - i / 6.0) * 0.75), 3.4, true)
+	# ---- the messages
+	if _banner_t > -0.3:
+		var a := clampf((_banner_t + 0.3) / 0.3, 0.0, 1.0)
+		var bs := clampf(W.x * 0.05, 24.0, 44.0)
+		text(c, FT, _banner[0], Vector2(mid.x, W.y * 0.22 + bs), bs, Color(INK, a), 1)
+		text(c, F, _banner[1], Vector2(mid.x, W.y * 0.22 + bs + 22), 14, Color(DIM, DIM.a * a), 1)
+	if _toast_t > -0.3:
+		text(c, FB, _toast, Vector2(mid.x, W.y * 0.67), 14, Color(INK, clampf((_toast_t + 0.3) / 0.3, 0.0, 1.0)), 1)
+	if _use != "" and not touch:
+		var tx := text(c, FB, _use, Vector2(mid.x + 14, W.y * 0.63), 13, Color("f2efe6"), 1)
+		var kr := Rect2(mid.x + 14 - tx * 0.5 - 28, W.y * 0.63 - 14, 20, 19)
+		c.draw_rect(kr, Color(1, 1, 1, 0.7), false, 1.0)
+		text(c, FB, "F", Vector2(kr.get_center().x, W.y * 0.63), 13, INK, 1)
+	if not touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.get_connected_joypads().is_empty():
+		text(c, F, "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · Q/E asomarse · G granada · H humo · 1/2 arma · T cámara · F puerta", Vector2(mid.x, W.y - 14), 12, DIM, 1)
+
+func _grenades(c: Control, p: Vector2, k: float) -> void:
+	# two small drawings: a round frag and a smoke can, each with its count
+	var x := p.x
+	for e in [[game.smoke, false], [game.frag, true]]:
+		x -= text(c, FB, str(e[0]), Vector2(x, p.y), 12 * k, DIM if e[0] > 0 else Color(DIM, 0.25), 2) + 4 * k
+		var q := Vector2(x - 5 * k, p.y - 4.5 * k)
+		var col := Color(DIM, DIM.a if e[0] > 0 else 0.25)
+		if e[1]:
+			c.draw_circle(q, 4.4 * k, col, true, -1, true)
+			c.draw_line(q + Vector2(0, -4) * k, q + Vector2(3, -7) * k, col, 1.8 * k, true)
+		else:
+			c.draw_rect(Rect2(q - Vector2(3, 4.5) * k, Vector2(6, 9.5) * k), col)
+			c.draw_line(q + Vector2(0, -4) * k, q + Vector2(3, -7) * k, col, 1.8 * k, true)
+		x -= 24 * k
+
+func _pill(c: Control, r: Rect2, fill: Color, edge := Color.TRANSPARENT) -> void:
+	var s := StyleBoxFlat.new()
+	s.bg_color = fill
+	s.set_corner_radius_all(int(minf(r.size.y, r.size.x) * 0.5))
+	s.anti_aliasing_size = 1.0 / U
+	s.corner_detail = 10
+	if edge.a > 0.0:
+		s.set_border_width_all(1)
+		s.border_color = edge
+	c.draw_style_box(s, r)
+
+func _tick(c: Control, a: Vector2, b: Vector2, w: float, col: Color) -> void:
+	c.draw_line(a, b, Color(0, 0, 0, col.a * 0.5), w + 1.5, true)
+	c.draw_line(a, b, col, w, true)
+
+func _reticle(c: Control, m: Vector2) -> void:
+	var a := clampf(1.0 - _aim_amt * 1.6, 0.0, 1.0) * 0.9
+	if a <= 0.01:
+		return
+	var col := Color(0.94, 0.925, 0.886, 0.88 * a)
+	var g := _gap
+	var style: String = Settings.v["reticle"]
+	if not Progress.unlocked("reticle", style):
+		style = "cross"
+	match style:
+		"dot":
+			c.draw_circle(m, 3.3, Color(0, 0, 0, 0.5 * a), true, -1, true)
+			c.draw_circle(m, 2.5, Color("ff4b33", a), true, -1, true)
+			return
+		"ring":
+			c.draw_arc(m, g + 4.0, 0, TAU, 48, Color(0, 0, 0, 0.45 * a), 2.8, true)
+			c.draw_arc(m, g + 4.0, 0, TAU, 48, col, 1.5, true)
+			c.draw_circle(m, 1.5, col, true, -1, true)
+		"chevron":
+			for s in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				var q: Vector2 = m + s * (g + 9.0)
+				_tick(c, q, q - Vector2(s.x * 9.0, 0), 2.0, col)
+				_tick(c, q, q - Vector2(0, s.y * 9.0), 2.0, col)
+		_:
+			var l := 14.0 if style == "fine" else 9.0
+			var w := 1.0 if style == "fine" else 2.0
+			for d in [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]:
+				_tick(c, m + d * g, m + d * (g + l), w, col)
+	if _dot:
+		c.draw_circle(m, 2.0, Color("ff4b33", a), true, -1, true)
+
+# ------------------------------------------------------------------- the radar
+func _place_radar() -> void:
+	var on: bool = Settings.v["minimap"] and not game.dead and not menu.open and not editing
+	_radar.visible = on
+	if not on:
+		return
+	var s: float = 150.0 * Settings.v["minimapSize"] * _hud_k() * (0.82 if touch else 1.0)
+	_radar.size = Vector2(s, s)
+	_radar.position = Vector2(_pad.x, _pad.y + 50 * _hud_k()) if touch else Vector2(W.x - _pad.z - s, _pad.y + 48)
+	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
+	_radar_m.set_shader_parameter("at", Vector2(player.global_position.x, player.global_position.z))
+	_radar_m.set_shader_parameter("turn", turn)
+	_radar_m.set_shader_parameter("look", turn - player.yaw)
+	_radar_m.set_shader_parameter("px", s * U)
+	_radar_c.queue_redraw()
+
+func _draw_radar() -> void:
+	var c := _radar_c
+	var s := _radar.size.x
+	var r := s * 0.5
+	var o := Vector2(r, r)
+	var ppm := r / 42.0
+	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
+	var cs := cos(turn)
+	var sn := sin(turn)
+	for e in game.enemies:
+		if not e.alive and not e.dying:
+			continue
+		var w: Vector3 = e.global_position if e.alive else e.body.body_pos()
+		var dx := w.x - player.global_position.x
+		var dz := w.z - player.global_position.z
+		var p := Vector2(dx * cs - dz * sn, dx * sn + dz * cs) * ppm
+		var out := p.length() > r - 7.0
+		if out:
+			p = p.normalized() * (r - 7.0)
+		if not e.alive:
+			var a := maxf(0.0, 1.0 - e.dead_t / 3.0) * 0.7
+			if a > 0.0:
+				c.draw_line(o + p + Vector2(-3.2, -3.2), o + p + Vector2(3.2, 3.2), Color("9a9a92", a), 1.6, true)
+				c.draw_line(o + p + Vector2(3.2, -3.2), o + p + Vector2(-3.2, 3.2), Color("9a9a92", a), 1.6, true)
+			continue
+		if e.flash_t > 0.0:
+			c.draw_arc(o + p, 5.0 + (1.0 - e.flash_t) * 10.0, 0, TAU, 24, Color("dfe8ff", e.flash_t * 0.9), 1.5, true)
+		var col := Color("ff4b33") if e.sees else AMBER
+		if out:
+			var d := p.normalized()
+			var n := Vector2(-d.y, d.x)
+			c.draw_colored_polygon(PackedVector2Array([o + p + d * 5.0, o + p - d * 3.0 - n * 4.0, o + p - d * 3.0 + n * 4.0]), Color(col, 0.85))
+			continue
+		if e.sees:
+			c.draw_circle(o + p, 7.0, Color(col, 0.35 + 0.3 * sin(_pulse * 9.0)), true, -1, true)
+		c.draw_circle(o + p, 4.4, Color(0, 0, 0, 0.7), true, -1, true)
+		c.draw_circle(o + p, 3.6, col, true, -1, true)
+	# the player
+	var t := turn - player.yaw
+	var arrow := PackedVector2Array()
+	for v in [Vector2(0, -6.5), Vector2(4.7, 5.2), Vector2(0, 2.5), Vector2(-4.7, 5.2)]:
+		arrow.append(o + (v as Vector2).rotated(t))
+	c.draw_colored_polygon(arrow, Color("e9f2dc"))
+	arrow.append(arrow[0])
+	c.draw_polyline(arrow, Color(0, 0, 0, 0.75), 1.2, true)
+	var na := -PI / 2 + turn
+	text(c, FT, "N", o + Vector2.from_angle(na) * (r - 9.0) + Vector2(0, 3.5), 10, AMBER, 1)
+
+# ------------------------------------------------------------------- the touch controls
+func _button(c: Control, name: String) -> void:
+	var r := rect(name)
+	var b: Array = BTN[name]
+	var on := false
+	var label: String = b[3]
+	var a: float = Settings.v["hudOpacity"]
+	match name:
+		"fire":
+			on = firing
+		"aim":
+			on = aim
+		"run":
+			on = player.run_latched
+		"crouch":
+			on = player.crouching()
+		"sight":
+			on = player.vm.sight == 1
+			if not player.vm.has_optic():
+				a *= 0.45
+		"lean_l":
+			on = _lean < 0
+		"lean_r":
+			on = _lean > 0
+		"view":
+			label = "1ª" if Settings.v["view"] == 1 else "3ª"
+		"swap":
+			label = "PISTOLA" if _other.get("slot", "") == "secondary" else "PRINCIPAL"
+		"use":
+			label = "CERRAR" if _use.begins_with("CERRAR") else "ABRIR"
+		"frag":
+			a *= 1.0 if game.frag > 0 else 0.45
+		"smoke":
+			a *= 1.0 if game.smoke > 0 else 0.45
+	if editing:
+		a = 1.0
+	var s := StyleBoxFlat.new()
+	s.bg_color = Color(0.94, 0.643, 0.227, 0.5 * a) if on else Color(0.039, 0.035, 0.031, 0.38 * a)
+	s.border_color = Color(0.94, 0.643, 0.227, (0.9 if on else 0.8) * a) if on or name == "use" else Color(0.94, 0.925, 0.886, 0.4 * a)
+	s.set_border_width_all(2)
+	s.set_corner_radius_all(12 if b.size() > 5 else int(r.size.x * 0.5))
+	s.corner_detail = 16
+	s.anti_aliasing_size = 1.0 / U
+	if editing:
+		s.border_color = AMBER if name == _sel else Color(GREEN, 0.8)
+	c.draw_style_box(s, r)
+	var m := r.get_center()
+	var ink := Color(INK, a)
+	var fs: float = b[4] * _hud_k() * float(layout.get(name, {}).get("s", 1.0))
+	match name:
+		"lean_l", "lean_r":
+			var d := -1.0 if name == "lean_l" else 1.0
+			c.draw_colored_polygon(PackedVector2Array([m + Vector2(6.5 * d, 0), m + Vector2(-4.0 * d, -7), m + Vector2(-4.0 * d, 7)]), ink)
+		"pause":
+			c.draw_rect(Rect2(m + Vector2(-5.5, -7), Vector2(3.5, 14)), ink)
+			c.draw_rect(Rect2(m + Vector2(2, -7), Vector2(3.5, 14)), ink)
+		"swap":
+			for d in [-1.0, 1.0]:
+				var y: float = m.y - 6.0 + d * 3.2
+				c.draw_line(Vector2(m.x - 8, y), Vector2(m.x + 8, y), ink, 1.8, true)
+				c.draw_line(Vector2(m.x + 8 * d, y), Vector2(m.x + 4 * d, y - 3.5), ink, 1.8, true)
+				c.draw_line(Vector2(m.x + 8 * d, y), Vector2(m.x + 4 * d, y + 3.5), ink, 1.8, true)
+			text(c, FB, label, m + Vector2(0, 12), fs, ink, 1, false)
+		_:
+			text(c, FB, label, m + Vector2(0, fs * 0.36), fs, ink, 1, false)
+	if name in ["frag", "smoke"]:
+		var q := Vector2(r.end.x - 7, r.position.y + 7)
+		c.draw_circle(q, 9, Color(AMBER, 0.92 * a), true, -1, true)
+		text(c, FT, str(game.frag if name == "frag" else game.smoke), q + Vector2(0, 4), 11, Color("111111"), 1, false)
+
+func _draw_touch(c: Control) -> void:
+	for n in BTN:
+		if _shown(n):
+			_button(c, n)
+	if not _move.is_empty():
+		var o: Vector2 = _move["o"]
+		c.draw_circle(o, STICK, Color(0.04, 0.035, 0.03, 0.28), true, -1, true)
+		c.draw_arc(o, STICK, 0, TAU, 64, Color(0.94, 0.925, 0.886, 0.35), 2.0, true)
+		var v: Vector2 = _move["p"] - o
+		c.draw_circle(o + v.limit_length(STICK) * 0.8, 27, Color(0.94, 0.925, 0.886, 0.55), true, -1, true)
+
+func _press(name: String) -> void:
+	match name:
+		"aim":
+			aim = not aim
+		"reload":
+			game.reload()
+		"run":
+			player.toggle_run()
+		"crouch":
+			player.toggle_crouch()
+		"sight":
+			flip_sight()
+		"carry":
+			Settings.put("carry", (int(Settings.v["carry"]) + 1) % 4)
+		"swap":
+			game.switch_gun()
+		"pause":
+			menu.pause()
+		"view":
+			Settings.put("view", 1 - int(Settings.v["view"]))
+		"frag", "smoke":
+			game.throw_grenade(name)
+		"lean_l", "lean_r":
+			var s := -1 if name == "lean_l" else 1
+			_lean = 0 if _lean == s else s
+			player.lean_want = _lean
+		"use":
+			game.use()
+
+func flip_sight() -> void:
+	if player.vm.has_optic():
+		Settings.put("sight", 1 - int(Settings.v["sight"]))
+
+func _hit(p: Vector2) -> String:
+	var best := ""
+	var bd := INF
+	for n in BTN:
+		if not _shown(n):
+			continue
+		var r := rect(n)
+		var d := r.get_center().distance_to(p) / (r.size.x * 0.5)
+		if d < 1.16 and d < bd:
+			bd = d
+			best = n
+	return best
+
+func let_go() -> void:
+	_move = {}
+	_look = {}
+	_fire = {}
+	firing = false
+	player.in_move = Vector2.ZERO
+	player.in_run = false
+	player.lean_want = _lean if touch else 0
+
+func _touch(e: InputEventScreenTouch) -> void:
+	var p := e.position / U
+	if not e.pressed:
+		if _move.get("id", -1) == e.index:
+			_move = {}
+			player.in_move = Vector2.ZERO
+			player.in_run = false
+		if _look.get("id", -1) == e.index:
+			_look = {}
+		if _fire.get("id", -1) == e.index:
+			_fire = {}
+			firing = false
+		return
+	player.mouse = false
+	var b := _hit(p)
+	if b == "fire":
+		if _fire.is_empty():
+			_fire = {"id": e.index, "p0": p, "p": p, "t": Time.get_ticks_usec(), "look": false}
+			firing = true
+			pulls += 1
+	elif b != "":
+		_press(b)
+	elif p.x < W.x * 0.44:
+		if _move.is_empty():
+			_move = {"id": e.index, "o": p, "p": p}
+	elif absf(p.x - W.x * 0.5) < 60.0 and p.y > W.y - 70.0:
+		player.vm.inspect() # (a tap on the rounds: a look over the gun)
+	elif _look.is_empty():
+		_look = {"id": e.index, "p": p, "t": Time.get_ticks_usec()}
+
+func _slide(e: InputEventScreenDrag) -> void:
+	var p := e.position / U
+	if _move.get("id", -1) == e.index:
+		var v: Vector2 = p - _move["o"]
+		if v.length() > STICK: # the stick follows the thumb past its rim
+			_move["o"] += v.normalized() * (v.length() - STICK)
+			v = p - _move["o"]
+		_move["p"] = p
+		var k := minf(1.0, v.length() / STICK)
+		var m := 0.0 if k < 0.12 else (k - 0.12) / 0.88
+		player.in_move = v.normalized() * m * Vector2(1, -1)
+		player.in_run = k > 0.97 and player.in_move.y > 0.75
+		return
+	for s in [_look, _fire]:
+		if s.get("id", -1) != e.index:
+			continue
+		if s.has("look") and not s["look"]: # the thumb on FIRE turns the view once it has left the button's middle
+			if p.distance_to(s["p0"]) >= 14.0:
+				s["look"] = true
+				s["p"] = p
+			return
+		var d: Vector2 = p - s["p"]
+		var now := Time.get_ticks_usec()
+		var dt := clampf((now - int(s["t"])) / 1e6, 0.004, 0.05)
+		var gain: float = 1.0 + Settings.v["touchCurve"] * clampf((d.length() / dt - 350.0) / 900.0, 0.0, 1.6)
+		player.in_look += d * 0.52 * 2.2 * gain
+		s["p"] = p
+		s["t"] = now
+
+# ------------------------------------------------------------------- every device
+func _input(e: InputEvent) -> void:
+	if game == null:
+		return
+	if editing:
+		_edit_input(e)
+		return
+	if e is InputEventKey and e.pressed and not e.echo:
+		if e.keycode == KEY_F11:
+			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
+			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
+			return
+		if e.keycode == KEY_ESCAPE or e.physical_keycode == KEY_P:
+			menu.back()
+			get_viewport().set_input_as_handled()
+			return
+	if e is InputEventJoypadButton and e.pressed and e.button_index == JOY_BUTTON_START:
+		menu.back()
+		return
+	if menu.open:
 		return
 	if e is InputEventScreenTouch:
-		if e.pressed:
-			_layout()
-			for n in _btns:
-				if _btns[n].grow(12).has_point(e.position):
-					_held[e.index] = n
-					_press(n, true)
-					get_viewport().set_input_as_handled()
-					return
-			var s := get_viewport().get_visible_rect().size
-			if e.position.x < s.x * 0.4 and _stick_id < 0:
-				_stick_id = e.index
-				_stick_c = e.position
-				_stick_v = Vector2.ZERO
-			elif _look_id < 0:
-				_look_id = e.index
-				_look_last = e.position
-		else:
-			if _held.has(e.index):
-				_press(_held[e.index], false)
-				_held.erase(e.index)
-			if e.index == _stick_id:
-				_stick_id = -1
-				_stick_v = Vector2.ZERO
-			if e.index == _look_id:
-				_look_id = -1
+		touch = true
+		_touch(e)
 	elif e is InputEventScreenDrag:
-		if e.index == _stick_id:
-			_stick_v = ((e.position - _stick_c) / STICK_R).limit_length(1.0)
-		elif e.index == _look_id:
-			player.look((e.position - _look_last) * 0.0042 * (1.0 - 0.45 * player.aim))
-			_look_last = e.position
-		elif _held.get(e.index, "") == "fire":
-			# firing while dragging the same thumb steers the look
-			player.look(e.relative * 0.0042 * (1.0 - 0.45 * player.aim))
-
-func _press(n: String, down: bool) -> void:
-	match n:
-		"fire":
-			player.firing = down
-		"aim":
-			if down:
-				player.aiming = not player.aiming
-		"reload":
-			if down:
-				player.reload()
-		"crouch":
-			if down:
-				player.crouching = not player.crouching
-		"run":
-			if down:
-				player.running = not player.running
-
-func _process(_dt: float) -> void:
-	if player == null:
+		_slide(e)
+	elif e is InputEventMouse and e.device == InputEvent.DEVICE_ID_EMULATION:
 		return
-	if mobile:
-		player.move_input = Vector2(_stick_v.x, -_stick_v.y)
-		if player.running and _stick_v.length() < 0.1:
-			player.running = false
-		get_meta("touch").queue_redraw()
-	_ammo.text = "%d / %d" % [player.mag, player.reserve]
-	if mobile:
-		# on a phone the buttons take the bottom right: the rounds go up top
-		_ammo.position = Vector2(get_viewport().get_visible_rect().size.x - 230, 14)
-	_hp.value = player.health
-	_fps.text = "%d FPS" % Engine.get_frames_per_second()
-	_cross.queue_redraw()
-	_banner_t -= _dt
-	_banner.modulate.a = clampf(_banner_t, 0.0, 1.0)
-	_banner_sub.modulate.a = _banner.modulate.a
-	_hit_t -= _dt
-	_hurt_t -= _dt
+	elif e is InputEventMouseMotion:
+		if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+			player.mouse = true
+			player.in_look += e.screen_relative
+	elif e is InputEventMouseButton:
+		_mouse(e)
+	elif e is InputEventKey:
+		_key(e)
+	elif e is InputEventJoypadButton:
+		_joy(e)
+	elif e is InputEventJoypadMotion:
+		_axis(e)
 
-func _draw_cross() -> void:
-	if player == null:
+var _wheel := 0
+func _mouse(e: InputEventMouseButton) -> void:
+	if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			if rect("pause").has_point(e.position / U):
+				menu.pause()
+			else:
+				Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 		return
-	var c := _cross.get_viewport_rect().size * 0.5
-	# a hit: the marker's four ticks (red for a kill)
-	if _hit_t > 0.0:
-		var hc := Color(1, 0.2, 0.15, 1) if _hit_kill else Color(1, 1, 1, 0.95)
-		for d in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
-			_cross.draw_line(c + d * 7.0, c + d * (15.0 if _hit_head else 12.0), hc, 2.0)
-	# hurt: a red arc at the edge toward the shooter
-	if _hurt_t > 0.0:
-		var s := _cross.get_viewport_rect().size
-		var rr := minf(s.x, s.y) * 0.42
-		var a0 := _hurt_dir - PI / 2.0
-		_cross.draw_arc(c, rr, a0 - 0.35, a0 + 0.35, 24, Color(0.9, 0.05, 0.03, 0.7 * minf(1.0, _hurt_t / 0.3)), 10.0)
-	var a: float = player.aim
-	var gap: float = lerpf(14.0, 6.0, a) + player.spread * 14.0
-	var col := Color(1, 1, 1, 0.85 * (1.0 - a))
-	for d in [Vector2.RIGHT, Vector2.LEFT, Vector2.UP, Vector2.DOWN]:
-		_cross.draw_line(c + d * gap, c + d * (gap + 9.0), col, 2.0)
-	# aiming: the red dot
-	if a > 0.05:
-		_cross.draw_circle(c, 3.2, Color(1, 0.12, 0.1, a))
-		_cross.draw_arc(c, 5.0, 0, TAU, 24, Color(1, 0.2, 0.15, 0.35 * a), 1.0)
+	match e.button_index:
+		MOUSE_BUTTON_LEFT:
+			firing = e.pressed
+			pulls += int(e.pressed)
+		MOUSE_BUTTON_RIGHT:
+			aim = e.pressed
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+			if e.pressed and Time.get_ticks_msec() - _wheel > 250:
+				_wheel = Time.get_ticks_msec()
+				game.switch_gun()
 
-func _draw_touch(t: Control) -> void:
-	_layout()
-	var font := ThemeDB.fallback_font
-	var labels := {"fire": "FUEGO", "aim": "MIRA", "reload": "R", "crouch": "AGACH.", "run": "CORRER"}
-	for n in _btns:
-		var r: Rect2 = _btns[n]
-		var on: bool = _held.values().has(n) or (n == "aim" and player.aiming) or (n == "crouch" and player.crouching) or (n == "run" and player.running)
-		t.draw_circle(r.get_center(), r.size.x * 0.5, Color(1, 1, 1, 0.28 if on else 0.12))
-		t.draw_arc(r.get_center(), r.size.x * 0.5, 0, TAU, 40, Color(1, 1, 1, 0.5), 2.0)
-		var fs := 18
-		var w := font.get_string_size(labels[n], HORIZONTAL_ALIGNMENT_CENTER, -1, fs).x
-		t.draw_string(font, r.get_center() + Vector2(-w * 0.5, 6), labels[n], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.85))
-	if _stick_id >= 0:
-		t.draw_circle(_stick_c, STICK_R, Color(1, 1, 1, 0.1))
-		t.draw_circle(_stick_c + _stick_v * STICK_R, 34, Color(1, 1, 1, 0.3))
+func _key(e: InputEventKey) -> void:
+	if e.echo:
+		return
+	var k := e.physical_keycode
+	if not e.pressed:
+		match k:
+			KEY_SPACE:
+				firing = false
+			KEY_Q, KEY_E:
+				player.lean_want = 0.0
+			KEY_C, KEY_CTRL:
+				player.crouch_held = false
+		return
+	match k:
+		KEY_SPACE:
+			firing = true
+			pulls += 1
+		KEY_R:
+			game.reload()
+		KEY_Z:
+			aim = not aim
+		KEY_Q:
+			player.lean_want = -1.0
+		KEY_E:
+			player.lean_want = 1.0
+		KEY_T:
+			_press("view")
+		KEY_X:
+			Settings.put("shoulder", -int(Settings.v["shoulder"]))
+		KEY_G:
+			game.throw_grenade("frag")
+		KEY_H:
+			game.throw_grenade("smoke")
+		KEY_V:
+			flip_sight()
+		KEY_B:
+			_press("carry")
+		KEY_M:
+			Settings.put("minimap", not Settings.v["minimap"])
+		KEY_1:
+			game.switch_gun(0)
+		KEY_2:
+			game.switch_gun(1)
+		KEY_F:
+			if not game.use():
+				player.vm.inspect()
+		KEY_C, KEY_CTRL:
+			if not player.try_slide():
+				if Settings.v["crouchToggle"]:
+					player.crouch_on = not player.crouch_on
+				else:
+					player.crouch_held = true
+		KEY_SHIFT:
+			if Settings.v["sprintToggle"]:
+				player.toggle_run()
+
+func _joy(e: InputEventJoypadButton) -> void:
+	player.mouse = false
+	if not e.pressed:
+		if e.button_index in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			player.lean_want = 0.0
+		return
+	match e.button_index:
+		JOY_BUTTON_A:
+			if not game.use():
+				player.toggle_run()
+		JOY_BUTTON_B:
+			player.toggle_crouch()
+		JOY_BUTTON_X:
+			game.reload()
+		JOY_BUTTON_Y:
+			game.switch_gun()
+		JOY_BUTTON_LEFT_SHOULDER:
+			game.throw_grenade("smoke")
+		JOY_BUTTON_RIGHT_SHOULDER:
+			game.throw_grenade("frag")
+		JOY_BUTTON_RIGHT_STICK:
+			flip_sight()
+		JOY_BUTTON_DPAD_LEFT:
+			player.lean_want = -1.0
+		JOY_BUTTON_DPAD_RIGHT:
+			player.lean_want = 1.0
+		JOY_BUTTON_DPAD_UP:
+			_press("view")
+		JOY_BUTTON_DPAD_DOWN:
+			player.vm.inspect()
+		JOY_BUTTON_BACK:
+			Settings.put("minimap", not Settings.v["minimap"])
+
+var _trig := [false, false]
+func _axis(e: InputEventJoypadMotion) -> void:
+	if absf(e.axis_value) > 0.3:
+		player.mouse = false
+	var i := 0 if e.axis == JOY_AXIS_TRIGGER_LEFT else (1 if e.axis == JOY_AXIS_TRIGGER_RIGHT else -1)
+	if i < 0:
+		return
+	var on := e.axis_value > (0.35 if _trig[i] else 0.5)
+	if on == _trig[i]:
+		return
+	_trig[i] = on
+	if i == 0:
+		aim = on
+	else:
+		firing = on
+		pulls += int(on)
+
+# ------------------------------------------------------------------- moving the buttons
+const ED := [["−", "minus"], ["+", "plus"], ["Restablecer", "reset"], ["Listo", "done"]]
+
+func edit_layout() -> void:
+	editing = true
+	_sel = ""
+
+func _ed_rects() -> Array:
+	var out := []
+	var x := W.x * 0.5 - 130.0
+	for e in ED:
+		var w := 44.0 if e[0].length() == 1 else 84.0
+		out.append(Rect2(x, _pad.y + 26, w, 34))
+		x += w + 8.0
+	return out
+
+func _draw_editor(c: Control) -> void:
+	text(c, FB, "BOTONES TÁCTILES · arrastra para mover; toca uno y usa − / + para el tamaño", Vector2(W.x * 0.5, _pad.y + 16), 11, INK, 1)
+	var rs := _ed_rects()
+	for i in ED.size():
+		_pill(c, rs[i], Color(0.05, 0.06, 0.06, 0.9), GREEN if i == 3 else Color(INK, 0.4))
+		text(c, FB, ED[i][0], rs[i].get_center() + Vector2(0, 5), 14, INK, 1, false)
+
+func _edit_input(e: InputEvent) -> void:
+	var p := Vector2.INF
+	var down := false
+	if e is InputEventScreenTouch or (e is InputEventMouseButton and e.device != InputEvent.DEVICE_ID_EMULATION):
+		p = e.position / U
+		down = e.pressed
+		if not down:
+			_drag = {}
+			return
+	elif e is InputEventScreenDrag or (e is InputEventMouseMotion and e.device != InputEvent.DEVICE_ID_EMULATION):
+		if not _drag.is_empty() and _sel != "":
+			var L: Dictionary = layout[_sel]
+			var q: Vector2 = _drag["o"] + e.position / U - _drag["p"]
+			L["dx"] = roundf(q.x)
+			L["dy"] = roundf(q.y)
+		return
+	else:
+		return
+	var rs := _ed_rects()
+	for i in rs.size():
+		if rs[i].has_point(p):
+			match ED[i][1]:
+				"reset":
+					layout = {}
+					_sel = ""
+				"done":
+					editing = false
+					Settings.write_json(LAYOUT, layout)
+					menu.pause()
+				_:
+					if _sel != "":
+						var L: Dictionary = layout.get_or_add(_sel, {})
+						L["s"] = clampf(float(L.get("s", 1.0)) * (1.12 if ED[i][1] == "plus" else 1.0 / 1.12), 0.6, 1.8)
+			return
+	_sel = _hit(p)
+	if _sel != "":
+		var L: Dictionary = layout.get_or_add(_sel, {})
+		_drag = {"p": p, "o": Vector2(float(L.get("dx", 0.0)), float(L.get("dy", 0.0)))}

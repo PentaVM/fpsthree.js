@@ -14,11 +14,9 @@ var colliders: Array = []   # [{x0,x1,z0,z1,h,y0}]
 var solids: Array = []      # low obstacles with their heights
 var spawn := {"pos": Vector3(40, 0, -4.6), "yaw": 1.57}
 var lamp_list: Array = []   # mast and crane floods, for halos and the ground
-var mobile := false
 var portable := false # baking (tools/bake_world.gd): compressed meshes and textures, kept in world.scn
 var compress_meshes := true
-var LIGHT_DIV := 1500.0
-var VFOG := 1.0
+const LIGHT_DIV := 60.0 # the web's candela to this yard's energy
 
 const SH_STEEL := preload("res://shaders/steel.gdshader")
 const SH_GLASS := preload("res://shaders/glass.gdshader")
@@ -30,8 +28,7 @@ const SH_BOX_R := preload("res://shaders/container_reefer.gdshader")
 const SH_HALO := preload("res://shaders/halo.gdshader")
 
 
-func build(is_mobile: bool) -> void:
-	mobile = is_mobile
+func build() -> void:
 	data = JSON.parse_string(FileAccess.get_file_as_string(DIR + "world.json"))
 	bin = FileAccess.get_file_as_bytes(DIR + "world.bin")
 	var geos := {}
@@ -170,6 +167,14 @@ func tex(id, srgb := true, mips := true) -> Texture2D:
 	return it
 
 
+func tex_image(id: String) -> Image:
+	var img := Image.new()
+	for t in data.textures:
+		if t.id == id:
+			img.load_png_from_buffer(FileAccess.get_file_as_bytes(DIR + t.file))
+	return img
+
+
 func patch_tex(key: String, uniform: String, srgb := false) -> Texture2D:
 	var p = data.patches.get(key)
 	if p == null or not p.uniforms.has(uniform):
@@ -233,8 +238,7 @@ func material_for(d: Dictionary) -> Material:
 		var m := ShaderMaterial.new()
 		m.shader = SH_GLASS
 		var c = d.uniforms.uColor
-		m.set_shader_parameter("color", Color(c[0], c[1], c[2]))
-		m.set_shader_parameter("gain", 1.0)
+		m.set_shader_parameter("color", Vector3(c[0], c[1], c[2]))
 		return m
 	return null  # the sky dome and the light shafts: Godot draws its own
 
@@ -269,6 +273,11 @@ func build_colliders() -> void:
 func build_lights() -> void:
 	lamp_list = data.list
 	var cookie := patch_tex("tt-steel", "tMastCookie")
+	# (what the storm's air needs: the heads' pattern and each flood's shadow ceilings, raw)
+	var air := []
+	for k in ["tMastCookie", "tCeil0", "tCeil1", "tCeil2"]:
+		air.append(ImageTexture.create_from_image(tex_image(data.patches["tt-steel"].uniforms[k].tex)))
+	set_meta("air", air)
 	var i := 0
 	for l in data.list:
 		var s := SpotLight3D.new()
@@ -278,12 +287,12 @@ func build_lights() -> void:
 		s.light_color = col.linear_to_srgb()
 		# three.js candela over d^2 -> Godot energy, by eye against the web frames
 		s.light_energy = float(l.cd) / LIGHT_DIV
-		s.spot_angle = rad_to_deg(float(l.angle)) * 0.92
-		s.spot_angle_attenuation = 0.6
+		s.spot_angle = rad_to_deg(float(l.angle))
+		s.spot_angle_attenuation = 0.9
 		s.spot_range = 90.0
 		s.spot_attenuation = 2.0
-		s.light_volumetric_fog_energy = VFOG
-		s.shadow_enabled = not mobile or l.kind == "led"
+		s.light_volumetric_fog_energy = 0.0 # (the air knows the floods itself: air.gd)
+		s.shadow_enabled = true
 		s.shadow_bias = 0.06
 		s.shadow_normal_bias = 1.5
 		s.distance_fade_enabled = false
@@ -298,10 +307,11 @@ func build_lights() -> void:
 		h.mesh = q
 		var hm := ShaderMaterial.new()
 		hm.shader = SH_HALO
-		hm.set_shader_parameter("color", col)
-		hm.set_shader_parameter("gain", 6.0 if l.kind != "halide" else 4.0)
-		hm.set_shader_parameter("size", 1.2)
-		hm.set_shader_parameter("min_px", 5.0)
+		hm.set_shader_parameter("color", Vector3(col.r, col.g, col.b))
+		hm.set_shader_parameter("cd", float(l.cd) * PI / LIGHT_DIV)
+		hm.set_shader_parameter("mast", l.kind != "halide")
+		if cookie:
+			hm.set_shader_parameter("cookie", cookie)
 		h.material_override = hm
 		h.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		h.position = pos + Vector3(0, -0.3, 0)
@@ -322,16 +332,117 @@ func build_lights() -> void:
 # --------------------------------------------------------------- baked
 
 ## world.scn: the yard as tools/bake_world.gd left it. What the game reads off
-## the builder comes back from the node's metadata; on a phone only the white
-## floods keep their shadows.
-func adopt_baked(is_mobile: bool) -> void:
-	mobile = is_mobile
+## the builder comes back from the node's metadata.
+func adopt_baked() -> void:
 	spawn = get_meta("spawn")
 	solids = get_meta("solids")
 	lamp_list = get_meta("lamp_list")
 	ground_mat = get_meta("ground_mat")
-	var i := 0
+
+const QUAY := -70.0
+
+## What moves is taken out of the still yard (props.gd and doors.gd put it back alive), and
+## the yard's solid body is made again with what a round needs to know of each piece.
+func prepare() -> void:
 	for c in get_children():
-		if c is SpotLight3D:
-			c.shadow_enabled = not mobile or lamp_list[i].kind == "led"
-			i += 1
+		if c is MeshInstance3D and c.position.y > 0.1 and c.position.y < 0.6:
+			for s in Props.SPOTS:
+				if absf(c.position.x - float(s[1])) < 0.02 and absf(c.position.z - float(s[2])) < 0.02:
+					c.queue_free()
+		elif c is OmniLight3D:
+			c.queue_free() # (the lamp in the open container: it hangs and swings, doors.gd)
+		elif c is StaticBody3D:
+			remove_child(c)
+			c.free()
+	var keep := []
+	for s in solids:
+		var leaf := false
+		for a in Doors.AT:
+			var dx: float = s.cx - (a.x - Doors.L / 2)
+			if s.y0 == 0 and absf(float(s.cz) - a.z) < 1.4 and dx > -0.7 and dx < 0.06 and float(s.hx) < 0.7 and float(s.hz) < 1.3:
+				leaf = true
+		if not leaf:
+			keep.append(s)
+	solids = keep
+	var body := StaticBody3D.new()
+	body.name = "Static"
+	body.collision_layer = Phys.WORLD
+	body.collision_mask = 0
+	body.set_meta("yard", true)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.7
+	pm.bounce = 0.1
+	body.physics_material_override = pm
+	add_child(body)
+	for s in solids:
+		var h := float(s.h) - float(s.y0)
+		if h > 0.0:
+			_solid(body, Vector3(float(s.hx) * 2.0, h, float(s.hz) * 2.0), Vector3(float(s.cx), float(s.y0) + h / 2.0, float(s.cz)), float(s.ry), s.get("pen", false))
+	for a in Doors.AT: # the open containers' roofs
+		_solid(body, Vector3(Doors.L, 0.06, Doors.W), a + Vector3(0, Doors.H - 0.03, 0), 0.0, true)
+	# the ground ends at the quay: past it is the sea
+	_solid(body, Vector3(800, 4, 400), Vector3(0, -2, QUAY + 200), 0.0, false)
+	var lim := StaticBody3D.new()
+	lim.name = "Limit"
+	lim.collision_layer = Phys.LIMIT
+	lim.collision_mask = 0
+	add_child(lim)
+	for w in [[Vector3(1, 12, 160), Vector3(-190.5, 6, 0)], [Vector3(1, 12, 160), Vector3(190.5, 6, 0)], [Vector3(400, 12, 1), Vector3(0, 6, -69.4)], [Vector3(400, 12, 1), Vector3(0, 6, 70.5)]]:
+		_solid(lim, w[0], w[1], 0.0, false)
+
+func _solid(body: StaticBody3D, size: Vector3, at: Vector3, ry: float, pen: bool) -> void:
+	var cs := CollisionShape3D.new()
+	var bs := BoxShape3D.new()
+	bs.size = size
+	cs.shape = bs
+	cs.position = at
+	cs.rotation.y = ry
+	if pen:
+		cs.set_meta("pen", true)
+	body.add_child(cs)
+
+const COVER := Rect2(-128, -71, 256, 128) # what the rain map covers
+const COVER_PX := 0.125 # metres a pixel
+
+## How high the first thing the rain meets stands, all over the yard, for the rain's shaders:
+## (height in metres) of the highest solid at each spot.
+func cover_map() -> ImageTexture:
+	var img := Image.create(int(COVER.size.x / COVER_PX), int(COVER.size.y / COVER_PX), false, Image.FORMAT_RH)
+	var list := solids.duplicate()
+	for a in Doors.AT:
+		list.append({"cx": a.x, "cz": a.z, "hx": Doors.L / 2, "hz": Doors.W / 2, "h": Doors.H, "ry": 0.0})
+	list.sort_custom(func(a, b): return a.h < b.h)
+	for s in list:
+		if float(s.h) < 0.25:
+			continue
+		var c := absf(cos(float(s.ry)))
+		var n := absf(sin(float(s.ry)))
+		var ex: float = c * s.hx + n * s.hz
+		var ez: float = n * s.hx + c * s.hz
+		if n > 0.1 and c > 0.1: # (a turned one: the square that fits inside it)
+			ex *= 0.7
+			ez *= 0.7
+		var r := Rect2i(Rect2((float(s.cx) - ex - COVER.position.x) / COVER_PX, (float(s.cz) - ez - COVER.position.y) / COVER_PX, 2.0 * ex / COVER_PX, 2.0 * ez / COVER_PX))
+		img.fill_rect(r.intersection(Rect2i(0, 0, img.get_width(), img.get_height())), Color(float(s.h), 0, 0))
+	return ImageTexture.create_from_image(img)
+
+## Where the stacks shed their water: the corners of the top boxes that hang over open ground.
+func spouts() -> Array:
+	var out := []
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for s in solids:
+		if not s.get("pen", false) or float(s.hx) < 6.0 or float(s.h) < 2.0:
+			continue
+		for sx: float in [-1.0, 1.0]:
+			for sz: float in [-1.0, 1.0]:
+				var x: float = float(s.cx) + sx * 6.10
+				var z: float = float(s.cz) + sz * 1.22
+				var open := true
+				for o in solids:
+					if o != s and float(o.h) > float(s.h) - 0.5 and absf(x + sx * 0.3 - float(o.cx)) < float(o.hx) and absf(z + sz * 0.3 - float(o.cz)) < float(o.hz):
+						open = false
+						break
+				if open and rng.randf() < 0.7:
+					out.append(Vector4(x, float(s.h), z, rng.randf()))
+	return out

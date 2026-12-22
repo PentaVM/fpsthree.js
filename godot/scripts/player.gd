@@ -1,335 +1,508 @@
+class_name Player
 extends CharacterBody3D
-## The player: walking, running, crouching, aiming over the right shoulder in
-## third person (the web game's camera: main.js), and the AR-15 (weapons.js):
-## 630 rounds a minute, 30 in the magazine, 150 more, hitscan with spread and kick.
+## The player (player.js, and main.js's cameras): a body in the physics world that walks, runs,
+## crouches, slides and leans; the view from its eyes, with the weight of its steps, the wind
+## and the recoil on it, or from a camera over its shoulder.
 
 const WALK := 2.6
 const RUN := 5.0
 const CROUCH_WALK := 1.25
-const RPM := 630.0
-const MAG := 30
-const RANGE := 160.0
-const SPREAD_HIP := 0.032
-const SPREAD_AIM := 0.0045
+const EYE := 1.42
+const CROUCH_DROP := 0.36
+const SLIDE_T := 0.85
+const ACCEL_G := 9.81
 
-signal shot_fired(from: Vector3, to: Vector3, hit: Dictionary)
-
-var cam: Camera3D
-var hero: Node3D
+var game: Node
 var hud: Node
-var yaw := 1.5716
-var pitch := 0.0
-var aim := 0.0 # 0..1, eased
-var crouch := 0.0
+var cam: Camera3D
+var hero: Hero
+var vm: ViewModel
+var own_body: OwnBody
+
+var yaw := PI / 2
+var pitch := -0.03
+var speed := 0.0
+var phase := 0.0
 var aiming := false
-var crouching := false
-var running := false
-var firing := false
-var mag := MAG
-var reserve := 150
-var reload_t := -1.0
-var health := 100.0
 var dead := false
-const SHOT_MASK := 1 | 16 # the yard and the soldiers' hit zones
-var spread := 0.0
-var _cool := 0.0
-var _kick := Vector2.ZERO
-var _flash: OmniLight3D
-var _flash_t := 0.0
-var _flash_mesh: MeshInstance3D
-var _sparks: CPUParticles3D
-var _tracer: MeshInstance3D
-var _tracer_t := 0.0
-var move_input := Vector2.ZERO # x right, y forward (touch stick or keys)
-var look_sens := 0.0025
-var mobile := false
-var audio: Node
-var _was_aim := false
-var _was_crouch := false
+var crouch := 0.0
+var lean_want := 0.0
+var lean := 0.0
+var run_latched := false
+var gust := 0.0
+var wind_k := 1.0
+var mouse := false # the view is being turned by a mouse
+var third := 1.0 # 0 the eyes .. 1 the shoulder
+var pull := 3.0
+var shake_k := 0.0
+var underfoot := "" # "metal" inside a container
+
+# what the screen's controls hand over
+var in_move := Vector2.ZERO
+var in_run := false
+var in_look := Vector2.ZERO # pixels of turn since the last frame
+var assist_slow := 1.0
+var assist_turn := Vector2.ZERO
+var force_move := Vector2.ZERO # (checks, and the benchmark's walk)
+
+var crouch_on := false
+var crouch_held := false
+var _run_moved := false
+var _slide_t := 0.0
+var _slide_v := 0.0
+var _slide_dir := Vector3.ZERO
+var _slide_cool := 0.0
+var _want := Vector2.ZERO
+var _want_run := false
+var _shape: CollisionShape3D
+var _cap: CapsuleShape3D
+var _yaw_s := yaw
+var _pitch_s := pitch
+var _yaw_c := yaw
+var _pitch_c := pitch
+var _kick := Vector3.ZERO
+var _kick_v := Vector3.ZERO
+var fwd := 0.0
+var side := 0.0
+var accel := 0.0
+var turn := 0.0
+var run := 0.0
+var _tilt := 0.0
+var _nod := 0.0
+var _last_yaw := INF
+var _last_fwd := 0.0
+var _t := 0.0
+var _noise := FastNoiseLite.new()
+var _pivot := Vector3.INF
+var _side := 1.0
+var _eye_xf := Transform3D.IDENTITY
+var _step_i := 0
+var _fell := 0.0
+var _drop := 0.0 # the view's dip as the feet land
+var _was_floor := true
+var _floor_y := 0.0
 
 func _ready() -> void:
-	var cs := CollisionShape3D.new()
-	var cap := CapsuleShape3D.new()
-	cap.radius = 0.32
-	cap.height = 1.8
-	cs.shape = cap
-	cs.position.y = 0.9
-	add_child(cs)
+	collision_layer = Phys.PLAYER
+	collision_mask = Phys.SOLID | Phys.PROP | Phys.SOLDIER | Phys.LIMIT
 	floor_snap_length = 0.3
-	collision_layer = 2
-	collision_mask = 1 | 4
-	hero = Node3D.new()
-	hero.set_script(load("res://scripts/hero.gd"))
-	add_child(hero)
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
+	_shape = CollisionShape3D.new()
+	_cap = CapsuleShape3D.new()
+	_cap.radius = 0.36
+	_cap.height = 1.8
+	_shape.shape = _cap
+	_shape.position.y = 0.9
+	add_child(_shape)
+	_noise.noise_type = FastNoiseLite.TYPE_PERLIN
+	_noise.frequency = 1.0
+	_noise.fractal_type = FastNoiseLite.FRACTAL_NONE
+
+## The camera and the two bodies it can see; under `host`, whose nodes are placed every frame.
+func rigs(host: Node3D) -> void:
 	cam = Camera3D.new()
-	cam.top_level = true
-	cam.near = 0.05
+	cam.name = "Eye"
+	cam.near = 0.04
 	cam.far = 900.0
-	cam.cull_mask = 0xFFFFF
-	add_child(cam)
+	cam.fov = 62.0
+	cam.cull_mask = 0xFFFFF & ~(1 << 10) # (layer 11: only the mirror sees)
+	host.add_child(cam)
 	cam.current = true
-	# the body's fill, from by the lens: only the body takes it (the web's withFill)
-	var fill := OmniLight3D.new()
-	fill.light_cull_mask = 8
-	fill.light_color = Color(0.85, 0.88, 1.0)
-	fill.light_energy = 0.6
-	fill.omni_range = 7.0
-	fill.omni_attenuation = 0.6
-	fill.position = Vector3(0.3, 0.6, 0.4)
-	cam.add_child(fill)
-	# the shot's light and flash
-	_flash = OmniLight3D.new()
-	_flash.light_color = Color(1.0, 0.72, 0.4)
-	_flash.omni_range = 7.0
-	_flash.light_energy = 0.0
-	_flash.shadow_enabled = false
-	add_child(_flash)
-	_flash_mesh = MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = Vector2(0.22, 0.22)
-	var fm := StandardMaterial3D.new()
-	fm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	fm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	fm.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
-	fm.albedo_color = Color(1.0, 0.75, 0.4)
-	fm.albedo_texture = _radial_tex()
-	fm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	q.material = fm
-	_flash_mesh.mesh = q
-	_flash_mesh.top_level = true
-	_flash_mesh.visible = false
-	_flash_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_flash_mesh)
-	_sparks = CPUParticles3D.new()
-	_sparks.top_level = true
-	_sparks.emitting = false
-	_sparks.one_shot = true
-	_sparks.amount = 14
-	_sparks.lifetime = 0.35
-	_sparks.explosiveness = 1.0
-	_sparks.direction = Vector3(0, 0, 1)
-	_sparks.spread = 50.0
-	_sparks.initial_velocity_min = 2.0
-	_sparks.initial_velocity_max = 6.0
-	_sparks.gravity = Vector3(0, -9.8, 0)
-	var sm := BoxMesh.new()
-	sm.size = Vector3(0.012, 0.012, 0.05)
-	var smm := StandardMaterial3D.new()
-	smm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	smm.albedo_color = Color(1.0, 0.7, 0.3)
-	smm.emission_enabled = true
-	smm.emission = Color(1.0, 0.6, 0.2)
-	smm.emission_energy_multiplier = 6.0
-	sm.material = smm
-	_sparks.mesh = sm
-	_sparks.particle_flag_align_y = true
-	add_child(_sparks)
-	_tracer = MeshInstance3D.new()
-	_tracer.top_level = true
-	var tm := ImmediateMesh.new()
-	_tracer.mesh = tm
-	var trm := StandardMaterial3D.new()
-	trm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	trm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-	trm.albedo_color = Color(1.0, 0.8, 0.5, 0.5)
-	trm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	_tracer.material_override = trm
-	_tracer.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(_tracer)
+	vm = ViewModel.new()
+	vm.name = "ViewModel"
+	cam.add_child(vm)
+	hero = Hero.new()
+	hero.name = "Hero"
+	host.add_child(hero)
+	own_body = OwnBody.new()
+	own_body.name = "OwnBody"
+	host.add_child(own_body)
+	own_body.setup(hero)
 
-static func _radial_tex() -> Texture2D:
-	var g := Gradient.new()
-	g.set_color(0, Color(1, 1, 1, 1))
-	g.set_color(1, Color(1, 1, 1, 0))
-	var t := GradientTexture2D.new()
-	t.gradient = g
-	t.fill = GradientTexture2D.FILL_RADIAL
-	t.fill_from = Vector2(0.5, 0.5)
-	t.fill_to = Vector2(0.5, 0.0)
-	t.width = 64
-	t.height = 64
-	return t
+func eye_h() -> float:
+	return EYE - CROUCH_DROP * crouch - slide_k() * 0.38
 
-func _unhandled_input(e: InputEvent) -> void:
-	if mobile:
+func at() -> Vector3:
+	return get_global_transform_interpolated().origin if is_inside_tree() else global_position
+
+func right_v() -> Vector3:
+	return Vector3(cos(_yaw_s), 0, -sin(_yaw_s))
+
+func eye() -> Vector3:
+	return global_position + Vector3(0, eye_h(), 0) + right_v() * lean * 0.42
+
+## What a round has to pass through to hurt: [a, b, radius].
+func hit_body() -> Array:
+	var p := global_position
+	var o := right_v() * lean
+	var top := eye_h()
+	return [p + Vector3(0, 0.35, 0), p + Vector3(0, top + 0.02, 0) + o * 0.42, 0.26]
+
+func slide_k() -> float:
+	return clampf(minf(_slide_t / 0.2, (SLIDE_T - _slide_t) / 0.08 + 0.3), 0.0, 1.0) if _slide_t > 0.0 else 0.0
+
+func crouching() -> bool:
+	return crouch_on or crouch_held
+
+func try_slide() -> bool:
+	if dead or _slide_cool > 0.0 or speed < 3.6 or _want.length_squared() < 0.2 or not is_on_floor():
+		return false
+	_slide_t = SLIDE_T
+	_slide_v = maxf(speed, RUN) * 1.3
+	_slide_dir = Vector3(velocity.x, 0, velocity.z)
+	if _slide_dir.length_squared() < 1e-4:
+		_slide_dir = Vector3(-sin(yaw), 0, -cos(yaw))
+	_slide_dir = _slide_dir.normalized()
+	_slide_cool = 1.2
+	crouch_on = true
+	run_latched = false
+	Sfx.ui("slide", -3.0, randf_range(0.95, 1.05))
+	return true
+
+func toggle_crouch() -> void:
+	if try_slide():
 		return
-	if e is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		look(e.relative * look_sens * (1.0 - 0.45 * aim))
-	elif e is InputEventMouseButton:
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and e.pressed:
-			Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-			return
-		if e.button_index == MOUSE_BUTTON_LEFT:
-			firing = e.pressed
-		elif e.button_index == MOUSE_BUTTON_RIGHT:
-			aiming = e.pressed
-	elif e is InputEventKey and e.pressed and not e.echo:
-		match e.keycode:
-			KEY_ESCAPE:
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-			KEY_R:
-				reload()
-			KEY_C, KEY_CTRL:
-				crouching = not crouching
+	crouch_on = not (crouch_on or crouch_held)
+	crouch_held = false
+	if crouch_on:
+		run_latched = false
 
-func look(d: Vector2) -> void:
-	yaw -= d.x
-	pitch = clampf(pitch - d.y, -1.2, 1.2)
+func toggle_run() -> void:
+	run_latched = not run_latched
+	if run_latched:
+		crouch_on = false
 
-func reload() -> void:
-	if reload_t >= 0.0 or mag == MAG or reserve <= 0:
-		return
-	reload_t = 0.0
-	hero.start_reload()
-	if audio:
-		audio.reload(hero.reload_len)
+func jolt(p: float, y := 0.0, r := 0.0, keep := 0.35) -> void:
+	_kick_v += Vector3(p, y, r) * 10.0
+	pitch += p * keep
+	yaw += y * keep
 
+func shake(a: float) -> void:
+	shake_k = minf(1.0, shake_k + a)
+
+func respawn(p: Vector3, heading: float) -> void:
+	global_position = p
+	velocity = Vector3.ZERO
+	yaw = heading
+	_yaw_s = yaw
+	_yaw_c = yaw
+	pitch = -0.03
+	_pitch_s = pitch
+	_pitch_c = pitch
+	speed = 0.0
+	dead = false
+	crouch_on = false
+	crouch_held = false
+	run_latched = false
+	lean_want = 0.0
+	_slide_t = 0.0
+	_kick = Vector3.ZERO
+	_kick_v = Vector3.ZERO
+	_pivot = Vector3.INF
+	_last_yaw = INF
+	third = float(Settings.v["view"])
+	reset_physics_interpolation()
+
+func n1(x: float, seed: float) -> float:
+	return clampf(_noise.get_noise_2d(x, seed * 13.7) * 1.9, -1.0, 1.0)
+
+# ---------------------------------------------------------------- what is asked of the body
+static func _dz(x: float) -> float:
+	return 0.0 if absf(x) < 0.15 else signf(x) * (absf(x) - 0.15) / 0.85
+
+func _ask(dt: float) -> void:
+	var S := Settings.v
+	var m := Vector2.ZERO # x right, y ahead
+	var look := Vector2.ZERO
+	var r := false
+	if not dead:
+		if hud == null or hud.playing():
+			m.y += float(Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_UP)) - float(Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_DOWN))
+			m.x += float(Input.is_physical_key_pressed(KEY_D) or Input.is_physical_key_pressed(KEY_RIGHT)) - float(Input.is_physical_key_pressed(KEY_A) or Input.is_physical_key_pressed(KEY_LEFT))
+			if not S["sprintToggle"] and Input.is_physical_key_pressed(KEY_SHIFT):
+				r = true
+		m += in_move + force_move
+		r = r or in_run or run_latched
+		look += in_look
+		for id in Input.get_connected_joypads():
+			m.x += _dz(Input.get_joy_axis(id, JOY_AXIS_LEFT_X))
+			m.y -= _dz(Input.get_joy_axis(id, JOY_AXIS_LEFT_Y))
+			look.x += _dz(Input.get_joy_axis(id, JOY_AXIS_RIGHT_X)) * 900.0 * dt
+			look.y += _dz(Input.get_joy_axis(id, JOY_AXIS_RIGHT_Y)) * 600.0 * dt
+			if Input.is_joy_button_pressed(id, JOY_BUTTON_LEFT_STICK):
+				r = true
+	in_look = Vector2.ZERO
+	if r and m.length() > 0.05:
+		crouch_on = false
+		crouch_held = false
+	if not run_latched:
+		_run_moved = false
+	elif m.length() > 0.05:
+		_run_moved = true
+	elif _run_moved and speed < 0.3:
+		run_latched = false
+		_run_moved = false
+	_want = m.limit_length(1.0)
+	_want_run = r
+	# the view: a finer hand on the sight, and finer still through a strong scope
+	var mag := vm.magnification() if vm and third < 0.5 else 1.0
+	var zoom: float = 1.0 if not aiming else minf(1.0, 1.0 / sqrt(maxf(1.0, mag / 2.0)))
+	var sens: float = (S["aimSens"] * zoom if aiming else 1.0) * S["sens"] * assist_slow
+	var inv := -1.0 if S["invertY"] else 1.0
+	yaw -= look.x * 0.0022 * sens
+	pitch -= look.y * 0.0022 * sens * inv
+	if not dead and S["gyro"] > 0 and (S["gyro"] == 2 or aiming):
+		# the phone's own turn, in the picture's axes (Godot gives it already turned with the screen)
+		var g := Input.get_gyroscope()
+		var k: float = S["gyroSens"] * (0.8 if aiming else 1.0)
+		yaw += g.y * dt * k
+		pitch += g.x * dt * k * inv
+	if not dead:
+		yaw += assist_turn.x
+		pitch += assist_turn.y
+	assist_turn = Vector2.ZERO
+	pitch = clampf(pitch, -1.15, 1.0)
+
+# ---------------------------------------------------------------- the body
 func _physics_process(dt: float) -> void:
-	if not mobile:
-		var k := Vector2.ZERO
-		if Input.is_physical_key_pressed(KEY_W): k.y += 1
-		if Input.is_physical_key_pressed(KEY_S): k.y -= 1
-		if Input.is_physical_key_pressed(KEY_D): k.x += 1
-		if Input.is_physical_key_pressed(KEY_A): k.x -= 1
-		move_input = k.limit_length(1.0)
-		running = Input.is_physical_key_pressed(KEY_SHIFT)
-	if has_meta("force_move"):
-		move_input = get_meta("force_move")
-	if dead:
-		move_input = Vector2.ZERO
-		firing = false
-		aiming = false
-	aim = move_toward(aim, 1.0 if aiming and reload_t < 0.0 else 0.0, dt * 5.0)
-	crouch = move_toward(crouch, 1.0 if crouching else 0.0, dt * 4.0)
-	var run := running and not aiming and move_input.y > 0.3 and reload_t < 0.0
-	var top := CROUCH_WALK * (0.75 if aiming else 1.0) if crouching else (WALK * 0.7 if aiming else (RUN if run else WALK))
-	var fwd := Vector3(-sin(yaw), 0, -cos(yaw))
-	var right := Vector3(cos(yaw), 0, -sin(yaw))
-	var want := (fwd * move_input.y + right * move_input.x) * top
-	var hv := Vector3(velocity.x, 0, velocity.z)
-	hv = hv.move_toward(want, dt * (14.0 if want.length() > hv.length() else 18.0))
-	velocity.x = hv.x
-	velocity.z = hv.z
-	if not is_on_floor():
-		velocity.y -= 9.8 * dt
-	else:
-		velocity.y = -0.1
-	move_and_slide()
-	# the body faces the look; the clips step in its frame
-	hero.rotation.y = yaw
-	var local := Vector2(hv.dot(right), hv.dot(fwd))
-	hero.drive(local.y, local.x, aim, crouch, pitch)
-	# the rifle
-	_cool -= dt
-	if reload_t >= 0.0:
-		reload_t += dt
-		if reload_t >= hero.reload_len * 0.85:
-			var n: int = mini(MAG - mag, reserve)
-			mag += n
-			reserve -= n
-			reload_t = -1.0
-	elif firing and _cool <= 0.0 and not dead:
-		if mag > 0:
-			_fire()
-			_cool = 60.0 / RPM
+	if game == null:
+		return
+	var len := _want.length()
+	var want_c := 1.0 if crouching() and not dead else 0.0
+	if want_c < 0.5 and crouch > 0.3 and test_move(global_transform, Vector3(0, 0.5, 0)):
+		want_c = 1.0 # (no room to stand up)
+	crouch += (want_c - crouch) * (1.0 - exp(-dt / 0.13))
+	var h := 1.8 - 0.55 * maxf(crouch, slide_k())
+	if absf(_cap.height - h) > 0.01:
+		_cap.height = h
+		_shape.position.y = h * 0.5
+	var target := 0.0
+	if not dead:
+		if crouch > 0.5:
+			target = CROUCH_WALK * (0.75 if aiming else 1.0)
 		else:
-			if audio and reserve <= 0:
-				audio.play("empty")
-				_cool = 0.4
-			reload()
-	spread = move_toward(spread, 0.0, dt * 2.2)
-	_kick = _kick.lerp(Vector2.ZERO, minf(1.0, dt * 10.0))
-	_flash_t -= dt
-	_flash.light_energy = 6.0 if _flash_t > 0.0 else 0.0
-	_flash_mesh.visible = _flash_t > 0.0
-	_tracer_t -= dt
-	_tracer.visible = _tracer_t > 0.0
-	_place_camera(dt)
-	if audio:
-		if aiming != _was_aim:
-			audio.play("aim_on" if aiming else "aim_off")
-		if crouching != _was_crouch:
-			audio.play("crouch_down" if crouching else "crouch_up")
-	_was_aim = aiming
-	_was_crouch = crouching
+			target = WALK * 0.7 if aiming else (RUN if _want_run else WALK)
+		target *= minf(1.0, len)
+	speed += (target - speed) * (1.0 - exp(-dt / (0.11 if target > speed else 0.07)))
+	_slide_cool = maxf(0.0, _slide_cool - dt)
+	var v := Vector3.ZERO
+	if _slide_t > 0.0:
+		_slide_t = maxf(0.0, _slide_t - dt)
+		_slide_v *= exp(-dt * 1.6)
+		speed = _slide_v
+		v = _slide_dir * _slide_v
+		if _slide_t == 0.0:
+			speed = minf(speed, CROUCH_WALK)
+		if randf() < dt * 26.0: # the water he throws up
+			Fx.I.bit(global_position + Vector3(randf_range(-0.2, 0.2), 0.05, randf_range(-0.2, 0.2)) + _slide_dir * 0.6, _slide_dir * randf_range(1.5, 4.0) + Vector3(randf_range(-1, 1), randf_range(0.8, 2.2), randf_range(-1, 1)), 0.02, Vector3(0.6, 0.65, 0.7), 0.5, 0.5, 1.0)
+	elif len > 0.01:
+		var f := Vector3(-sin(yaw), 0, -cos(yaw))
+		var r := Vector3(cos(yaw), 0, -sin(yaw))
+		v = (f * _want.y + r * _want.x) / len * speed
+	elif speed > 0.05:
+		v = Vector3(velocity.x, 0, velocity.z).normalized() * speed
+	# the wind pushes him inland in the open, a little
+	v.z += 0.12 * gust * (1.0 if global_position.z < -36.0 else 0.2)
+	velocity.x = v.x
+	velocity.z = v.z
+	if is_on_floor():
+		if not _was_floor and _fell > 1.5:
+			_drop = minf(0.25, _fell * 0.03)
+			Sfx.step(global_position, true, 1.2, true)
+		_fell = 0.0
+		velocity.y = -0.2
+	else:
+		velocity.y -= ACCEL_G * dt
+		_fell = maxf(_fell, -velocity.y)
+	_was_floor = is_on_floor()
+	var p0 := global_position
+	move_and_slide()
+	Enemy.shove_bodies(self, 140.0, dt)
+	if global_position.y < -7.0 and not dead: # off the quay, into the sea
+		game.hurt_player(999.0, global_position - Vector3(0, 0, 1))
+	global_position.x = clampf(global_position.x, -190.0, 190.0)
+	global_position.z = minf(global_position.z, 70.0)
+	# what truly moved (walls stop it), in the body's frame
+	var mv := (global_position - p0) / dt
+	var fw := -sin(yaw) * mv.x - cos(yaw) * mv.z
+	var sd := cos(yaw) * mv.x - sin(yaw) * mv.z
+	var k := 1.0 - exp(-dt / 0.12)
+	var ac := (fw - _last_fwd) / dt
+	_last_fwd = fw
+	fwd += (fw - fwd) * k
+	side += (sd - side) * k
+	accel += (clampf(ac, -14, 14) - accel) * (1.0 - exp(-dt / 0.08))
+	run += ((1.0 if speed > 3.4 and not aiming and _slide_t <= 0.0 else 0.0) - run) * (1.0 - exp(-dt / 0.25))
 
-var _cam_dist := 2.3
-func _place_camera(dt: float) -> void:
-	var a := aim * aim * (3.0 - 2.0 * aim)
-	var side := 0.55 + a * 0.13
-	var dist := (2.3 - crouch * 0.3) * (1.0 - a * 0.42)
-	cam.fov = 60.0 / (1.0 + 0.32 * a) if not mobile else 64.0 / (1.0 + 0.32 * a)
-	var p := pitch + _kick.y
-	var f := Vector3(-sin(yaw) * cos(p), sin(p), -cos(yaw) * cos(p))
-	var right := Vector3(cos(yaw), 0, -sin(yaw))
-	var pivot := global_position + Vector3(0, 1.42 - 0.36 * crouch + 0.24 + 0.1 - 0.18 * a, 0) + right * side
-	# keep the lens off the walls behind
-	var q := PhysicsRayQueryParameters3D.create(global_position + Vector3(0, pivot.y - global_position.y, 0), pivot - f * (dist + 0.2), 1)
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var d := dist
-	if hit:
-		var full := (pivot - f * (dist + 0.2)) - (global_position + Vector3(0, pivot.y - global_position.y, 0))
-		var got: float = (hit.position - (global_position + Vector3(0, pivot.y - global_position.y, 0))).length()
-		d = maxf(0.25, dist * got / full.length() - 0.15)
-	_cam_dist = d if d < _cam_dist else lerpf(_cam_dist, d, minf(1.0, dt * 6.0))
-	cam.global_position = pivot - f * _cam_dist
-	cam.look_at(cam.global_position + f, Vector3.UP)
+# ---------------------------------------------------------------- the view
+func _process(dt: float) -> void:
+	if game == null or cam == null:
+		return
+	dt = minf(dt, 0.05)
+	_ask(dt)
+	_t += dt
+	var bob_k: float = Settings.v["headBob"]
+	if _last_yaw == INF:
+		_last_yaw = yaw
+	var tr := (yaw - _last_yaw) / dt if dt > 0.0 else 0.0
+	_last_yaw = yaw
+	turn += (clampf(tr, -8, 8) - turn) * (1.0 - exp(-dt / 0.1))
+	# the kick: recoil and hits throw the view, then it settles
+	var n := maxi(1, ceili(dt / 0.008))
+	for i in n:
+		_kick_v += (-90.0 * _kick - 13.0 * _kick_v) * dt / n
+		_kick += _kick_v * dt / n
+	# two bounces a stride and one sway
+	var moving := Vector2(fwd, side).length()
+	var freq := 2.6 if speed > 3.4 else (1.5 if crouch > 0.5 else 1.85)
+	if _slide_t <= 0.0:
+		phase += dt * freq * TAU * minf(1.0, moving / 1.2)
+	var amp := minf(1.0, moving / 1.45) * (1.7 if speed > 3.4 else 1.0) * (0.55 if aiming else 1.0) * (1.0 - crouch * 0.35) * bob_k * (0.2 if third > 0.5 else 1.0) * (0.0 if _slide_t > 0.0 else 1.0)
+	var bob := cos(phase) * 0.018 * amp
+	var sway := sin(phase * 0.5) * 0.014 * amp
+	var k := 1.0 - exp(-dt / 0.09)
+	_yaw_s += (yaw - _yaw_s) * k
+	_pitch_s += (pitch - _pitch_s) * k
+	var kc := 1.0 - exp(-dt / 0.016)
+	_yaw_c += (yaw - _yaw_c) * kc
+	_pitch_c += (pitch - _pitch_c) * kc
+	# the wind leans on him, and buffets in the gusts; less inside a box
+	gust = maxf(0.0, n1(_t * 0.33, 11)) * wind_k * Sfx.I.openness
+	var buffet := (n1(_t * 9.7, 2) * 0.6 + n1(_t * 15.3, 4) * 0.4) * gust * 0.004 * bob_k
+	var blow := n1(_t * 0.7, 9) * 0.006 * bob_k * Sfx.I.openness
+	var ak := 0.4 if aiming else 1.0
+	_tilt += (clampf((-side * 0.011 - turn * 0.012) * ak * bob_k, -0.05, 0.05) - _tilt) * (1.0 - exp(-dt / 0.14))
+	_nod += (clampf(-accel * 0.0028, -0.025, 0.025) * bob_k * ak - _nod) * (1.0 - exp(-dt / 0.1))
+	var land := pow(maxf(0.0, -cos(phase)), 6.0) * amp
+	shake_k *= exp(-dt / 0.07)
+	var sh := shake_k * maxf(bob_k, 0.3)
+	_drop *= exp(-dt / 0.12)
+	var dip := sin(minf(1.0, crouch) * PI) * 0.025 * (1.0 if crouching() else -0.4)
+	# leaning out round a corner: not running, not into a wall
+	var right := right_v()
+	var body_at := at()
+	var want_l := 0.0 if dead or speed > 3.4 or _slide_t > 0.0 else lean_want
+	if want_l != 0.0:
+		var a := body_at + Vector3(0, eye_h(), 0)
+		var w := Phys.ray(self, a, a + right * signf(want_l) * 0.68, Phys.SOLID)
+		if not w.is_empty():
+			want_l *= clampf((a.distance_to(w["position"]) - 0.26) / 0.42, 0.0, 1.0)
+	lean += (want_l - lean) * (1.0 - exp(-dt / 0.11))
+	var sk := slide_k()
+	var e := Vector3(
+		_pitch_c + _kick.x + sin(phase) * 0.004 * amp - land * 0.006 + _nod + buffet * 0.7 + sin(_t * 91.0) * sh * 0.0035 - _drop * 0.4,
+		_yaw_c + _kick.y + sin(phase * 0.5) * 0.012 * amp + buffet + sin(_t * 77.0 + 1.3) * sh * 0.003,
+		_kick.z + sin(phase * 0.5) * 0.012 * amp + blow + buffet * 1.3 + _tilt + sin(_t * 63.0 + 2.1) * sh * 0.005 - lean * 0.16 * (0.35 if third > 0.5 else 1.0) + sk * 0.06)
+	var o := body_at + Vector3(0, eye_h() - dip + bob - land * 0.006 - _drop, 0) + right * (sway + lean * 0.42)
+	if dead:
+		o.y = maxf(body_at.y + 0.35, o.y - game.dead_t * 1.6) if third < 0.5 else o.y
+	_eye_xf = Transform3D(Basis.from_euler(e, EULER_ORDER_YXZ), o)
+	cam.global_transform = _eye_xf
+	_shoulder(dt, body_at)
+	_lens(dt)
+	_bodies(dt, body_at)
+	_steps()
 
-## Where the crosshair is: the first thing along the view's centre.
+func _lens(_dt: float) -> void:
+	var a := smoothstep(0.0, 1.0, vm.aim)
+	var hip := rad_to_deg(2.0 * atan(tan(deg_to_rad(Settings.v["fov"] / 2.0)) / 2.13))
+	var mag := vm.magnification()
+	var first := rad_to_deg(2.0 * atan(tan(deg_to_rad(hip / 2.0)) * pow(mag, -a)))
+	var zoom := 1.0 + (minf(mag, 4.0) * 0.16 + 0.12) * a
+	var behind := rad_to_deg(2.0 * atan(tan(deg_to_rad(Settings.v["fov"] * 0.56 / 2.0)) / zoom)) + run * 3.0
+	cam.fov = lerpf(first, behind, smoothstep(0.0, 1.0, third))
+
+## The camera over the shoulder: it follows with a little lag, is pulled in by what is behind
+## it at once and let out slowly, and closes in over the shoulder at the sight.
+func _shoulder(dt: float, body_at: Vector3) -> void:
+	var S := Settings.v
+	var want := 1.0 if S["view"] == 1 else 0.0
+	third += (want - third) * (1.0 - exp(-dt / (0.14 if want > 0.0 else 0.08)))
+	if absf(want - third) < 0.002:
+		third = want
+	if third <= 0.0:
+		_pivot = Vector3.INF
+		return
+	var b := cam.global_transform.basis
+	var f := -b.z
+	var r := right_v()
+	var y := body_at.y + eye_h() + 0.24
+	if _pivot == Vector3.INF:
+		_pivot = Vector3(body_at.x, y, body_at.z)
+		pull = 3.0
+	var kx := 1.0 - exp(-dt / 0.045)
+	_pivot.x += (body_at.x - _pivot.x) * kx
+	_pivot.z += (body_at.z - _pivot.z) * kx
+	_pivot.y += (y - _pivot.y) * (1.0 - exp(-dt / 0.09))
+	var a := smoothstep(0.0, 1.0, vm.aim)
+	_side += (S["shoulder"] - _side) * (1.0 - exp(-dt / 0.12))
+	var dist: float = (2.15 + run * 0.3 - crouch * 0.3) * S["tpDist"] * (1.0 - a * 0.36) + (1.4 if dead else 0.0)
+	var sd := _side * (0.9 - a * 0.22) + lean * 0.42
+	var s := _pivot + r * sd
+	s.y += 0.14 - a * 0.06
+	var ex: Array[RID] = [get_rid()]
+	var o := Vector3(_pivot.x, s.y, _pivot.z)
+	var room := _clear(o, s, 0.18, ex)
+	s = o.lerp(s, room)
+	var back := s - f * dist
+	var d := dist * _clear(s, back, 0.2, ex)
+	d = maxf(d, 0.15)
+	pull = d if d < pull else pull + (d - pull) * (1.0 - exp(-dt / 0.3))
+	cam.global_position = cam.global_position.lerp(s - f * pull, smoothstep(0.0, 1.0, third))
+
+## How much of a -> b a ball of radius r can go.
+func _clear(a: Vector3, b: Vector3, r: float, ex: Array[RID]) -> float:
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sp := SphereShape3D.new()
+	sp.radius = r
+	q.shape = sp
+	q.transform = Transform3D(Basis.IDENTITY, a)
+	q.motion = b - a
+	q.collision_mask = Phys.SOLID
+	q.exclude = ex
+	var c := get_world_3d().direct_space_state.cast_motion(q)
+	return c[0] if c.size() > 0 else 1.0
+
+## What the crosshair is on.
 func aim_point() -> Vector3:
-	var from := cam.global_position
-	var dir := -cam.global_transform.basis.z
-	var q := PhysicsRayQueryParameters3D.create(from + dir * (_cam_dist + 0.4), from + dir * 300.0, SHOT_MASK)
-	q.collide_with_areas = true
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	return hit.position if hit else from + dir * 300.0
+	var o := cam.global_position
+	var f := -cam.global_transform.basis.z
+	var w := Phys.ray(self, o + f * (pull if third > 0.5 else 0.1), o + f * 80.0, Phys.SOLID)
+	var t := 80.0 if w.is_empty() else o.distance_to(w["position"])
+	return o + f * maxf(t, (pull if third > 0.5 else 0.0) + 3.0)
 
-func _fire() -> void:
-	mag -= 1
-	if audio:
-		audio.play("own_shot", -2.0, randf_range(0.97, 1.03))
-	var mz: Transform3D = hero.muzzle_xform()
-	var from := mz.origin
-	var target := aim_point()
-	var dir := (target - from).normalized()
-	var s := lerpf(SPREAD_HIP, SPREAD_AIM, aim) * (1.0 + spread * 1.5)
-	var b := Basis.looking_at(dir)
-	var ang := randf() * TAU
-	var r := sqrt(randf()) * s
-	dir = (b * Vector3(cos(ang) * r, sin(ang) * r, -1.0)).normalized()
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * RANGE, SHOT_MASK)
-	q.collide_with_areas = true
-	var hit := get_world_3d().direct_space_state.intersect_ray(q)
-	var end: Vector3 = hit.position if hit else from + dir * RANGE
-	spread = minf(1.0, spread + 0.11)
-	# the kick (game.js player.jolt): up and a little sideways; about half of it
-	# stays, the rest springs back
-	var k := 1.0 - aim * 0.35
-	var up := randf_range(0.010, 0.016) * k
-	pitch += up * 0.45
-	yaw += randf_range(-0.005, 0.005) * k * 0.45
-	_kick.y += up * 0.55
-	_flash_t = 0.05
-	_flash.global_position = from
-	_flash_mesh.global_position = from - dir * 0.02
-	_flash_mesh.scale = Vector3.ONE * randf_range(0.7, 1.2)
-	# the round's streak
-	var im: ImmediateMesh = _tracer.mesh
-	im.clear_surfaces()
-	im.surface_begin(Mesh.PRIMITIVE_LINES)
-	im.surface_add_vertex(from + dir * 1.5)
-	im.surface_add_vertex(end)
-	im.surface_end()
-	_tracer_t = 0.03
-	if hit and not (hit.collider is Area3D):
-		if audio and randf() < 0.5:
-			audio.play_at("impact_metal" if hit.normal.y < 0.7 else "impact_ground", hit.position, -6.0 - minf(12.0, from.distance_to(hit.position) * 0.2))
-		_sparks.global_position = hit.position + hit.normal * 0.02
-		_sparks.direction = Vector3(0, 0, 1)
-		_sparks.global_basis = Basis.looking_at(-hit.normal) if absf(hit.normal.y) < 0.99 else Basis.looking_at(-hit.normal, Vector3.FORWARD)
-		_sparks.restart()
-	if hit:
-		var c: Object = hit.collider
-		if c is Area3D and c.has_meta("enemy"):
-			c.get_meta("enemy").take_hit(c.get_meta("zone"), c.get_meta("of"), c.get_meta("k"), dir, hit.position)
-	shot_fired.emit(from, end, hit)
+func _bodies(dt: float, body_at: Vector3) -> void:
+	var see_hero := third > 0.02 and pull > 0.45
+	if dead and not hero.dead:
+		hero.die(Vector3(randf() - 0.5, 0, 1), velocity)
+	elif not dead and hero.dead:
+		hero.reset()
+	if not dead:
+		hero.global_transform = Transform3D(Basis(Vector3.UP, _yaw_s), body_at)
+	hero.shadow_only(not (see_hero or dead))
+	hero.update(dt, {"fwd": fwd, "side": side, "aim": vm.aim, "pitch": pitch, "crouch": crouch, "run": run, "aim_at": aim_point(),
+		"reload": game.reload_u(), "lean": lean, "slide": slide_k(), "throw": game.throw_u(), "throw_kind": game.throw_kind})
+	var eyes := third < 0.35 and not dead
+	vm.visible = eyes
+	vm.update(dt, cam, {"aiming": aiming, "speed": moving_speed(), "phase": phase, "running": speed > 3.4, "crouch": crouch, "fwd": fwd, "side": side, "accel": accel})
+	own_body.update(eyes and pitch < 0.1, _yaw_s, body_at, _eye_xf.origin)
+
+func moving_speed() -> float:
+	return 0.0 if _slide_t > 0.0 else Vector2(fwd, side).length()
+
+func _steps() -> void:
+	var c := int(floorf(phase / PI * 0.5 + 0.25))
+	if c == _step_i:
+		return
+	_step_i = c
+	if dead or not is_on_floor() or moving_speed() < 0.4:
+		return
+	var running := speed > 3.4
+	var loud := 1.0 if running else (0.35 if crouch > 0.5 else 0.7)
+	Sfx.step(at(), running, loud, true)
+	if underfoot == "metal":
+		Sfx.at("clunk", at(), -16.0 + loud * 4.0, randf_range(1.2, 1.5), 2.5, 25.0)
+	if running:
+		Sfx.ui("gear", -9.0, randf_range(0.92, 1.1))
+		for i in 5: # the puddle's spray off his boot
+			Fx.I.bit(at() + Vector3(randf_range(-0.1, 0.1), 0.03, randf_range(-0.1, 0.1)), Vector3(randf_range(-0.9, 0.9), randf_range(0.6, 1.8), randf_range(-0.9, 0.9)) + velocity * 0.2, 0.012, Vector3(0.6, 0.65, 0.7), 0.45, 0.4, 1.0)

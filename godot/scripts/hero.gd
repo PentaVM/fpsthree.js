@@ -1,224 +1,503 @@
+class_name Hero
 extends Node3D
-## The player's third-person body: character.glb on the clips baked from the web
-## game's procedural rig (tools/bake-anims.cjs -> anims/hero.json), blended by an
-## AnimationTree: walking about the plane (standing, aiming, crouched), the look's
-## pitch on the upper body, and the reload over it. The rifle rides the right hand.
+## The player's own character, posed every frame as the web game does (character.js):
+## motion-capture legs through a two-bone IK (gait.gd, legs.gd); the spine bent to the
+## look and bladed behind a shouldered gun, the head down on the stock; the gun in the
+## shoulder's pocket pointed at what the crosshair is on, at a low ready walking, across
+## the chest running; the arms solved to the gun's grips; the reload, the grenade's throw,
+## the slide and the lean. Its root stands at the player's feet, facing -z.
 
-const SCALE := 0.0254 * 1.03 # metres per model unit (character.js CHARACTER.scale)
-const WALK := 2.6
-const RUN := 5.0
-const CW := 1.25
+const SCALE := 0.0254 * 1.03 # metres per model unit
+const FILL := 0.4 / Air.UNIT # how much light the operator's bounce card gives him (character.js)
 const FILL_LAYER := 8 # lit by the camera's fill (character.js withFill), nothing else is
 
+const POCKET := Vector3(-0.09, 0.01, -0.01) # the shoulder's pocket, from the right shoulder joint
+const BLADE := 0.34
+const BLADE_READY := 0.16
+const LOW_READY := 0.42
+const HUNCH := 0.18
+const HEAD_DOWN := 0.45
+const HEAD_TILT := 0.4
+const EYE := Vector3(-1.25, 3.1, 3.25) # the right eye from the head bone (model units)
+const RELIEF := 0.075
+const CLAV := {"protR": 0.07, "protL": 0.16, "liftR": 0.2, "liftL": 0.04}
+const ONE_HAND := Vector3(-0.3, -0.36, -0.16)
+const PORT := Vector3(0.0, -0.16, -0.36)
+const PORT_ANG := Vector3(0.5, 0.8, 0.55)
+const RELOAD := Vector3(0.07, -0.1, -0.34)
+const WELD := 0.75
+const RELEASE := 0.56 # the grenade leaves the hand (of the throw)
+
+static var LFAR := Rig.hand_frame(Vector3(0.86, 0.12, -0.5), Vector3(0.12, 1, 0.1), Vector3(-0.06, -0.068, -0.36))
+static var HAND_ON_MAG := Rig.hand_frame(Vector3(0.15, -0.35, -0.92), Vector3(1, 0.05, 0.15), Vector3(-0.046, 0.02, 0.05))
+# the right hand through a throw: [t, fingers' way, palm's normal, place], in the chest's frame
+const THROW := [
+	[0.0], [0.17, Vector3(0.1, -0.9, -0.3), Vector3(-0.9, 0, -0.3), Vector3(0.12, -0.26, -0.15)],
+	[0.3, Vector3(-0.2, 0.6, -0.8), Vector3(-0.8, -0.2, 0.3), Vector3(0.02, -0.06, -0.3)],
+	[0.47, Vector3(0.15, 0.85, 0.5), Vector3(0.1, -0.4, -1), Vector3(0.24, 0.24, 0.22)],
+	[0.56, Vector3(0, 0.75, -0.65), Vector3(0, -0.6, -0.8), Vector3(0.15, 0.32, -0.32)],
+	[0.7, Vector3(-0.3, -0.7, -0.6), Vector3(-0.6, 0.3, -0.6), Vector3(-0.12, -0.12, -0.5)],
+	[0.86, Vector3(0.1, -0.6, -0.8), Vector3(-0.9, 0, -0.2), Vector3(0.1, -0.2, -0.32)],
+	[1.0],
+]
+
+var wrapper: Node3D
+var model: Node3D
 var skel: Skeleton3D
-var tree: AnimationTree
-var rifle: Node3D
-var muzzle: Node3D
-var reload_len := 2.4
-var _reload_t := -1.0
-var _skel_path := ""
-const LIB_RES := "res://anims/hero.res"
-const META_RES := "res://anims/hero_meta.tres"
-var rebuild := OS.get_cmdline_user_args().has("--bakeanims") # build from the JSON and keep it (main.gd saves it)
-var library: AnimationLibrary
-var meta: Dictionary
+var rig: Rig
+var legs: Legs
+var arm_l: Rig.Arm
+var arm_r: Rig.Arm
+var ragdoll: Ragdoll
+var guns := {}
+var held := {}
+var gun := {} # the one carried: { root (holder), parts, magC, def, flash }
+var loose: Node3D # the magazine in the left hand during a reload
+var nades := {}
+var layers_mask := 1 | FILL_LAYER
+var rifle: Node3D:
+	get:
+		return gun["holder"]
+var muzzle: Node3D:
+	get:
+		return gun["parts"]["muzzle"]
+var eject: Node3D:
+	get:
+		return gun["parts"]["eject"]
+var hand_w := Vector3.ZERO # the throwing hand, the root's frame
+var dead := false
+
+var _grip_ar: Vector3
+var _butt: Vector3
+var _ocular: Vector3
+var _pistol_l: Transform3D
+var _pp := {}
+var _slide: Gait.Pose
+var _twist_bones := []
+var _spine := []
+
+var s_crouch := 0.0
+var s_ready := 0.0
+var s_port := 0.0
+var s_aim := 0.0
+var s_run := 0.0
+var s_lean := 0.0
+var s_slide := 0.0
+var s_twist := 0.0
+var s_turning := false
+var s_last_yaw := INF
+var s_recoil := 0.0
+var s_flash := 0.0
+var s_hurt := 0.0
+var s_hurt_dir := 0.0
+var s_breath := 0.0
+var s_last_fire := 9.0
+var s_throw := 0.0
+
+static func _ease(t: float) -> float:
+	return t * t * (3.0 - 2.0 * t)
+
+static func _smooth(a: float, b: float, x: float) -> float:
+	return _ease(clampf((x - a) / (b - a), 0.0, 1.0))
+
+static func _qx(a: float) -> Quaternion:
+	return Quaternion(Vector3.RIGHT, a)
+
+static func _qy(a: float) -> Quaternion:
+	return Quaternion(Vector3.UP, a)
+
+static func _qz(a: float) -> Quaternion:
+	return Quaternion(Vector3.BACK, a)
 
 func _ready() -> void:
-	var wrapper := Node3D.new()
+	Weapons.boot()
+	_grip_ar = Weapons.RIFLE["grip"]
+	_butt = Weapons.RIFLE["butt"]
+	_ocular = Weapons.RIFLE["ocular"]
+	wrapper = Node3D.new()
 	wrapper.rotation.y = PI # the model faces +z; the body faces -z
 	wrapper.scale = Vector3.ONE * SCALE
 	add_child(wrapper)
-	var model: Node3D = load("res://assets/character.glb").instantiate()
+	model = load("res://assets/character.glb").instantiate()
 	wrapper.add_child(model)
-	skel = _find_skeleton(model)
+	rig = Rig.new(model, wrapper, Rig.VALVE)
+	skel = rig.skel
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		(mi as MeshInstance3D).layers = 1 | FILL_LAYER
-	_skel_path = str(model.get_path_to(skel))
-	# the clips: baked to anims/hero.res (tools/bake_anims.gd), else read from the JSON
-	var data: Dictionary
-	var lib: AnimationLibrary
-	if ResourceLoader.exists(LIB_RES) and not rebuild:
-		lib = load(LIB_RES)
-		data = load(META_RES).data
+		Looks.body(mi as MeshInstance3D)
+		(mi as MeshInstance3D).layers = layers_mask
+		(mi as MeshInstance3D).set_instance_shader_parameter("fill", FILL)
+	legs = Legs.new(rig)
+	arm_l = rig.use_hinge(rig.make_arm(Rig.VALVE, "L"))
+	arm_r = rig.use_hinge(rig.make_arm(Rig.VALVE, "R"))
+	for e in [["waist", 0.22], ["sp1", 0.45], ["sp1b", 0.7], ["sp2", 1.0]]:
+		if rig.B[e[0]] >= 0:
+			_spine.append([rig.B[e[0]], e[1]])
+	for e in [["wristL", arm_l, 0.75], ["ulnaL", arm_l, 0.4], ["wristR", arm_r, 0.75], ["ulnaR", arm_r, 0.4]]:
+		if rig.B[e[0]] >= 0:
+			var arm: Rig.Arm = e[1]
+			var ax := (rig.rest_w[arm.E].inverse() * (rig.rest_p[arm.H] - rig.rest_p[arm.E])).normalized()
+			_twist_bones.append([rig.B[e[0]], arm, e[2], ax])
+	# a pistol: the support hand's heel on the left grip panel, its fingers round the firing hand's
+	_pistol_l = Rig.hand_frame(Vector3(0.15, -0.28, -0.95), Vector3(0.95, 0.15, 0.1), _grip_ar + Vector3(-0.037, 0.035, 0.047))
+	_pp = {
+		"R": Rig.pose([[0.1, 0.25, 0.2], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], [-0.6, 0.0, 0.0]),
+		"Rfire": Rig.pose([[0.35, 0.75, 0.45], [1.15, 1.45, 0.9], [1.2, 1.5, 0.9], [1.25, 1.45, 0.85]], [-0.6, 0.0, 0.0]),
+		"L": Rig.pose([[0.95, 1.2, 0.7], [1.05, 1.3, 0.75], [1.1, 1.3, 0.75], [1.15, 1.25, 0.7]], [-0.6, -0.2, 0.0]),
+	}
+	# a slide: down on the hip, leaning back, the left leg out ahead, the right folded under
+	_slide = Gait.Pose.new()
+	_slide.hip = Vector3(0.02, 0.3, -0.05)
+	_slide.hq = _qx(-0.55) * _qy(0.25)
+	_slide.L.a = Vector3(0.16, 0.05, 0.92)
+	_slide.L.f = _qx(-0.35)
+	_slide.L.p = Vector3(0.2, 1, 0.2).normalized()
+	_slide.R.a = Vector3(-0.02, 0.03, -0.12)
+	_slide.R.f = _qx(0.9) * _qy(0.4)
+	_slide.R.b = -0.6
+	_slide.R.p = Vector3(-0.5, -0.2, 1).normalized()
+	for k in ["frag", "smoke"]:
+		var g := Grenades.model(k)
+		g.visible = false
+		add_child(g)
+		nades[k] = g
+		_layer(g)
+	set_weapon("ar15")
+
+func _layer(n: Node) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		(mi as MeshInstance3D).layers = layers_mask
+		(mi as MeshInstance3D).set_instance_shader_parameter("fill", FILL)
+
+## Another set of render layers for the whole of him (the first person hides him from the eye, not from the lamps).
+var _hidden := false
+func shadow_only(on: bool) -> void:
+	if _hidden != on:
+		_hidden = on
+		_cast(self)
+
+func _cast(root: Node) -> void:
+	for n in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if not mi.has_meta("cast"):
+			mi.set_meta("cast", mi.cast_shadow)
+		if mi.get_meta("cast") == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+			mi.layers = 0 if _hidden else layers_mask
+		else:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY if _hidden else mi.get_meta("cast")
+
+func _gun_for(id: String) -> Dictionary:
+	if guns.has(id):
+		return guns[id]
+	var parts := Weapons.make(id, true)
+	Optics.fit(parts, Weapons.data[id])
+	var kit: Dictionary = Weapons.data[id]
+	var holder := Node3D.new()
+	holder.name = id
+	var off: Vector3 = Vector3.ZERO if kit["ar"] else _grip_ar - kit["P0"]["grip"]
+	holder.add_child(parts["root"])
+	parts["root"].position = off
+	add_child(holder)
+	holder.visible = false
+	var kind: String = kit["kind"]
+	var flash := MuzzleFlash.new()
+	flash.suppressed = kit["ar"]
+	flash.size = 1.0 if kit["ar"] else (0.55 if kind == "pistol" else (1.2 if kind == "shotgun" else 0.9))
+	parts["muzzle"].add_child(flash)
+	_layer(parts["root"])
+	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id}
+	guns[id] = g
+	_cast(holder)
+	return g
+
+func set_weapon(id: String) -> void:
+	var g := _gun_for(id)
+	if gun.size() > 0:
+		if gun["id"] == id:
+			return
+		g["holder"].transform = gun["holder"].transform
+		gun["holder"].visible = false
+		gun["flash"].show_for(0.0)
+	gun = g
+	g["holder"].visible = true
+	if loose:
+		loose.queue_free()
+		loose = null
+	if g["parts"]["mag"] and g["def"]["kind"] != "shotgun":
+		loose = Node3D.new()
+		var m: Node3D = (g["parts"]["mag"] as Node3D).duplicate()
+		loose.add_child(m)
+		m.position = Vector3.ZERO
+		loose.visible = false
+		add_child(loose)
+		_layer(loose)
+		_cast(loose)
+
+func fire(lit := true) -> void:
+	s_flash = 0.05
+	s_recoil = 1.0
+	s_last_fire = 0.0
+	gun["flash"].shot(lit)
+
+func flinch(side := 0.0) -> void:
+	s_hurt = 1.0
+	s_hurt_dir = side
+
+func hand_r() -> Vector3:
+	return global_transform * hand_w
+
+func head_y() -> float:
+	return rig.rest_p[rig.B["head"]].y * SCALE
+
+static func _throw_twist(u: float) -> Vector2: # (yaw, pitch)
+	var wind := _smooth(0.25, 0.47, u) * (1.0 - _smooth(0.5, 0.6, u))
+	var over := _smooth(0.5, 0.62, u) * (1.0 - _smooth(0.72, 0.95, u))
+	return Vector2(-0.5 * wind + 0.42 * over, -0.18 * wind + 0.22 * over)
+
+## o: fwd, side (m/s, the body's frame), aim, pitch, crouch, run, lean (-1..1), slide, aim_at (world point or null),
+## reload (-1, or 0..1 of a reload), throw (-1, or 0..1 of a throw), throw_kind
+func update(dt: float, o: Dictionary) -> void:
+	dt = minf(dt, 0.05)
+	s_flash = maxf(0.0, s_flash - dt)
+	gun["flash"].show_for(s_flash)
+	s_recoil = maxf(0.0, s_recoil - dt * 9.0)
+	s_hurt = maxf(0.0, s_hurt - dt * 3.0)
+	s_last_fire += dt
+	if dead:
+		if ragdoll:
+			ragdoll.pose()
+		return
+	var fwd: float = o.get("fwd", 0.0)
+	var side: float = o.get("side", 0.0)
+	s_crouch += (o.get("crouch", 0.0) - s_crouch) * (1.0 - exp(-dt / 0.1))
+	s_run += (o.get("run", 0.0) - s_run) * (1.0 - exp(-dt / 0.15))
+	s_lean += (o.get("lean", 0.0) - s_lean) * (1.0 - exp(-dt / 0.1))
+	s_slide += (o.get("slide", 0.0) - s_slide) * (1.0 - exp(-dt / 0.08))
+	s_aim += (o.get("aim", 0.0) - s_aim) * (1.0 - exp(-dt / 0.08))
+	s_breath += dt
+	var fired := s_last_fire < 0.9
+	var ru: float = o.get("reload", -1.0)
+	var tu: float = o.get("throw", -1.0)
+	var reloading := ru >= 0.0
+	var throwing := tu >= 0.0
+	# shouldered: aiming or firing; otherwise at the low ready; across the chest running
+	var ready_to := 0.0 if throwing or reloading else maxf(s_aim, 1.0 if fired else 0.0)
+	s_ready += (ready_to - s_ready) * (1.0 - exp(-dt / (0.07 if ready_to > s_ready else 0.16)))
+	var port_to := s_run if not throwing and not reloading and not fired and s_aim < 0.3 else 0.0
+	s_port += (port_to - s_port) * (1.0 - exp(-dt / 0.12))
+	s_throw = _smooth(0.0, 0.16, tu) * (1.0 - _smooth(0.8, 1.0, tu)) if throwing else 0.0
+	var sh1 := _ease(s_ready)
+
+	# ---- standing, a turn of the view twists the body over planted feet
+	var yaw := global_rotation.y
+	if s_last_yaw == INF:
+		s_last_yaw = yaw
+	var dyaw := wrapf(yaw - s_last_yaw, -PI, PI)
+	s_last_yaw = yaw
+	if Vector2(fwd, side).length() > 0.3 or s_slide > 0.05:
+		s_twist *= exp(-dt / 0.12)
+		s_turning = false
 	else:
-		data = JSON.parse_string(FileAccess.get_file_as_string("res://anims/hero.json"))
-		lib = _library(data)
-		library = lib
-		meta = {"rifle": data["rifle"], "gun": data["clips"]["idle"]["frames"][0]["gun"], "reload_len": data["clips"]["reload"]["len"]}
-		data = meta
-	var player := AnimationPlayer.new()
-	player.name = "Anim"
-	model.add_child(player)
-	player.root_node = NodePath("..")
-	player.add_animation_library("", lib)
-	_build_tree(model, player, data)
-	# the rifle, in the right hand as the web rig holds it
-	var hand := BoneAttachment3D.new()
-	skel.add_child(hand)
-	hand.bone_name = _gbone("ValveBipedBip01_R_Hand_011")
-	var gun_m: Array = data["gun"]
-	rifle = load("res://assets/hero_rifle.glb").instantiate()
-	hand.add_child(rifle)
-	rifle.transform = _m4(gun_m)
-	for mi in rifle.find_children("*", "MeshInstance3D", true, false):
-		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		(mi as MeshInstance3D).layers = 1 | FILL_LAYER
-	muzzle = Node3D.new()
-	rifle.add_child(muzzle)
-	var mz: Array = data["rifle"]["muzzle"]
-	muzzle.position = Vector3(mz[0], mz[1], mz[2])
-	reload_len = float(data["reload_len"])
+		s_twist = clampf(s_twist - dyaw, -1.3, 1.3)
+		if absf(s_twist) > 0.75:
+			s_turning = true
+		if s_turning:
+			s_twist *= exp(-dt / 0.14)
+			if absf(s_twist) < 0.06:
+				s_turning = false
+	var step := clampf(absf(s_twist) * 1.4, 0.0, 1.0) if s_turning else 0.0
 
-func _find_skeleton(n: Node) -> Skeleton3D:
-	if n is Skeleton3D:
-		return n
-	for c in n.get_children():
-		var s := _find_skeleton(c)
-		if s:
-			return s
-	return null
+	# ---- the legs (the model's frame: x the left, z ahead)
+	var P := legs.gait.update(dt, -side, fwd + step * 0.55, s_crouch)
+	Gait.turn(P, s_twist)
+	if s_slide > 0.01:
+		Legs.blend(P, _slide, _ease(s_slide))
+	P.hip.x += s_lean * 0.07
+	var pr := legs.apply(P)
+	var pelvis_q: Quaternion = pr[0]
+	var pelvis_w: Quaternion = pr[1]
 
-# three.js drops the dots from node names: map the clip's names to the skeleton's
-var _names := {}
-func _gbone(web_name: String) -> String:
-	if _names.is_empty():
-		for i in skel.get_bone_count():
-			_names[skel.get_bone_name(i).replace(".", "")] = skel.get_bone_name(i)
-	return _names.get(web_name, web_name)
+	# ---- the torso: the aim layer over the clip's chest
+	var pitch: float = o.get("pitch", 0.0)
+	var tw := _throw_twist(tu) if throwing else Vector2.ZERO
+	var blade := -(BLADE_READY + (BLADE - BLADE_READY) * sh1) * (1.0 - s_port) * (1.0 - s_throw) - s_port * 0.12 + tw.x
+	var look_share := 0.55 + 0.2 * sh1
+	var fwd_lean := s_run * 0.08 * (1.0 - s_aim) + s_crouch * 0.16 + HUNCH * sh1 + s_hurt * 0.25 - s_slide * 0.25 + tw.y
+	var roll := s_lean * 0.4 + s_hurt * s_hurt_dir * 0.12
+	var br := sin(s_breath * 1.6) * 0.012 * (1.0 - 0.6 * sh1)
+	var sway := 0.6 - 0.35 * sh1
+	var chest := (_qy(blade) * _qx(-pitch * look_share + fwd_lean + br) * _qz(roll) * Quaternion.IDENTITY.slerp(P.cq, sway)).normalized()
+	var parent_q := pelvis_w
+	for e in _spine:
+		var q: Quaternion = pelvis_q.normalized().slerp(chest, e[1]) * rig.rest_w[e[0]]
+		rig.set_w(e[0], q, parent_q)
+		parent_q = q
+	var chest_w := parent_q
+	var head := _qy(-blade * 0.85 * (1.0 - s_throw * 0.6)) * _qx(-pitch * (1.0 - look_share) - fwd_lean * 0.6 + HEAD_DOWN * sh1) * _qz(-roll * 0.6 + HEAD_TILT * sh1) * Quaternion.IDENTITY.slerp(P.dq, 0.3 * (1.0 - sh1))
+	var head_d := (chest * head).normalized()
+	var B := rig.B
+	var nq := chest.slerp(head_d, 0.45) * rig.rest_w[B["neck"]]
+	rig.set_w(B["neck"], nq, chest_w)
+	rig.set_w(B["head"], head_d * rig.rest_w[B["head"]], nq)
+	for e in [[B["clavR"], -1.0, CLAV["protR"], CLAV["liftR"]], [B["clavL"], 1.0, CLAV["protL"], CLAV["liftL"]]]:
+		if e[0] >= 0:
+			var s: float = e[1]
+			rig.set_w(e[0], chest * _qy(-(e[2] * sh1 + 0.03) * s) * _qz(e[3] * sh1 * s) * rig.rest_w[e[0]], chest_w)
 
-static func _m4(e: Array) -> Transform3D:
-	# three's column-major elements
-	var b := Basis(Vector3(e[0], e[1], e[2]), Vector3(e[4], e[5], e[6]), Vector3(e[8], e[9], e[10]))
-	return Transform3D(b, Vector3(e[12], e[13], e[14]))
+	# the chest as it is now, in the root's frame (x the right, -z ahead)
+	var ry := _qy(PI)
+	var chest_q := ry * chest * ry.inverse()
+	var chest_p := rig.where(B["sp2"])
+	var shoulder_r := rig.where(arm_r.S)
+	var eye_p := wrapper.transform * (head_d * EYE + rig.frame(B["head"]).origin)
 
-func _library(data: Dictionary) -> AnimationLibrary:
-	var lib := AnimationLibrary.new()
-	var bones: Array = data["bones"]
-	var fps := float(data["fps"])
-	for cname in data["clips"]:
-		var c: Dictionary = data["clips"][cname]
-		var frames: Array = c["frames"]
-		var a := Animation.new()
-		a.length = float(c["len"])
-		a.loop_mode = Animation.LOOP_LINEAR if c["loop"] else Animation.LOOP_NONE
-		for bi in bones.size():
-			var bn: String = bones[bi]
-			if bn.contains("_end_"):
-				continue
-			var path := NodePath(_skel_path + ":" + _gbone(bn))
-			var rt := a.add_track(Animation.TYPE_ROTATION_3D)
-			a.track_set_path(rt, path)
-			# offsets: only where they move (the pelvis), the rest stay at rest
-			var p0 := Vector3(frames[0]["p"][bi * 3], frames[0]["p"][bi * 3 + 1], frames[0]["p"][bi * 3 + 2])
-			var moves := false
-			for f in frames:
-				var p := Vector3(f["p"][bi * 3], f["p"][bi * 3 + 1], f["p"][bi * 3 + 2])
-				if p.distance_to(p0) > 0.01:
-					moves = true
-					break
-			var pt := -1
-			if moves or bi <= 1:
-				pt = a.add_track(Animation.TYPE_POSITION_3D)
-				a.track_set_path(pt, path)
-			for fi in frames.size():
-				var f: Dictionary = frames[fi]
-				var q: Array = f["q"]
-				var t := fi / fps
-				a.rotation_track_insert_key(rt, t, Quaternion(q[bi * 4], q[bi * 4 + 1], q[bi * 4 + 2], q[bi * 4 + 3]))
-				if pt >= 0:
-					var p: Array = f["p"]
-					a.position_track_insert_key(pt, t, Vector3(p[bi * 3], p[bi * 3 + 1], p[bi * 3 + 2]))
-		lib.add_animation(cname, a)
-	return lib
+	# ---- the gun
+	var aim_l: Vector3 = global_transform.affine_inverse() * (o["aim_at"] as Vector3) if o.get("aim_at") != null else Vector3(0, 1.5 + sin(pitch) * 10.0, -cos(pitch) * 10.0)
+	var pocket := chest_q * POCKET + shoulder_r
+	var way := aim_l - pocket
+	if way.z > -1.5:
+		way.z = -1.5
+	var q_aim := Basis.looking_at(way, Vector3.UP).get_rotation_quaternion()
+	way = way.normalized()
+	var pos_aim := pocket - q_aim * _butt
+	var d := eye_p + way * RELIEF - (q_aim * _ocular + pos_aim)
+	pos_aim += d.limit_length(0.08) * WELD
+	pos_aim += way * (-s_recoil * 0.03)
+	var q_shot := q_aim * Rig.eul(s_recoil * 0.06, 0, 0)
+	var q_low := q_aim * Rig.eul(-LOW_READY, 0.06, 0.04)
+	var pos_low := pocket + chest_q * Vector3(0.01, -0.03, 0.02) - q_low * _butt
+	var kind: String = gun["def"]["kind"]
+	var pistol := kind == "pistol"
+	var in_chest := func(v: Vector3) -> Vector3: return chest_q * v + chest_p
+	if pistol:
+		pos_aim = eye_p + way * 0.5 + chest_q * Vector3(0, -0.075, 0) - q_aim * _grip_ar - way * s_recoil * 0.02
+		pos_low = in_chest.call(Vector3(0.03, -0.12, -0.3)) - q_low * _grip_ar
+	var gpos := pos_low.lerp(pos_aim, sh1)
+	var gq := q_low.slerp(q_shot, sh1)
+	if s_port > 1e-3:
+		var k := _ease(s_port)
+		gpos = gpos.lerp(in_chest.call(PORT), k)
+		gq = gq.slerp(chest_q * Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z), k)
+	var rk := sin(PI * clampf(ru * 1.15, 0.0, 1.0)) if reloading else 0.0
+	if rk > 0.0:
+		gpos = gpos.lerp(in_chest.call(RELOAD), rk)
+		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.28, 0.25, 0.55)).normalized(), rk)
+	if s_throw > 0.0:
+		var q_one := (chest_q * Rig.eul(-1.15, 0.15, 0.4)).normalized()
+		gpos = gpos.lerp(in_chest.call(ONE_HAND) - q_one * Rig.GRIP_LNEAR.origin, s_throw)
+		gq = gq.normalized().slerp(q_one, s_throw)
+	gpos.y += sin(P.phase * PI * 4.0) * 0.006 * P.move * (1.0 - sh1)
+	var rm := Transform3D(Basis(gq.normalized()), gpos)
+	rifle.transform = rm
 
-func _clip(n: String) -> AnimationNodeAnimation:
-	var a := AnimationNodeAnimation.new()
-	a.animation = n
-	return a
+	# ---- the hands
+	var hm_r := rm * Rig.GRIP_R
+	var hm_l := rm * _pistol_l if pistol else Rig.mix_x(rm * Rig.GRIP_L, rm * LFAR, 0.35 + sh1 * 0.65)
+	var left_pose: PackedFloat32Array = _pp["L"] if pistol else Rig.CURL_L
+	var right_pose: PackedFloat32Array
+	if s_last_fire < 0.12:
+		right_pose = _pp["Rfire"] if pistol else Rig.CURL_RFIRE
+	else:
+		right_pose = _pp["R"] if pistol else Rig.CURL_R
+	var mag_out := false
+	if reloading:
+		var c: Vector3 = gun["magC"]
+		var home := rm * Transform3D(Basis.IDENTITY, c)
+		var low := rm * Transform3D(Basis.IDENTITY, c + Vector3(0, -0.14, 0.02))
+		var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()), in_chest.call(Vector3(-0.11, 0, 0)) + Vector3(0, -0.36, -0.12))
+		var seg := func(a: float, b: float) -> float: return _ease(clampf((ru - a) / (b - a), 0.0, 1.0))
+		if ru < 0.12:
+			hm_l = Rig.mix_x(hm_l, home * HAND_ON_MAG, seg.call(0.0, 0.12))
+		elif ru < 0.8:
+			var mg: Transform3D
+			if ru < 0.22:
+				mg = Rig.mix_x(home, low, seg.call(0.12, 0.22))
+			elif ru < 0.4:
+				mg = Rig.mix_x(low, pouch, seg.call(0.22, 0.4))
+			elif ru < 0.5:
+				mg = pouch * Transform3D(Basis.IDENTITY, Vector3(0, sin(clampf((ru - 0.4) / 0.1, 0.0, 1.0) * PI) * -0.03, 0))
+			elif ru < 0.72:
+				mg = Rig.mix_x(pouch, low, seg.call(0.5, 0.72))
+			else:
+				mg = Rig.mix_x(low, home, seg.call(0.72, 0.8))
+			hm_l = mg * HAND_ON_MAG
+			mag_out = true
+			left_pose = Rig.CURL_LMAG
+			if loose:
+				loose.transform = mg
+		else:
+			hm_l = Rig.mix_x(home * HAND_ON_MAG, hm_l, seg.call(0.8, 1.0))
+	nades["frag"].visible = false
+	nades["smoke"].visible = false
+	var pole_r: Vector3 = in_chest.call(Vector3(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1))
+	if throwing:
+		var keys: Array[Transform3D] = []
+		for e in THROW:
+			keys.append(hm_r if e.size() == 1 else Rig.hand_frame(chest_q * e[1], chest_q * e[2], in_chest.call(e[3])))
+		var i := 0
+		while i < THROW.size() - 2 and tu > THROW[i + 1][0]:
+			i += 1
+		var t := _ease(clampf((tu - THROW[i][0]) / (THROW[i + 1][0] - THROW[i][0]), 0.0, 1.0))
+		var p0 := keys[maxi(i - 1, 0)].origin
+		var p3 := keys[mini(i + 2, keys.size() - 1)].origin
+		var at := keys[i].origin.cubic_interpolate(keys[i + 1].origin, p0, p3, t)
+		hm_r = Transform3D(Basis(keys[i].basis.orthonormalized().get_rotation_quaternion().slerp(keys[i + 1].basis.orthonormalized().get_rotation_quaternion(), t)), at)
+		var w_draw := _smooth(0.25, 0.42, tu) * (1.0 - _smooth(0.5, 0.58, tu))
+		var w_over := _smooth(0.5, 0.56, tu) * (1.0 - _smooth(0.6, 0.7, tu))
+		var w_down := _smooth(0.6, 0.7, tu) * (1.0 - _smooth(0.85, 1.0, tu))
+		pole_r = pole_r * (1.0 - w_draw - w_over - w_down) + in_chest.call(Vector3(0.6, 0.25, 0.35)) * w_draw + in_chest.call(Vector3(0.55, 0.3, -0.15)) * w_over + in_chest.call(Vector3(0.3, -0.7, -0.1)) * w_down
+		var in_hand := tu > 0.16 and tu < RELEASE
+		right_pose = Rig.CURL_LMAG if in_hand else (Rig.CURL_OPEN if tu > 0.06 and tu < 0.9 else Rig.CURL_R)
+		if in_hand:
+			var g: Node3D = nades[o.get("throw_kind", "frag")]
+			g.visible = true
+			g.transform = Transform3D(hm_r.basis, hm_r * Vector3(0, 0.07, 0.04))
+		left_pose = Rig.CURL_LMAG
+	hand_w = hm_r.origin
+	if loose:
+		loose.visible = mag_out
+	if gun["parts"]["mag"]:
+		gun["parts"]["mag"].visible = not mag_out
+	var to_model := wrapper.transform.affine_inverse()
+	var pole_l: Vector3 = in_chest.call(Vector3(-0.5 - 0.1 * sh1, -0.75, -0.15 - 0.15 * sh1 - 0.1 * s_throw))
+	rig.solve(arm_r, to_model, rig.where(arm_r.S), hm_r, pole_r, right_pose)
+	rig.solve(arm_l, to_model, rig.where(arm_l.S), hm_l, pole_l, left_pose)
+	# the forearm's twist bones share the hand's roll about the forearm: no candy-wrapper wrists
+	for e in _twist_bones:
+		var arm: Rig.Arm = e[1]
+		var ax: Vector3 = e[3]
+		var dq := skel.get_bone_pose_rotation(arm.H) * rig.rest_l[arm.H].inverse()
+		var th := 2.0 * atan2(dq.x * ax.x + dq.y * ax.y + dq.z * ax.z, dq.w)
+		skel.set_bone_pose_rotation(e[0], Quaternion(ax, wrapf(th, -PI, PI) * e[2]) * rig.rest_l[e[0]])
 
-func _space(pts: Array) -> AnimationNodeBlendSpace2D:
-	var s := AnimationNodeBlendSpace2D.new()
-	s.min_space = Vector2(-2.2, -2.2)
-	s.max_space = Vector2(2.2, 2.2)
-	for p in pts:
-		s.add_blend_point(_clip(p[0]), p[1], -1, p[0])
-	return s
+## The fall: the physics takes him from the pose he was in. dir (world) and k: the last hit's push.
+func die(dir := Vector3.ZERO, vel := Vector3.ZERO, k := 1.0) -> void:
+	if dead:
+		return
+	dead = true
+	nades["frag"].visible = false
+	nades["smoke"].visible = false
+	gun["flash"].show_for(0.0)
+	if loose:
+		loose.visible = false
+	if gun["parts"]["mag"]:
+		gun["parts"]["mag"].visible = true
+	for arm in [arm_l, arm_r]:
+		rig.curl(arm, Rig.CURL_OPEN)
+	ragdoll = Ragdoll.new(rig, arm_l, arm_r, get_tree().current_scene, vel)
+	if dir.length_squared() > 1e-6:
+		ragdoll.push("chest", dir.normalized() * 30.0 * k)
+	Debris.drop_gun(rifle, vel, get_tree().current_scene, self)
 
-func _upper_filter(node: AnimationNode) -> void:
-	node.filter_enabled = true
-	for i in skel.get_bone_count():
-		var n := skel.get_bone_name(i)
-		if n.contains("Thigh") or n.contains("Calf") or n.contains("Foot") or n.contains("Toe") or n.contains("Pelvis") or n == "_rootJoint":
-			continue
-		node.set_filter_path(NodePath(_skel_path + ":" + n), true)
-
-func _build_tree(model: Node, player: AnimationPlayer, _data: Dictionary) -> void:
-	var bt := AnimationNodeBlendTree.new()
-	bt.add_node("stand", _space([["idle", Vector2.ZERO], ["walk_f", Vector2(0, 1)], ["walk_b", Vector2(0, -1)], ["walk_l", Vector2(-1, 0)], ["walk_r", Vector2(1, 0)], ["run_f", Vector2(0, RUN / WALK)]]))
-	bt.add_node("stand_aim", _space([["idle_aim", Vector2.ZERO], ["awalk_f", Vector2(0, 0.7)], ["awalk_b", Vector2(0, -0.7)], ["awalk_l", Vector2(-0.7, 0)], ["awalk_r", Vector2(0.7, 0)]]))
-	var k := CW / WALK
-	bt.add_node("crouch", _space([["cidle", Vector2.ZERO], ["cwalk_f", Vector2(0, k)], ["cwalk_b", Vector2(0, -k)], ["cwalk_l", Vector2(-k, 0)], ["cwalk_r", Vector2(k, 0)]]))
-	bt.add_node("crouch_aim", _space([["cidle_aim", Vector2.ZERO], ["cwalk_f", Vector2(0, k)], ["cwalk_b", Vector2(0, -k)], ["cwalk_l", Vector2(-k, 0)], ["cwalk_r", Vector2(k, 0)]]))
-	bt.add_node("aim_s", AnimationNodeBlend2.new())
-	bt.add_node("aim_c", AnimationNodeBlend2.new())
-	bt.add_node("crouch_b", AnimationNodeBlend2.new())
-	bt.connect_node("aim_s", 0, "stand")
-	bt.connect_node("aim_s", 1, "stand_aim")
-	bt.connect_node("aim_c", 0, "crouch")
-	bt.connect_node("aim_c", 1, "crouch_aim")
-	bt.connect_node("crouch_b", 0, "aim_s")
-	bt.connect_node("crouch_b", 1, "aim_c")
-	# the look's pitch: the upper body toward the poses at +-0.75 rad
-	bt.add_node("up_h", _clip("hpitch_up"))
-	bt.add_node("up_a", _clip("pitch_up"))
-	bt.add_node("dn_h", _clip("hpitch_down"))
-	bt.add_node("dn_a", _clip("pitch_down"))
-	bt.add_node("up", AnimationNodeBlend2.new())
-	bt.add_node("dn", AnimationNodeBlend2.new())
-	bt.connect_node("up", 0, "up_h")
-	bt.connect_node("up", 1, "up_a")
-	bt.connect_node("dn", 0, "dn_h")
-	bt.connect_node("dn", 1, "dn_a")
-	var p3 := AnimationNodeBlend3.new()
-	_upper_filter(p3)
-	bt.add_node("pitch", p3)
-	bt.connect_node("pitch", 0, "dn")
-	bt.connect_node("pitch", 1, "crouch_b")
-	bt.connect_node("pitch", 2, "up")
-	var shot := AnimationNodeOneShot.new()
-	shot.fadein_time = 0.12
-	shot.fadeout_time = 0.2
-	_upper_filter(shot)
-	bt.add_node("reload", shot)
-	bt.add_node("reload_clip", _clip("reload"))
-	bt.connect_node("reload", 0, "pitch")
-	bt.connect_node("reload", 1, "reload_clip")
-	bt.connect_node("output", 0, "reload")
-	tree = AnimationTree.new()
-	model.add_child(tree)
-	tree.anim_player = tree.get_path_to(player)
-	tree.root_node = NodePath("..")
-	tree.tree_root = bt
-	tree.active = true
-
-## The state, as the web's character.update takes it: fwd/side in m/s in the
-## body's frame, aim and crouch 0..1, pitch in radians.
-func drive(fwd: float, side: float, aim: float, crouch: float, pitch: float) -> void:
-	var v := Vector2(side / WALK, fwd / WALK)
-	tree.set("parameters/stand/blend_position", v)
-	tree.set("parameters/stand_aim/blend_position", v)
-	tree.set("parameters/crouch/blend_position", v)
-	tree.set("parameters/crouch_aim/blend_position", v)
-	tree.set("parameters/aim_s/blend_amount", aim)
-	tree.set("parameters/aim_c/blend_amount", aim)
-	tree.set("parameters/crouch_b/blend_amount", crouch)
-	tree.set("parameters/up/blend_amount", aim)
-	tree.set("parameters/dn/blend_amount", aim)
-	tree.set("parameters/pitch/blend_amount", clampf(pitch / 0.75, -1.0, 1.0))
-
-func start_reload() -> void:
-	tree.set("parameters/reload/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
-
-func muzzle_xform() -> Transform3D:
-	return muzzle.global_transform
+func reset() -> void:
+	if ragdoll:
+		ragdoll.dispose()
+		ragdoll = null
+	Debris.pick_up(rifle, self)
+	dead = false
+	s_recoil = 0.0
+	s_hurt = 0.0
+	s_last_fire = 9.0
+	s_twist = 0.0
+	s_turning = false
+	s_last_yaw = INF
+	rig.to_rest()

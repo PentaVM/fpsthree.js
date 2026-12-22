@@ -1,0 +1,125 @@
+class_name Settings
+extends RefCounted
+## The player's settings (settings.js): graphics, view, controls and interface, kept in
+## user://ajustes.json. The menu (menu.gd) edits them; whoever listens to `changed` applies them.
+
+const PATH := "user://ajustes.json"
+
+class Bus:
+	extends RefCounted
+	signal changed(key: String, value: Variant)
+
+static var bus := Bus.new()
+static var v := {}
+static var kept := true # (checks run on the defaults and write nothing)
+
+const GUNS_1 := [["ar15", "AR-15 SPR · mira 3,6× y holográfica, supresor", "Fusiles de asalto"], ["ak47", "AK-47 · 7,62 mm, mira de hierro", "Fusiles de asalto"],
+	["rifle1", "AK Táctico · 7,62 mm, punto rojo", "Fusiles de asalto"], ["m4a1", "M4A1 · 5,56 mm, mira de asa", "Fusiles de asalto"],
+	["m16a2", "M16A2 · 5,56 mm, ráfaga de 3", "Fusiles de asalto"], ["scarl", "FN SCAR-L · 5,56 mm, mira de diópter", "Fusiles de asalto"],
+	["g36c", "HK G36C · 5,56 mm, diópter en el asa", "Fusiles de asalto"], ["g36k", "HK G36K · 5,56 mm, visor 3× del asa", "Fusiles de asalto"],
+	["l85a2", "L85A2 · bullpup, diópter", "Fusiles de asalto"], ["aug", "Steyr AUG A3 · bullpup, visor 1,5×", "Fusiles de asalto"], ["sig556", "SIG 556 · 5,56 mm", "Fusiles de asalto"],
+	["m14", "M14 EBR · 7,62 mm semiautomático", "Tiradores"], ["svd", "SVD Dragunov · 7,62 mm, visor 4×", "Tiradores"], ["sr25", "SR-25 · 7,62 mm, visor 4×", "Tiradores"], ["m82", "Barrett M82A1 · .50 BMG, visor 6×", "Tiradores"],
+	["uzi", "Uzi · 9 mm", "Subfusiles"], ["mp5", "HK MP5 · 9 mm", "Subfusiles"], ["ump45", "HK UMP45 · .45 ACP", "Subfusiles"], ["vector", "KRISS Vector · .45 ACP, 1100 dpm", "Subfusiles"], ["evo", "CZ Scorpion EVO 3 · 9 mm", "Subfusiles"],
+	["m1014", "M1014 · escopeta semiautomática", "Escopetas"], ["rem31", "Remington 31 · escopeta de corredera", "Escopetas"], ["r870", "Remington 870 · escopeta de corredera", "Escopetas"], ["maverick", "Maverick 88 · bombeo, empuñadura de pistola", "Escopetas"]]
+const GUNS_2 := [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 9 mm"], ["deagle", "Desert Eagle · .50 AE"], ["b93r", "Beretta 93R · 9 mm, ráfaga de 3"], ["tti", "TTI Combat Master · 9 mm"]]
+
+# key: [default, section, label, choices | [min, max, step, format]]
+static var SPEC := {
+	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · niebla volumétrica y reflejos (Forward+)"], ["alta", "Alta · motor móvil, más ligero"]]],
+	"resolution": [1.0, "Gráficos", "Resolución de la escena", [0.6, 1.5, 0.05, "%"]],
+	"sharpen": [0.8, "Gráficos", "Nitidez", [0.0, 2.0, 0.05, "%"]],
+	"brightness": [0.0, "Gráficos", "Brillo", [-1.0, 1.5, 0.05, "ev"]],
+	"clarity": [0.25, "Gráficos", "Claridad (menos niebla y sombras más abiertas)", [0.0, 1.0, 0.05, "%"]],
+	"bloom": [1.0, "Gráficos", "Resplandor de luces", [0.0, 2.0, 0.05, "%"]],
+	"grain": [0.5, "Gráficos", "Grano del sensor", [0.0, 1.0, 0.05, "%"]],
+	"wetLens": [0.4, "Gráficos", "Agua en la lente", [0.0, 1.0, 0.05, "%"]],
+	"vignette": [0.6, "Gráficos", "Viñeta", [0.0, 1.0, 0.05, "%"]],
+	"lens": [0.0, "Gráficos", "Distorsión de lente (cámara de pecho)", [0.0, 1.0, 0.05, "%"]],
+	"scopeBlur": [1.0, "Gráficos", "Desenfoque alrededor de la mira", [0.0, 1.0, 0.05, "%"]],
+	"primary": ["ar15", "Arsenal", "Arma principal", GUNS_1],
+	"secondary": ["g18", "Arsenal", "Pistola", GUNS_2],
+	"view": [1, "Vista y arma", "Cámara", [[1, "Tercera persona (dinámica)"], [0, "Primera persona"]]],
+	"tpDist": [1.0, "Vista y arma", "Distancia de la cámara (3ª persona)", [0.7, 1.5, 0.05, "%"]],
+	"shoulder": [1, "Vista y arma", "Hombro (3ª persona)", [[1, "Derecho"], [-1, "Izquierdo"]]],
+	"fov": [104, "Vista y arma", "Campo de visión", [85, 115, 1, "°"]],
+	"carry": [2, "Vista y arma", "Posición del arma", [[0, "Alta"], [1, "Estándar"], [2, "Compacta"], [3, "Baja (lista)"]]],
+	"sight": [0, "Vista y arma", "Mira al apuntar (AR-15)", [[0, "Telescópica 3,6×"], [1, "Holográfica (telescópica al costado)"]]],
+	"headBob": [1.0, "Vista y arma", "Movimiento de cámara", [0.0, 1.5, 0.05, "%"]],
+	"weaponSway": [1.0, "Vista y arma", "Balanceo del arma", [0.0, 1.5, 0.05, "%"]],
+	"sens": [1.0, "Controles", "Sensibilidad", [0.3, 2.5, 0.05, "x"]],
+	"aimSens": [0.55, "Controles", "Sensibilidad apuntando", [0.2, 1.2, 0.05, "x"]],
+	"invertY": [false, "Controles", "Invertir eje vertical", null],
+	"aimAssist": [0.6, "Controles", "Asistencia de apuntado (táctil y mando)", [0.0, 1.0, 0.05, "%"]],
+	"vibration": [0.7, "Controles", "Vibración", [0.0, 1.0, 0.05, "%"]],
+	"gyro": [0, "Controles", "Giroscopio (móvil)", [[0, "No"], [1, "Solo al apuntar"], [2, "Siempre"]]],
+	"gyroSens": [1.0, "Controles", "Sensibilidad del giroscopio", [0.3, 2.5, 0.05, "x"]],
+	"touchCurve": [0.5, "Controles", "Aceleración táctil (giros rápidos)", [0.0, 1.0, 0.05, "%"]],
+	"crouchToggle": [true, "Controles", "Agacharse alterna (en vez de mantener)", null],
+	"sprintToggle": [false, "Controles", "Correr alterna (en vez de mantener)", null],
+	"volume": [1.0, "Interfaz", "Volumen", [0.0, 1.0, 0.05, "%"]],
+	"minimap": [true, "Interfaz", "Minimapa", null],
+	"minimapSize": [1.0, "Interfaz", "Tamaño del minimapa", [0.7, 1.5, 0.05, "%"]],
+	"minimapRotate": [true, "Interfaz", "Minimapa gira con la vista", null],
+	"crosshair": [true, "Interfaz", "Retícula de cadera", null],
+	"hudScale": [1.0, "Interfaz", "Tamaño de la interfaz", [0.75, 1.4, 0.05, "%"]],
+	"hudOpacity": [0.9, "Interfaz", "Opacidad de los botones", [0.25, 1.0, 0.05, "%"]],
+	"fps": [false, "Interfaz", "Mostrar FPS", null],
+	"camo": ["none", "Desafíos", "Camuflaje del arma", []],
+	"reticle": ["cross", "Desafíos", "Retícula de cadera", []],
+}
+const SECTIONS := ["Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
+
+static func boot(mobile: bool) -> void:
+	for k in Progress.CAMOS:
+		SPEC["camo"][3].append([k, Progress.CAMOS[k]["name"]])
+	for k in Progress.RETICLES:
+		SPEC["reticle"][3].append([k, Progress.RETICLES[k]])
+	for k in SPEC:
+		v[k] = SPEC[k][0]
+	if not kept:
+		return
+	var d: Variant = read_json(PATH)
+	if d is Dictionary:
+		for k in SPEC:
+			if not d.has(k):
+				continue
+			var def: Variant = SPEC[k][0]
+			var x: Variant = d[k]
+			if def is bool and x is bool or def is String and x is String:
+				v[k] = x
+			elif (def is float or def is int) and (x is float or x is int):
+				v[k] = int(x) if def is int else float(x)
+
+static func read_json(p: String) -> Variant:
+	if not FileAccess.file_exists(p):
+		return null
+	return JSON.parse_string(FileAccess.get_file_as_string(p))
+
+static func write_json(p: String, d: Variant) -> void:
+	if not kept:
+		return
+	var f := FileAccess.open(p, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(d))
+
+static func put(k: String, x: Variant) -> void:
+	if not SPEC.has(k) or v[k] == x:
+		return
+	v[k] = x
+	write_json(PATH, v)
+	bus.changed.emit(k, x)
+
+static func reset() -> void:
+	for k in SPEC:
+		put(k, SPEC[k][0])
+
+static func show(k: String) -> String:
+	var x: float = v[k]
+	match SPEC[k][3][3]:
+		"%":
+			return "%d %%" % roundi(x * 100.0)
+		"ev":
+			return ("%+.2f EV" % x).replace(".", ",")
+		"x":
+			return ("%.2f×" % x).replace(".", ",")
+	return "%d°" % roundi(x)

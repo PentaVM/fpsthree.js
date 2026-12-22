@@ -1,99 +1,120 @@
+class_name Game
 extends Node3D
-## The fight (game.js): waves of hostile soldiers, a few alive at a time, who
-## come at the player along a grid over the yard (A* on AStarGrid2D), and
-## health on both sides. Wave n sends 3 + 2(n-1) soldiers (18 at most); the
-## player gets 40 health back between waves and heals after 6 s unhurt.
+## The fight (game.js): waves of soldiers who come at the player through the yard, the guns he
+## carries and their rounds, what a hit does on both sides, grenades, doors, lamps shot out,
+## and what is counted of it all.
 
+const HP := 100.0
+const REGEN_AFTER := 6.0
+const REGEN_RATE := 7.0
+const DOWN_CHANCE := 0.3
 const POOL := 6
+const CORPSE_T := 45.0
 const CELL := 1.2
 const X0 := -190.0
 const X1 := 190.0
 const Z0 := -68.8
 const Z1 := 70.0
 const R := 0.5
-const REGEN_AFTER := 6.0
-const REGEN_RATE := 7.0
+const TRACKED := ["kills", "headshots", "nadeKills", "wallbangs", "lightsOut", "slideKills", "boxKills"]
 
-var player: CharacterBody3D
-var audio: Node
-var hud: CanvasLayer
-var solids: Array
-var grid := AStarGrid2D.new()
+var player: Player
+var hud: Hud
+var vm: ViewModel
+var world: Node3D
+var doors: Doors
+var lamps: Lamps
+var props: Props
+var nades: Grenades
 var enemies: Array = []
-var wave := 0
-var queue := 0
-var between := 3.0
-var kills := 0
-var headshots := 0
+var paused := false
+var time := 0.0
+var started := 0.0
+var hp := HP
 var since_hit := 99.0
 var dead := false
 var dead_t := 0.0
-var _tracers: Array = []
-var _sparks: Array = []
-var _spark_i := 0
+var wave := 0
+var queue := 0
+var between := 2.5
+var spawn_t := 0.0
+var held_back := false # (checks: no waves)
+var stat := {}
+var _told := {}
+var _told_wave := 0
+var _death_shown := false
+# the lightning now, 0..1, and the storm's swell (weather.gd)
+var flash := 0.0
+var storm := 1.0
 
-func setup(p: CharacterBody3D, h: CanvasLayer, s: Array) -> void:
+# ---- the guns carried
+var kit: Array = ["ar15", "g18"]
+var slot := 0
+var ammo := {}
+var gun := {}
+var mag := 0
+var reserve := 0
+var frag := 2
+var smoke := 2
+var cooldown := 0.0
+var spread := 0.0
+var reload_t := -1.0
+var reload_len := 1.0
+var _dry := false
+var switch_t := 0.0
+var throw_t := -1.0
+var throw_kind := "frag"
+var _thrown := false
+var _burst := 0
+var _semi := false
+var _pulls := 0
+var _last_shot := -99.0
+var _last_round := -9.0
+var _dry_told := -9.0
+var _heat := 0.0
+var _smoke_t := 0.0
+var _call_at := -9.0
+var _grid := AStarGrid2D.new()
+var _nx := 0
+var _nz := 0
+var _shots_total := 0
+var _was := {"aim": false, "crouch": false, "sight": -1}
+
+func setup(p: Player, h: Hud, w: Node3D) -> void:
 	player = p
 	hud = h
-	solids = s
+	world = w
+	vm = p.vm
+	vm.event.connect(_on_vm)
+	nades.blast.connect(_blast)
 	_build_grid()
 	for i in POOL:
-		var e: CharacterBody3D = CharacterBody3D.new()
-		e.set_script(preload("res://scripts/enemy.gd"))
-		e.game = self
+		var e := Enemy.new()
+		e.name = "Soldier%d" % i
 		add_child(e)
-		e.visible = false
-		e.alive = false
-		e.collision_layer = 0
-		e.global_position = Vector3(0, -50, 0)
+		e.setup(self, player, i)
+		e.global_position = Vector3(0, -40 - i * 3, 0)
 		enemies.append(e)
-	for i in 8:
-		var sp := CPUParticles3D.new()
-		sp.emitting = false
-		sp.one_shot = true
-		sp.amount = 10
-		sp.lifetime = 0.3
-		sp.explosiveness = 1.0
-		sp.spread = 45.0
-		sp.initial_velocity_min = 1.5
-		sp.initial_velocity_max = 5.0
-		sp.gravity = Vector3(0, -9.8, 0)
-		sp.direction = Vector3(0, 0, 1)
-		var bm := BoxMesh.new()
-		bm.size = Vector3(0.01, 0.01, 0.04)
-		var mm := StandardMaterial3D.new()
-		mm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		mm.albedo_color = Color(1.0, 0.75, 0.35)
-		bm.material = mm
-		sp.mesh = bm
-		add_child(sp)
-		_sparks.append(sp)
-	for i in 6:
-		var t := MeshInstance3D.new()
-		t.mesh = ImmediateMesh.new()
-		var tm := StandardMaterial3D.new()
-		tm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		tm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		tm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		tm.albedo_color = Color(1.0, 0.55, 0.25, 0.7)
-		t.material_override = tm
-		t.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		t.set_meta("t", 0.0)
-		add_child(t)
-		_tracers.append(t)
+	Bullets.I.game = self
+	Bullets.I.lamps = lamps
+	loadout()
+	_zero()
+
+func _zero() -> void:
+	for k in TRACKED + ["shots", "hits"]:
+		stat[k] = 0
+		_told[k] = 0
+	_told_wave = 0
 
 # ------------------------------------------------------------------- the grid
-
 func _build_grid() -> void:
-	var nx := int(ceil((X1 - X0) / CELL))
-	var nz := int(ceil((Z1 - Z0) / CELL))
-	grid.region = Rect2i(0, 0, nx, nz)
-	grid.cell_size = Vector2(CELL, CELL)
-	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
-	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
-	grid.update()
-	# each box marks the cells whose centres are within R of it
-	for b in solids:
+	_nx = ceili((X1 - X0) / CELL)
+	_nz = ceili((Z1 - Z0) / CELL)
+	_grid.region = Rect2i(0, 0, _nx, _nz)
+	_grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	_grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	_grid.update()
+	for b in world.solids:
 		var cx: float = b.cx
 		var cz: float = b.cz
 		var hx: float = b.hx
@@ -103,248 +124,784 @@ func _build_grid() -> void:
 		var s := sin(ry)
 		var ex := absf(c) * hx + absf(s) * hz + R
 		var ez := absf(s) * hx + absf(c) * hz + R
-		var i0 := maxi(0, int((cx - ex - X0) / CELL))
-		var i1 := mini(nx - 1, int((cx + ex - X0) / CELL))
-		var j0 := maxi(0, int((cz - ez - Z0) / CELL))
-		var j1 := mini(nz - 1, int((cz + ez - Z0) / CELL))
-		for j in range(j0, j1 + 1):
-			for i in range(i0, i1 + 1):
+		for j in range(maxi(0, int((cz - ez - Z0) / CELL)), mini(_nz - 1, int((cz + ez - Z0) / CELL)) + 1):
+			for i in range(maxi(0, int((cx - ex - X0) / CELL)), mini(_nx - 1, int((cx + ex - X0) / CELL)) + 1):
 				var px := X0 + (i + 0.5) * CELL - cx
 				var pz := Z0 + (j + 0.5) * CELL - cz
-				# into the box's own frame (three.js rotation.y)
-				var lx := c * px - s * pz
-				var lz := s * px + c * pz
-				var dx := maxf(absf(lx) - hx, 0.0)
-				var dz := maxf(absf(lz) - hz, 0.0)
+				var dx := maxf(absf(c * px - s * pz) - hx, 0.0)
+				var dz := maxf(absf(s * px + c * pz) - hz, 0.0)
 				if dx * dx + dz * dz < R * R:
-					grid.set_point_solid(Vector2i(i, j), true)
+					_grid.set_point_solid(Vector2i(i, j), true)
 
-func _cell(p: Vector2) -> Vector2i:
-	return Vector2i(clampi(int((p.x - X0) / CELL), 0, grid.region.size.x - 1), clampi(int((p.y - Z0) / CELL), 0, grid.region.size.y - 1))
+func blocked(i: int, j: int) -> bool:
+	return i < 0 or j < 0 or i >= _nx or j >= _nz or _grid.is_point_solid(Vector2i(i, j))
 
-func _free_cell(c: Vector2i) -> Vector2i:
-	if not grid.is_point_solid(c):
+func grid_size() -> Vector2i:
+	return Vector2i(_nx, _nz)
+
+func _cell(x: float, z: float) -> Vector2i:
+	return Vector2i(clampi(int((x - X0) / CELL), 0, _nx - 1), clampi(int((z - Z0) / CELL), 0, _nz - 1))
+
+func _at(c: Vector2i) -> Vector2:
+	return Vector2(X0 + (c.x + 0.5) * CELL, Z0 + (c.y + 0.5) * CELL)
+
+func free_at(p: Vector3) -> bool:
+	return not _grid.is_point_solid(_cell(p.x, p.z))
+
+func _free(c: Vector2i) -> Vector2i:
+	if not _grid.is_point_solid(c):
 		return c
 	for r in range(1, 8):
 		for dj in range(-r, r + 1):
 			for di in range(-r, r + 1):
-				if maxi(absi(di), absi(dj)) != r:
-					continue
-				var n := c + Vector2i(di, dj)
-				if grid.is_in_boundsv(n) and not grid.is_point_solid(n):
-					return n
+				if maxi(absi(di), absi(dj)) == r and not blocked(c.x + di, c.y + dj):
+					return c + Vector2i(di, dj)
 	return c
 
-## A way through the yard in world (x, z), or empty.
-func find_path(from: Vector2, to: Vector2) -> PackedVector2Array:
-	var a := _free_cell(_cell(from))
-	var b := _free_cell(_cell(to))
-	var ids := grid.get_id_path(a, b)
+## A way through the yard, or empty; what can be cut straight is.
+func find_path(from: Vector3, to: Vector3) -> PackedVector2Array:
+	var ids := _grid.get_id_path(_free(_cell(from.x, from.z)), _free(_cell(to.x, to.z)))
 	var out := PackedVector2Array()
-	for id in ids:
-		out.append(Vector2(X0 + (id.x + 0.5) * CELL, Z0 + (id.y + 0.5) * CELL))
-	# fewer turns: skip what can be cut straight
-	if out.size() > 2:
-		var keep := PackedVector2Array([out[0]])
-		var i := 0
-		while i < out.size() - 1:
-			var j := mini(out.size() - 1, i + 12)
-			while j > i + 1 and not line_clear(Vector3(out[i].x, 0.6, out[i].y), Vector3(out[j].x, 0.6, out[j].y)):
-				j -= 1
-			keep.append(out[j])
-			i = j
-		out = keep
+	if ids.is_empty():
+		return out
+	out.append(Vector2(from.x, from.z))
+	var i := 0
+	while i < ids.size() - 1:
+		var j := mini(ids.size() - 1, i + 14)
+		while j > i + 1 and not _cells_clear(ids[i], ids[j]):
+			j -= 1
+		out.append(_at(ids[j]))
+		i = j
 	return out
 
-## Nothing solid between two points (the yard only: no soldiers, no zones).
-func line_clear(a: Vector3, b: Vector3) -> bool:
-	var q := PhysicsRayQueryParameters3D.create(a, b, 1)
-	return get_world_3d().direct_space_state.intersect_ray(q).is_empty()
+func _cells_clear(a: Vector2i, b: Vector2i) -> bool:
+	var d := Vector2(b - a)
+	var n := int(ceilf(d.length() * 2.0))
+	for k in range(1, n):
+		var p := Vector2(a) + d * k / n
+		if _grid.is_point_solid(Vector2i(roundi(p.x), roundi(p.y))):
+			return false
+	return true
+
+## Nothing solid between two points on the ground, at chest height.
+func line_clear(ax: float, az: float, bx: float, bz: float, y := 1.35) -> bool:
+	return Phys.ray(self, Vector3(ax, y, az), Vector3(bx, y, bz), Phys.SOLID).is_empty()
+
+## Does this wall let a rifle's round through? (thin steel with air behind it)
+func pierces(w: Dictionary) -> bool:
+	var c := w["collider"] as CollisionObject3D
+	if c is RigidBody3D:
+		return true
+	if c == null or not c.has_meta("yard"):
+		return false
+	var s: Object = c.shape_owner_get_owner(c.shape_find_owner(w["shape"]))
+	return s != null and s.get_meta("pen", false)
+
+# ------------------------------------------------------------------- the soldiers' senses
+func can_see(e: Enemy, dist: float) -> bool:
+	if dead or dist > 85.0:
+		return false
+	var a := e.eye()
+	var b := player.eye()
+	if Fx.I and nades.smoke_blocks(a, b):
+		return false
+	# the dark and the rain hide him past the working floods' reach, unless he has just fired or it lightens
+	var lit := lamps.light_at(player.global_position)
+	var see := (24.0 + 28.0 * lit) * (1.0 - 0.18 * player.crouch) * (1.2 - 0.2 * storm)
+	if dist > see and time - _last_shot > 1.2 and flash < 0.25:
+		return false
+	return Phys.ray(self, a, b, Phys.SOLID).is_empty()
+
+func callout(e: Enemy, kind: String) -> void:
+	for o in enemies:
+		if o == e or not o.alive or o.sees or o.global_position.distance_to(e.global_position) > 50.0:
+			continue
+		o.last_seen = e.last_seen
+		o.last_seen_at = time
+		o.repath = minf(o.repath, 0.3 + randf() * 0.6)
+	if time - _call_at > 2.5:
+		_call_at = time
+		var n := "call_" + kind
+		Sfx.at(n if n in ["call_contact", "call_down", "call_hurt", "call_moving"] else "callout", e.global_position + Vector3(0, 1.5, 0), 0.0, randf_range(0.94, 1.06), 7.0, 80.0)
+
+func on_downed(e: Enemy) -> void:
+	_call_at = -99.0
+	callout(e, "hurt")
+	for o in enemies:
+		if o != e and o.alive and not o.downed and o.mode != "toCover" and o.global_position.distance_to(e.global_position) < 70.0:
+			o.mode = "hunt"
+			o.repath = 0.0
+	hud.toast("HERIDO EN EL SUELO · PIDE REFUERZOS", 1.4)
+
+func find_cover(e: Enemy, away: bool) -> Dictionary:
+	var me := e.global_position
+	var pp := player.global_position
+	var de := Vector2(pp.x - me.x, pp.z - me.z).length()
+	var best := {}
+	var bs := INF
+	for k in 44:
+		var a := randf() * TAU
+		var r := 1.5 + randf() * (16.0 if away else 11.0)
+		var c := _cell(me.x + cos(a) * r, me.z + sin(a) * r)
+		if blocked(c.x, c.y):
+			continue
+		if not (blocked(c.x + 1, c.y) or blocked(c.x - 1, c.y) or blocked(c.x, c.y + 1) or blocked(c.x, c.y - 1)):
+			continue
+		var p := _at(c)
+		var to := Vector2(pp.x, pp.z) - p
+		var dp := to.length()
+		if dp < 9.0 or dp > 50.0 or (away and dp < de + 4.0):
+			continue
+		var sc := p.distance_to(Vector2(me.x, me.z)) + absf(dp - (de + 12.0 if away else minf(de, 24.0))) * 0.5
+		if sc >= bs or line_clear(p.x, p.y, pp.x, pp.z):
+			continue
+		var taken := false
+		for o in enemies:
+			if o != e and o.alive and o.cover != null and p.distance_to(o.cover) < 2.5:
+				taken = true
+		if taken:
+			continue
+		var u := to / dp
+		var peek: Variant = null
+		for st in [1.0, 1.6]:
+			for s in [1.0, -1.0]:
+				var q := Vector2(p.x - u.y * s * st, p.y + u.x * s * st)
+				if free_at(Vector3(q.x, 0, q.y)) and line_clear(q.x, q.y, pp.x, pp.z) and line_clear(p.x, p.y, q.x, q.y):
+					peek = q
+					break
+			if peek != null:
+				break
+		if peek != null:
+			bs = sc
+			best = {"cover": p, "peek": peek}
+	return best
+
+# ------------------------------------------------------------------- their fire
+const HIS := {"caliber": "5.56", "recoil": 1.0, "range": 120.0, "dmg": [8, 8, 8]}
+
+func enemy_shoot(e: Enemy, dist: float) -> void:
+	e.body.fire()
+	var m: Vector3 = e.body.muzzle.global_position
+	Sfx.enemy_shot(m)
+	var b := player.hit_body()
+	var at: Vector3 = (b[0] as Vector3).lerp(b[1], randf_range(0.35, 0.95))
+	var d := (at - m).normalized()
+	Fx.I.enemy_muzzle(m, d)
+	# how good his aim is this round: the distance, the target's stance, his nerve and his wounds
+	var p := clampf(0.8 - dist * 0.0105, 0.1, 0.72) * (0.78 if player.speed > 1.6 else 1.0) * e.skill * (0.92 if player.aiming else 1.0)
+	p *= 1.0 - 0.32 * player.crouch
+	p *= 0.6 if e.burst <= 1 else 1.0
+	p *= (0.5 if e.body.W["armL"] >= 0.5 else 1.0) * (1.0 - 0.45 * e.body.W["armR"])
+	p *= 0.5 if e.downed else 1.0
+	if e.sees and randf() < p:
+		# led a little, as a trained man does: the round takes its time
+		at += player.velocity * (dist / 900.0)
+	else:
+		var side := d.cross(Vector3.UP).normalized()
+		var off := 0.5 + dist * 0.02 + randf() * 0.7
+		at += side * off * (1.0 if randf() < 0.5 else -1.0) + Vector3(0, randf_range(-0.5, 0.75), 0)
+	d = (at - m).normalized()
+	Bullets.I.shoot(m, d, HIS, e, m, 1.0 if randf() < 0.38 else (0.35 if dist < 25.0 else 0.0))
+
+func near_miss(p: Vector3, off: float) -> void:
+	Sfx.at("crack", p, 2.0, randf_range(0.92, 1.1), 3.0, 40.0)
+	var k := clampf(1.2 - off * 0.5, 0.25, 1.0)
+	hud.suppress(0.55 * k)
+	player.shake(0.18 * k)
+
+func hit_player(r: Bullets.Round, _d: Vector3) -> void:
+	hurt_player(roundf(randf_range(6, 10) * (0.9 + wave * 0.06) * r.keep), r.owner.global_position if is_instance_valid(r.owner) else r.p)
+
+func hurt_player(dmg: float, from: Vector3) -> void:
+	if dead or dmg <= 0.0:
+		return
+	hp -= dmg
+	since_hit = 0.0
+	Haptics.hurt(dmg)
+	hud.damage(from, dmg)
+	Sfx.ui("hurt", -2.0, randf_range(0.92, 1.08))
+	player.jolt(randf_range(0.004, 0.02), randf_range(-0.03, 0.03), randf_range(-0.04, 0.04), 0.2)
+	var to := from - player.global_position
+	var rel := atan2(to.x * cos(player.yaw) - to.z * sin(player.yaw), -to.x * sin(player.yaw) - to.z * cos(player.yaw))
+	player.hero.flinch(sin(rel))
+	player.shake(0.9)
+	if hp <= 0.0:
+		_die()
+
+func _die() -> void:
+	hp = 0.0
+	dead = true
+	dead_t = 0.0
+	player.dead = true
+	player.aiming = false
+	hud.aim_off()
+	player.jolt(-0.2, 0.08, 0.6, 0.0)
+	Haptics.death()
+	Sfx.ui("body_fall", -2.0)
+
+# ------------------------------------------------------------------- the player's guns
+func _full(id: String) -> Array:
+	var d: Dictionary = Weapons.def(id)
+	return [int(d["mag"]), int(d["reserve"])]
+
+## The guns chosen in the arsenal, taken up full.
+func loadout() -> void:
+	var a: String = Settings.v["primary"] if Weapons.data.has(Settings.v["primary"]) else "ar15"
+	var b: String = Settings.v["secondary"] if Weapons.data.has(Settings.v["secondary"]) else "g18"
+	kit = [a, b]
+	slot = 0
+	for id in kit:
+		ammo[id] = _full(id)
+	vm.prepare(kit)
+	_take(true)
+
+func _take(instant := false) -> void:
+	var id: String = kit[slot]
+	gun = Weapons.def(id)
+	mag = ammo[id][0]
+	reserve = ammo[id][1]
+	reload_t = -1.0
+	spread = 0.0
+	_burst = 0
+	switch_t = vm.set_weapon(id, instant)
+	player.hero.set_weapon(id)
+	hud.set_weapon(gun, Weapons.def(kit[1 - slot]))
+
+func switch_gun(to := -1) -> void:
+	if to < 0:
+		to = 1 - slot
+	if dead or to == slot or throw_t >= 0.0:
+		return
+	ammo[kit[slot]] = [mag, reserve]
+	slot = to
+	_take()
+	Sfx.ui("reload_draw")
+
+func reload() -> void:
+	if dead or reload_t >= 0.0 or throw_t >= 0.0 or reserve <= 0 or vm.reloading() or switch_t > 0.0:
+		return
+	var dry := mag == 0
+	var full: int = gun["mag"]
+	var shells := mini(full - mag, reserve)
+	if mag >= full + 1 or (gun["kind"] == "shotgun" and shells <= 0):
+		return
+	var t := vm.start_reload(dry, shells)
+	if t < 0.0:
+		return
+	reload_t = 0.0
+	reload_len = t
+	_dry = dry
+	player.aiming = false
+	hud.aim_off()
+
+func reload_u() -> float:
+	return minf(1.0, reload_t / reload_len) if reload_t >= 0.0 else -1.0
+
+func throw_u() -> float:
+	return minf(1.0, throw_t / ViewModel.THROW_T) if throw_t >= 0.0 else -1.0
+
+func _on_vm(name: String) -> void:
+	if name in ["release", "pouch", "seat", "slap", "shell", "pumpBack", "pumpFwd"]:
+		Sfx.ui("reload_" + name, -1.0, randf_range(0.96, 1.04))
+	match name:
+		"pumpBack":
+			player.jolt(0.003, 0, -0.004, 0)
+			_eject()
+		"shell":
+			if reload_t >= 0.0 and reserve > 0:
+				mag += 1
+				reserve -= 1
+			Haptics.reload()
+		"seat":
+			player.jolt(-0.006, 0.002, 0.004, 0)
+			Haptics.reload()
+		"slap":
+			player.jolt(0.004, -0.003, -0.006, 0)
+			Haptics.reload()
+		"release":
+			player.jolt(0.002, 0, 0.003, 0)
+			if player.third > 0.5:
+				_drop_mag()
+
+## In the third person his magazine falls from the gun in his hands.
+func _drop_mag() -> void:
+	var m: Node3D = player.hero.gun["parts"]["mag"]
+	if m and gun["kind"] != "shotgun":
+		Debris.I.magazine(m, player.hero.rifle.global_transform * Transform3D(Basis.IDENTITY, player.hero.gun["magC"]), player.velocity + Vector3(0, -0.6, 0))
+
+func _eject() -> void:
+	var at: Transform3D = player.hero.eject.global_transform if player.third > 0.5 else vm.to_world(vm.parts["eject"], player.cam)
+	Debris.I.casing(at, gun["caliber"], player.velocity, 0.6 if gun.get("action", "") == "pump" else 1.0)
+
+func throw_grenade(kind: String) -> void:
+	if dead or paused or throw_t >= 0.0 or reload_t >= 0.0 or switch_t > 0.0:
+		return
+	if (frag if kind == "frag" else smoke) <= 0:
+		hud.toast("SIN GRANADAS · llegan con la próxima oleada" if kind == "frag" else "SIN HUMO · llega con la próxima oleada", 1.4)
+		return
+	if kind == "frag":
+		frag -= 1
+	else:
+		smoke -= 1
+	throw_t = 0.0
+	throw_kind = kind
+	_thrown = false
+	vm.throw_grenade(kind)
+	Sfx.ui("pin", -2.0)
+	player.aiming = false
+	hud.aim_off()
+
+func _release() -> void:
+	_thrown = true
+	var c := player.cam.global_transform
+	var f := -c.basis.z
+	var p: Vector3
+	if player.third > 0.5:
+		p = player.hero.hand_r()
+	else:
+		p = c.origin + f * 0.35 + c.basis.x * 0.18 - Vector3(0, 0.15, 0)
+	# (not out through a wall the hand is up against)
+	var o := player.eye()
+	var w := Phys.ray(self, o, p, Phys.SOLID)
+	if not w.is_empty():
+		p = o
+	nades.throw(throw_kind, p, f * (15.0 if throw_kind == "frag" else 13.5) + Vector3(0, 3.2, 0) + player.velocity * 0.6)
+	Sfx.ui("whoosh", -5.0, randf_range(0.95, 1.08))
+
+func _fire() -> void:
+	mag -= 1
+	stat["shots"] += 1
+	_shots_total += 1
+	cooldown = 60.0 / float(gun["rpm"])
+	_last_shot = time
+	var a := vm.aim
+	var kick: float = gun["recoil"]
+	var moving := clampf(player.moving_speed() / 2.3, 0.0, 1.0)
+	var sp: Array = gun["spread"]
+	var cone: float = ((sp[0] * (1.0 - a) + sp[1] * a) * (1.0 + moving * 0.9) + spread * (0.014 - a * 0.009)) * (1.0 - 0.22 * player.crouch)
+	spread = minf(1.0, spread + 0.11 * sqrt(kick))
+	var third := player.third > 0.5
+	var c := player.cam.global_transform
+	var o := c.origin
+	var f := -c.basis.z
+	if third: # behind the body the round starts level with it: nothing between the lens and the back is hit
+		o += f * maxf(0.0, (player.eye() - o).dot(f))
+	# the sight is set so the round crosses its line at fifty metres
+	var up := Bullets.holdover(gun["caliber"], 25.0 if gun["kind"] in ["pistol", "shotgun"] else 50.0)
+	var muzzle: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], player.cam).origin
+	var n: int = gun.get("pellets", 1)
+	var wx: float = (randf() - 0.5) * (cone * 0.6 if n > 1 else 0.0)
+	var wy: float = (randf() - 0.5) * (cone * 0.6 if n > 1 else 0.0)
+	for i in n:
+		var r: float = sqrt(randf()) * (float(gun.get("choke", cone)) if n > 1 else cone)
+		var t := randf() * TAU
+		var d: Vector3 = (f + c.basis.x * (cos(t) * r + wx) + c.basis.y * (sin(t) * r + wy + up)).normalized()
+		Bullets.I.shoot(o, d, gun, null, muzzle, 1.0 if n == 1 and _shots_total % 4 == 0 else 0.0, i)
+	var k := (1.0 - a * 0.35) * kick
+	player.jolt(randf_range(0.010, 0.016) * k, randf_range(-0.005, 0.005) * k, randf_range(-0.004, 0.004), 0.45)
+	player.shake(0.35 * minf(2.0, k))
+	vm.fire(mag == 0, not third)
+	player.hero.fire(third)
+	Haptics.fire(kick)
+	if gun.get("action", "") != "pump":
+		_eject()
+	_last_round = time
+	_heat = minf(1.5, _heat + 0.12)
+	Sfx.own_shot(gun["id"])
+	# those who hear it come looking
+	for e in enemies:
+		if e.alive and not e.sees and e.global_position.distance_to(player.global_position) < 90.0:
+			e.last_seen = player.global_position
+			e.repath = minf(e.repath, 0.4)
+
+# ------------------------------------------------------------------- hits
+func hit_soldier(e: Enemy, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
+	if not e.alive:
+		return
+	stat["hits"] += 1
+	var part: String = h["zone"]
+	var side: float = h["side"]
+	var n: int = gun.get("pellets", 1) if r.def == gun else r.def.get("pellets", 1)
+	var ar: Dictionary = e.body.armor.take(h["part"], h["normal"], d, r.def["caliber"])
+	var stopped: bool = ar.get("stopped", false)
+	var z: Array = Soldier.ZONES[part]
+	var dmg: float = float(r.dmg[z[0]]) * float(z[1]) * randf_range(0.9, 1.1) * float(ar.get("keep", 1.0)) * r.keep
+	if n > 1:
+		dmg *= clampf(1.3 - r.gone / float(r.def["range"]), 0.2, 1.0)
+	else: # what the air took of its punch
+		dmg *= clampf(r.v.length_squared() / (r.v0 * r.v0) * 0.6 + 0.45, 0.4, 1.0)
+	var through := r.pierced
+	if e.hp - dmg <= 0.0:
+		if through:
+			stat["wallbangs"] += 1
+		if player.slide_k() > 0.2:
+			stat["slideKills"] += 1
+	e.hp -= dmg
+	var p: Vector3 = h["point"]
+	if stopped:
+		Fx.I.impact(p, h["normal"], "metal", d, 1.0, false)
+		if r.pellet < 3:
+			Sfx.at("impact_metal", p, 0.0, randf_range(1.05, 1.3), 6.0, 90.0)
+		if r.pellet == 0 and randf() < 0.4:
+			Sfx.at("ricochet", p, 0.0, randf_range(0.95, 1.1), 6.0, 90.0)
+	else:
+		Fx.I.impact(p, -d, "head" if part == "head" else "body", d)
+		if r.pellet < 3:
+			Sfx.at("impact_body", p, 0.0, randf_range(0.92, 1.08), 6.0, 90.0)
+	var head := part == "head" and not stopped
+	if ar.get("knock", false) and ar.get("kind", "") == "helmet":
+		e.body.knock_helmet(d)
+	var down := false
+	if e.hp <= 0.0 and not e.downed and not e.body.W["unarmed"] and not head and part != "neck" and not through and e.hp > -30.0 and r.pellet == 0 and randf() < DOWN_CHANCE:
+		down = true
+		e.go_down()
+	var killed := e.hp <= 0.0
+	hud.hit_marker(killed, head, stopped and not killed)
+	Sfx.ui("kill" if killed else ("hit_head" if head else "hit"), -4.0)
+	Haptics.hit(killed, head)
+	if ar.get("cracked", false) and r.pellet == 0:
+		hud.toast("PLACA ROTA", 0.9)
+	# the round's way in his own frame, and the side it came in on
+	var c := cos(e.yaw)
+	var s := sin(e.yaw)
+	var ld := Vector3(d.x * c - d.z * s, 0, d.x * s + d.z * c)
+	var push := (14.0 + 12.0 * float(r.def["recoil"])) / sqrt(float(n)) * maxf(r.keep, 0.4)
+	if killed:
+		if head:
+			stat["headshots"] += 1
+		kill(e, p, d * push, head)
+	elif down:
+		e.body.react("chest", side, ld, 1.0)
+	else:
+		if is_zero_approx(side):
+			side = clampf(((p.x - e.global_position.x) * -c + (p.z - e.global_position.z) * s) / 0.16, -1.0, 1.0)
+		var k := float(r.def["dmg"][0]) / 35.0 * (0.6 if through else 1.0) * (0.75 if stopped else 1.0)
+		var off: float = e.body.react(part, side, ld, k)
+		if not stopped:
+			e.wound(part, side, dmg)
+		e.stagger = maxf(e.stagger, off)
+		e.aim_t *= 0.0 if part in ["arm", "forearm"] else 0.4
+		e.shove += Vector3(d.x, 0, d.z) * (0.25 if part in ["thigh", "shin", "foot"] else 0.7) * minf(2.5, k)
+		e.last_seen = player.global_position
+		e.sees = true
+		e.see_t = 0.5
+
+func kill(e: Enemy, point: Vector3, j: Vector3, _head: bool) -> void:
+	if not e.alive:
+		return
+	if doors.inside(player.global_position):
+		stat["boxKills"] += 1
+	stat["kills"] += 1
+	e.die(point, j)
+
+func lamp_hit(head: Lamps.Head, p: Vector3) -> void:
+	if lamps.shoot(head, p):
+		stat["lightsOut"] += 1
+		hud.toast("REFLECTOR APAGADO · ZONA A OSCURAS", 1.6)
+
+func _blast(p: Vector3) -> void:
+	for e in enemies:
+		if not e.alive:
+			continue
+		var c: Vector3 = e.global_position + Vector3(0, 1.0, 0)
+		var d := c.distance_to(p)
+		if d > 8.5 or not Phys.ray(self, p + Vector3(0, 0.15, 0), c, Phys.SOLID).is_empty():
+			continue
+		var dmg := 200.0 * pow(1.0 - d / 8.5, 1.25)
+		e.hp -= dmg
+		var way := (c - p) * Vector3(1, 0, 1)
+		way = way.normalized() if way.length() > 0.01 else Vector3.FORWARD
+		var cy := cos(e.yaw)
+		var sy := sin(e.yaw)
+		if e.hp <= 0.0:
+			e.velocity += way * 2.0
+			kill(e, Vector3.INF, Vector3.ZERO, false)
+			stat["nadeKills"] += 1
+			hud.hit_marker(true, false, false)
+			Sfx.ui("kill", -4.0)
+		else:
+			e.body.stun(Vector3(way.x * cy - way.z * sy, 0, way.x * sy + way.z * cy), minf(1.5, dmg / 40.0))
+			e.stagger = 0.8 + minf(0.8, dmg / 80.0)
+			e.shove += way * 1.2
+			e.last_seen = player.global_position
+			e.repath = minf(e.repath, 0.3)
+			hud.hit_marker(false, false, false)
+	var at := player.global_position + Vector3(0, 1.0, 0)
+	var pd := at.distance_to(p)
+	if pd < 7.5 and Phys.ray(self, p + Vector3(0, 0.15, 0), at, Phys.SOLID).is_empty():
+		hurt_player(roundf(120.0 * pow(1.0 - pd / 7.5, 1.2)), p)
+	var k := clampf(1.4 - pd / 18.0, 0.0, 1.2)
+	player.shake(k)
+	player.jolt(0.01 * k, (randf() - 0.5) * 0.02 * k, (randf() - 0.5) * 0.05 * k, 0.0)
+	if pd < 25.0:
+		Haptics.hurt(20.0 * k)
+	hud.suppress(0.4 * k)
+	doors.blast(p)
+	# the loose things and the dead (and those it has just killed) fly, by their mass
+	Phys.blast(self, p, 80.0, 7.5, Phys.PROP | Phys.CASE | Phys.GUN | Phys.NADE)
+	get_tree().physics_frame.connect(func() -> void: Phys.blast(self, p, 8.0, 8.0, Phys.BODY, 1.0), CONNECT_ONE_SHOT)
 
 # ------------------------------------------------------------------- waves
-
-func _process(dt: float) -> void:
-	if player == null:
-		return
-	since_hit += dt
-	if dead:
-		dead_t += dt
-		return
-	if since_hit > REGEN_AFTER and player.health < 100.0:
-		player.health = minf(100.0, player.health + REGEN_RATE * dt)
-	var alive := 0
+func alive() -> int:
+	var n := 0
 	for e in enemies:
-		if e.alive:
-			alive += 1
-		elif e.visible and e.dead_t > 12.0 and queue > 0:
-			e.visible = false
-	if between >= 0.0:
-		between -= dt
-		if between < 0.0:
-			_next_wave()
-	elif queue > 0 and alive < POOL:
-		_spawn()
-	elif queue == 0 and alive == 0:
-		between = 3.0
-		hud.banner("OLEADA %d SUPERADA" % wave, "Bajas: %d" % kills)
-	hud.set_status("OLEADA %d · Hostiles: %d" % [wave, queue + alive])
-	for t in _tracers:
-		var k: float = t.get_meta("t") - dt
-		t.set_meta("t", k)
-		t.visible = k > 0.0
+		n += int(e.alive)
+	return n
 
-func _next_wave() -> void:
+func _start_wave() -> void:
 	wave += 1
 	queue = mini(18, 3 + 2 * (wave - 1))
-	if wave > 1:
-		player.health = minf(100.0, player.health + 40.0)
-		player.reserve = maxi(player.reserve, 120)
+	between = -1.0
+	spawn_t = 0.0
 	hud.banner("OLEADA %d" % wave, "Elimina a todos los hostiles")
 
-func _spawn() -> void:
-	var e: Node = null
-	for x in enemies:
-		if not x.alive and not x.visible:
-			e = x
+func _cleared() -> void:
+	between = 8.0
+	hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2)
+	hp = minf(HP, hp + 40.0)
+	reserve = int(gun["reserve"])
+	for id in kit:
+		if id != kit[slot]:
+			var f := _full(id)
+			ammo[id] = [maxi(ammo[id][0], f[0]), f[1]]
+	frag = mini(3, frag + 1)
+	smoke = mini(3, smoke + 1)
+	if reload_t < 0.0:
+		mag = maxi(mag, int(gun["mag"]))
+		vm.refill()
+
+func _spawn() -> bool:
+	var e: Enemy = null
+	for o in enemies:
+		if not o.alive and not o.dying:
+			e = o
 			break
+	if e == null: # the longest dead, out of sight if it can be
+		var best := -1.0
+		for o in enemies:
+			if o.alive or o.dead_t < 4.0:
+				continue
+			var s: float = o.dead_t + (0.0 if player.cam.is_position_in_frustum(o.body.body_pos()) else 1000.0)
+			if s > best:
+				best = s
+				e = o
 	if e == null:
-		for x in enemies:
-			if not x.alive and x.dead_t > 4.0:
-				e = x
-				break
-	if e == null:
-		return
-	e.remove_meta("frozen")
+		return false
 	var pp := player.global_position
 	for tries in 60:
 		var a := randf() * TAU
-		var d := randf_range(30.0, 75.0)
-		var p := Vector2(clampf(pp.x + cos(a) * d, X0 + 4, X1 - 4), clampf(pp.z + sin(a) * d, Z0 + 2, Z1 - 2))
-		var c := _cell(p)
-		if grid.is_point_solid(c):
+		var d := randf_range(30, 75)
+		var p := Vector3(clampf(pp.x + cos(a) * d, X0 + 4, X1 - 4), 0.03, clampf(pp.z + sin(a) * d, Z0 + 2, Z1 - 2))
+		if not free_at(p) or p.distance_to(pp) < 26.0:
 			continue
-		if p.distance_to(Vector2(pp.x, pp.z)) < 26.0:
+		if tries < 40 and line_clear(pp.x, pp.z, p.x, p.z):
 			continue
-		var pos := Vector3(p.x, 0.05, p.y)
-		if tries < 40 and line_clear(pos + Vector3(0, 1.5, 0), pp + Vector3(0, 1.5, 0)):
-			continue # out of sight, if it can be
-		var near := false
+		var close := false
 		for o in enemies:
-			if o.alive and Vector2(o.global_position.x, o.global_position.z).distance_to(p) < 4.0:
-				near = true
-		if near:
+			if o.alive and o.global_position.distance_to(p) < 4.0:
+				close = true
+		if close or find_path(p, pp).size() < 2:
 			continue
-		var path: PackedVector2Array = find_path(p, Vector2(pp.x, pp.z))
-		if path.size() < 2:
-			continue
-		e.reset_rifle()
-		e.spawn_at(pos, wave)
-		e.yaw = atan2(-(pp.x - p.x), -(pp.z - p.y))
-		e.path = path
-		e.path_i = 1
-		e.last_seen = pp
-		queue -= 1
-		return
-
-# ------------------------------------------------------------------- hits
-
-func on_hit(_e: Node, zone: String, point: Vector3) -> void:
-	hud.hit_marker(zone == "head")
-	if audio:
-		audio.play("hit_head" if zone == "head" else "hit")
-	_spark(point, Vector3.UP, Color(0.45, 0.04, 0.03))
-
-func on_kill(_e: Node, head: bool) -> void:
-	kills += 1
-	if head:
-		headshots += 1
-	hud.hit_marker(true, true)
-	if audio:
-		audio.play("kill")
-
-## An enemy's round: on the player, or wide into the yard.
-func enemy_shot(_e: Node, from: Vector3, at: Vector3, hit: bool, _dist: float) -> void:
-	var to := at
-	if audio:
-		audio.enemy_shot(from, from.distance_to(player.global_position))
-	if hit and not dead:
-		var dmg := roundf(randf_range(6.0, 10.0) * (0.9 + wave * 0.06))
-		player.health -= dmg
-		since_hit = 0.0
-		hud.hurt(from)
-		if audio:
-			audio.play("hurt")
-		if player.health <= 0.0:
-			_die()
-	else:
-		var off := Vector3(randf_range(-1, 1), randf_range(-0.7, 0.4), randf_range(-1, 1)) * (0.9 + from.distance_to(at) * 0.02)
-		var d := (at + off - from).normalized()
-		var q := PhysicsRayQueryParameters3D.create(from, from + d * 120.0, 1)
-		var h := get_world_3d().direct_space_state.intersect_ray(q)
-		to = h.position if h else from + d * 120.0
-		if h:
-			_spark(h.position, h.normal, Color(1.0, 0.75, 0.35))
-			# a round off the steel near him: its whine
-			if audio and h.position.distance_to(player.global_position) < 9.0 and randf() < 0.5:
-				audio.play_at("ricochet", h.position, -2.0, randf_range(0.9, 1.15))
-	if randf() < 0.38:
-		_tracer(from, to)
-
-func _tracer(a: Vector3, b: Vector3) -> void:
-	for t in _tracers:
-		if t.get_meta("t") <= 0.0:
-			var im: ImmediateMesh = t.mesh
-			im.clear_surfaces()
-			im.surface_begin(Mesh.PRIMITIVE_LINES)
-			im.surface_add_vertex(a + (b - a).normalized() * 1.0)
-			im.surface_add_vertex(b)
-			im.surface_end()
-			t.set_meta("t", 0.05)
-			return
-
-func _spark(p: Vector3, n: Vector3, c: Color) -> void:
-	var sp: CPUParticles3D = _sparks[_spark_i % _sparks.size()]
-	_spark_i += 1
-	sp.global_position = p + n * 0.02
-	sp.global_basis = Basis.looking_at(-n) if absf(n.y) < 0.99 else Basis.looking_at(-n, Vector3.FORWARD)
-	(sp.mesh.material as StandardMaterial3D).albedo_color = c
-	sp.restart()
-
-func _die() -> void:
-	dead = true
-	dead_t = 0.0
-	player.health = 0.0
-	player.dead = true
-	hud.death(wave, kills, headshots)
-
-func restart() -> void:
-	dead = false
-	player.dead = false
-	player.health = 100.0
-	player.mag = player.MAG
-	player.reserve = 150
-	for e in enemies:
-		e.alive = false
-		e.visible = false
-		e.collision_layer = 0
-		e.reset_rifle()
-	wave = 0
-	queue = 0
-	kills = 0
-	headshots = 0
-	between = 2.0
-	player.global_position = player.get_meta("spawn")
-	player.velocity = Vector3.ZERO
+		if e.dying:
+			e.bury()
+		e.activate(p, atan2(-(pp.x - p.x), -(pp.z - p.z)), wave)
+		return true
+	return false
 
 ## (checks) a soldier at (x, z) now, the waves held back.
-func debug_spawn(p: Vector2, sees_player := true) -> Node:
-	between = -1.0
+func debug_spawn(x: float, z: float) -> Enemy:
+	held_back = true
+	for e in enemies:
+		if not e.alive and not e.dying:
+			var pp := player.global_position
+			e.activate(Vector3(x, 0.03, z), atan2(-(pp.x - x), -(pp.z - z)), 1)
+			return e
+	return null
+
+func restart() -> void:
+	hp = HP
+	dead = false
+	dead_t = 0.0
+	_death_shown = false
+	for id in kit:
+		ammo[id] = _full(id)
+	slot = 0
+	_take(true)
+	vm.refill()
+	vm.draw_up()
+	props.reset()
+	nades.clear()
+	lamps.reset()
+	doors.reset()
+	Bullets.I.clear()
+	Debris.I.clear()
+	Fx.I.clear()
+	cooldown = 0.0
+	throw_t = -1.0
+	wave = 0
 	queue = 0
-	var e: Node = enemies[0]
-	e.spawn_at(Vector3(p.x, 0.05, p.y), 1)
+	between = 2.5
+	_zero()
+	frag = 2
+	smoke = 2
+	started = time
+	for e in enemies:
+		e.alive = false
+		e.collision_layer = 0
+		e.set_physics_process(false)
+		e.bury()
+	player.respawn(world.spawn["pos"], world.spawn["yaw"])
+	hud.hide_death()
+
+# ------------------------------------------------------------------- what the challenges count
+func _tell() -> void:
+	var won := []
+	for k in TRACKED:
+		if stat[k] > _told[k]:
+			won += Progress.add(k, stat[k] - _told[k])
+			_told[k] = stat[k]
+	if wave > _told_wave:
+		won += Progress.best("wave", wave)
+		_told_wave = wave
+	for c in won:
+		_announce(c)
+
+func _announce(c: Dictionary) -> void:
+	hud.toast("DESAFÍO «%s» · %s DESBLOQUEADO" % [String(c["name"]).to_upper(), Progress.reward_name(c).to_upper()], 3.2)
+	Sfx.ui("unlock", 0.0)
+
+# ------------------------------------------------------------------- every frame
+func _process(dt: float) -> void:
+	if player == null or paused:
+		return
+	dt = minf(dt, 0.05)
+	time += dt
+	if not dead:
+		player.aiming = hud.aim and reload_t < 0.0 and throw_t < 0.0
+	cooldown = maxf(0.0, cooldown - dt)
+	spread = maxf(0.0, spread - dt * 1.6)
+	switch_t = maxf(0.0, switch_t - dt)
+	if reload_t >= 0.0:
+		reload_t += dt
+		if reload_t >= reload_len:
+			if gun["kind"] != "shotgun":
+				var take := mini(int(gun["mag"]) + (0 if _dry else 1) - mag, reserve)
+				mag += take
+				reserve -= take
+			reload_t = -1.0
+	if throw_t >= 0.0:
+		throw_t += dt
+		if not _thrown and throw_t >= ViewModel.RELEASE and not dead:
+			_release()
+		if throw_t >= ViewModel.THROW_T or dead:
+			throw_t = -1.0
+	_tell()
+	_trigger()
+	vm.lowered = not dead and mag == 0 and reserve <= 0 and reload_t < 0.0 and throw_t < 0.0
+	# ---- the player
+	since_hit += dt
+	if not dead and since_hit > REGEN_AFTER and hp < HP:
+		hp = minf(HP, hp + REGEN_RATE * dt)
+	Sfx.I.heartbeat(dt, hp)
 	var pp := player.global_position
-	e.yaw = atan2(-(pp.x - p.x), -(pp.z - p.y))
-	e.last_seen = pp
-	e.sees = sees_player
-	e.see_t = 3.0
-	return e
+	Sfx.I.openness = doors.openness(pp)
+	var box := doors.inside(pp)
+	player.underfoot = "metal" if box else ""
+	var b := doors.nearest(pp) if not dead else null
+	hud.set_use(("CERRAR PUERTA" if doors.is_open(b) else "ABRIR PUERTA") if b else "")
+	if dead:
+		dead_t += dt
+		if dead_t > 1.4 and not _death_shown:
+			_death_shown = true
+			_tell()
+			if stat["kills"] >= 10 and stat["shots"] > 0 and float(stat["hits"]) / stat["shots"] >= 0.45:
+				for c in Progress.add("accGames"):
+					_announce(c)
+			hud.show_death(Progress.save_game({"wave": wave, "kills": stat["kills"], "headshots": stat["headshots"], "shots": stat["shots"], "hits": stat["hits"], "time": time - started}), stat["shots"])
+	elif not held_back:
+		if between >= 0.0:
+			between -= dt
+			if between <= 0.0:
+				_start_wave()
+		else:
+			spawn_t -= dt
+			if queue > 0 and spawn_t <= 0.0 and alive() < mini(POOL, 3 + ceili(wave / 2.0)):
+				if _spawn():
+					queue -= 1
+					spawn_t = 1.2
+				else:
+					spawn_t = 0.5
+			if queue == 0 and alive() == 0:
+				_cleared()
+	for e in enemies:
+		if e.dying and e.dead_t > CORPSE_T:
+			e.bury()
+	# ---- smoke off the muzzle after a string of shots
+	_heat = maxf(0.0, _heat - dt * 0.35)
+	_smoke_t -= dt
+	if _heat > 0.15 and _smoke_t <= 0.0 and time - _last_round < 4.0 and not dead:
+		_smoke_t = 0.09
+		var m: Vector3 = player.hero.muzzle.global_position if player.third > 0.5 else vm.to_world(vm.parts["muzzle"], player.cam).origin
+		Fx.I.muzzle_smoke(m, -player.cam.global_transform.basis.z, minf(1.0, _heat - 0.15))
+	_kit_sounds()
+	# ---- the screen
+	var tp := player.third > 0.5
+	var gap := 8.0 + (spread * 30.0 + player.moving_speed() / 2.3 * 12.0) * (1.0 - vm.aim * (0.75 if tp else 1.0))
+	hud.frame(1.0 if dead else (0.0 if tp else vm.aim), gap, tp and vm.aim > 0.5)
+
+func use() -> bool:
+	var b := doors.nearest(player.global_position) if not dead else null
+	if b == null:
+		return false
+	doors.toggle(b)
+	Haptics.reload()
+	return true
+
+func _trigger() -> void:
+	var pulled := hud.pulls != _pulls
+	_pulls = hud.pulls
+	if not hud.firing or pulled:
+		_semi = false
+	var on: bool = hud.firing or pulled
+	if on and reload_t >= 0.0 and gun["kind"] == "shotgun" and mag > 0 and not _semi: # its loading cut short
+		vm.cancel_reload()
+		reload_t = -1.0
+	var bursting: bool = gun["fire"] == "burst" and _burst > 0
+	if not dead and (on or bursting) and reload_t < 0.0 and cooldown <= 0.0 and throw_t < 0.0 and switch_t <= 0.0 and (not _semi or bursting):
+		if gun["fire"] != "auto":
+			_semi = true
+		if gun["fire"] == "burst":
+			_burst = _burst - 1 if bursting else 2
+		if mag > 0:
+			_fire()
+		else:
+			_burst = 0
+			Sfx.ui("empty")
+			cooldown = 0.3
+			if reserve <= 0:
+				vm.dry_click()
+				if time - _dry_told > 2.5:
+					_dry_told = time
+					hud.toast("SIN MUNICIÓN · llega con la próxima oleada", 1.6)
+			reload()
+	if not dead and mag == 0 and reload_t < 0.0 and reserve > 0 and not hud.firing and switch_t <= 0.0:
+		reload()
+
+func _kit_sounds() -> void:
+	if _was["sight"] >= 0 and _was["sight"] != vm.sight:
+		Sfx.ui("flip")
+	_was["sight"] = vm.sight
+	if player.aiming != _was["aim"] and not dead:
+		Sfx.ui("aim_on" if player.aiming else "aim_off", -4.0, randf_range(0.95, 1.05))
+	_was["aim"] = player.aiming
+	if player.crouching() != _was["crouch"]:
+		Sfx.ui("crouch_down" if player.crouching() else "crouch_up", -3.0)
+	_was["crouch"] = player.crouching()
+
+## A strike lights every soldier on the apron: the radar marks them.
+func lightning(k: float) -> void:
+	flash = k
+	if k > 0.45:
+		for e in enemies:
+			if e.alive:
+				e.flash_t = 1.0

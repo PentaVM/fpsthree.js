@@ -1,42 +1,323 @@
 extends Node3D
 ## Operación Tifón (Godot): builds the yard, the sky and the storm, then the
 ## game. Command-line options after "--" for checks and lookdev:
-##   --shot=<file.png>        render a few frames and save one, then quit
+##   --shot=<file.png>        render a few frames (--frames=n) and save one, then quit
 ##   --cam=x,y,z,lx,ly,lz     a fixed camera for the shot
-##   --mobile                 use the phone settings
+##   --at=x,z,yaw             where the player stands
+##   --touch                  the touch controls on screen
+##   --set=key:value,...      settings for this run
+##   --test=<name>            a scripted check (scripts/checks.gd)
 
 var world: Node3D
 var env: Environment
+var mirror_env: Environment
 var mobile := false
 var args := {}
 var cam: Camera3D
-var player: CharacterBody3D
-var game: Node3D
-var audio: Node
+var player: Player
+var game: Game
+var hud: Hud
+var storm: Storm
+var mirror: SubViewport
+var air: Air
+var meter: Meter
+const NIGHT := -8.5 # (what the meter reads in the lanes: where there is none)
+var _lum := INF # the light the camera's exposure has settled on (log2)
+var assist: Assist
+var bench: Bench
+var _post_m: ShaderMaterial
+var _ran := 0.0
+var _plain := false # (lookdev)
+var _proven := false
 
 func _ready() -> void:
 	for a in OS.get_cmdline_user_args():
 		var kv := a.trim_prefix("--").split("=", true, 1)
 		args[kv[0]] = kv[1] if kv.size() > 1 else "1"
 	mobile = OS.has_feature("mobile") or args.has("mobile")
+	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	Settings.kept = not (args.has("shot") or args.has("test"))
+	Settings.boot(mobile)
+	Progress.boot()
+	if args.has("set"):
+		for kv in String(args["set"]).split(","):
+			var p := kv.split(":")
+			var d: Variant = Settings.SPEC[p[0]][0]
+			Settings.v[p[0]] = p[1] == "true" if d is bool else (p[1] if d is String else (int(p[1]) if d is int else float(p[1])))
+	var fell_back := Quality.begin()
+	if args.has("scale3d"): # (checks only)
+		Settings.v["resolution"] = float(args["scale3d"])
 	setup_environment()
-	if args.has("scale3d"):
-		# (checks only: the game draws at the screen's full resolution)
-		get_viewport().scaling_3d_scale = float(args.scale3d)
 	var t0 := Time.get_ticks_msec()
-	if ResourceLoader.exists("res://world/world.scn") and not args.has("rebuild"):
-		# the yard as tools/bake_world.gd baked it
-		world = load("res://world/world.scn").instantiate()
-		add_child(world)
-		world.adopt_baked(mobile)
-	else:
-		world = preload("res://scripts/world.gd").new()
-		world.name = "World"
-		world.LIGHT_DIV = float(args.get("ldiv", "60"))
-		world.VFOG = float(args.get("vfog", "0.3"))
-		add_child(world)
-		world.build(mobile)
+	world = load("res://world/world.scn").instantiate()
+	add_child(world)
+	world.adopt_baked()
+	world.prepare()
+	_sky_lights()
+	print("world built in ", Time.get_ticks_msec() - t0, " ms")
+	# ---- what lives in the yard
+	var fx := _add(Fx.new(), "Fx") as Fx
+	fx.volumetric = env.volumetric_fog_enabled
+	_add(Sfx.new(), "Sfx")
+	_add(Debris.new(), "Debris")
+	_add(Bullets.new(), "Bullets")
+	var nades := _add(Grenades.new(), "Grenades") as Grenades
+	var lamps := _add(Lamps.new(), "Lamps") as Lamps
+	lamps.setup(world)
+	if env.volumetric_fog_enabled:
+		air = _add(Air.new(), "Air") as Air
+		air.setup(world, lamps)
+	var doors := _add(Doors.new(), "Doors") as Doors
+	doors.setup(world)
+	var props := _add(Props.new(), "Props") as Props
+	props.setup()
+	if not args.has("norain"):
+		(_add(Rain.new(), "Rain") as Rain).setup(world)
+	mirror = preload("res://scripts/mirror.gd").new()
+	mirror.name = "Mirror"
+	add_child(mirror)
+	mirror.setup(world.ground_mat, 1.0, mirror_env) # the wet ground's reflection at full resolution
+	if args.has("nomirror"):
+		world.ground_mat.set_shader_parameter("mirror_on", 0.0)
+	# ---- the player, his screen and the fight
+	_post()
+	player = _add(Player.new(), "Player") as Player
+	player.yaw = world.spawn["yaw"]
+	player.rigs(self)
+	if RenderingServer.get_rendering_device():
+		meter = Meter.new()
+		var comp := Compositor.new()
+		comp.compositor_effects = [meter]
+		player.cam.compositor = comp
+	player.global_position = world.spawn["pos"]
+	hud = Hud.new()
+	hud.name = "Hud"
+	hud.mobile = mobile or args.has("touch")
+	hud.player = player
+	hud.post = _post_m
+	add_child(hud)
+	game = Game.new()
+	game.name = "Game"
+	game.lamps = lamps
+	game.doors = doors
+	game.props = props
+	game.nades = nades
+	add_child(game)
+	player.hud = hud
+	game.setup(player, hud, world)
+	player.game = game
+	hud.boot(game)
+	assist = _add(Assist.new(), "Assist") as Assist
+	assist.setup(game, player, hud)
+	bench = _add(Bench.new(), "Bench") as Bench
+	bench.game = game
+	bench.player = player
+	bench.hud = hud
+	hud.menu.bench = bench
+	storm = _add(Storm.new(), "Storm") as Storm
+	storm.setup(game, env)
+	storm.still = args.has("shot") and not args.has("strike")
+	var s: Dictionary = world.spawn
+	player.respawn(s["pos"], s["yaw"])
+	Settings.bus.changed.connect(func(k: String, _x: Variant) -> void: apply(k))
+	apply("")
+	if fell_back:
+		hud.toast("El motor «Ultra» no pudo arrancar en este móvil: se usa «Alta»", 5.0)
+	_options()
+	if args.has("test"):
+		var c := Checks.new()
+		c.main = self
+		add_child(c)
+		c.run(args["test"])
+	elif args.has("shot"):
+		await shot(args["shot"])
+
+func _add(n: Node, called: String) -> Node:
+	n.name = called
+	add_child(n)
+	return n
+
+## (checks) the player, the camera and the soldiers as the command line asks.
+func _options() -> void:
+	if args.has("at"):
+		var p := _nums(args["at"])
+		player.respawn(Vector3(p[0], 0.0, p[1]), p[2] if p.size() > 2 else player.yaw)
+	player.pitch = float(args.get("pitch", player.pitch))
+	if args.has("cam"):
+		cam = Camera3D.new()
+		cam.fov = 62.0
+		cam.near = 0.05
+		cam.far = 900.0
+		cam.cull_mask = player.cam.cull_mask
+		cam.compositor = player.cam.compositor
+		add_child(cam)
+		cam.current = true
+		var c := _nums(args["cam"])
+		cam.look_at_from_position(Vector3(c[0], c[1], c[2]), Vector3(c[3], c[4], c[5]), Vector3.UP)
+	if args.has("enemyat"):
+		for q in String(args["enemyat"]).split(";"):
+			var ea := _nums(q)
+			var e := game.debug_spawn(ea[0], ea[1])
+			if args.has("freeze"):
+				e.frozen = true
+	if args.has("noenemies"):
+		game.held_back = true
+	if args.has("aim"):
+		hud.aim = true
+	if args.has("crouch"):
+		player.crouch_on = true
+	if args.has("walk"):
+		var w := _nums(args["walk"])
+		player.force_move = Vector2(w[0], w[1])
+	if args.has("fire"):
+		hud.firing = true
+	if args.has("nohud"):
+		hud.visible = false
+	for n in String(args.get("hide", "")).split(",", false):
+		for c in find_children(n, "", true, false):
+			(c as Node3D).process_mode = Node.PROCESS_MODE_DISABLED
+			(c as Node3D).scale = Vector3.ONE * 0.0001
+	if args.has("fast"): # (a quick look at what the hands hold: no fog, no mirror)
+		env.volumetric_fog_enabled = false
+		env.ssr_enabled = false
+		env.ssao_enabled = false
+		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		env.ambient_light_energy = 6.0
+		env.tonemap_exposure = 2.0
+	if args.has("bare"): # (lookdev: no yard, a plain grey room)
+		world.visible = false
+		get_node("Rain").visible = false
+		get_node("Doors").visible = false
+		get_node("Props").visible = args.has("props")
+		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		env.volumetric_fog_enabled = false
+		env.ssr_enabled = false
+		env.ssao_enabled = false
+		env.fog_enabled = false
+		env.background_mode = Environment.BG_COLOR
+		env.background_color = Color(0.32, 0.34, 0.36)
+		env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+		env.ambient_light_color = Color(0.6, 0.65, 0.7)
+		env.ambient_light_energy = 0.7
+		var sun := DirectionalLight3D.new()
+		sun.rotation = Vector3(-0.8, 0.5 + player.yaw, 0)
+		sun.shadow_enabled = args.has("sunshadow")
+		add_child(sun)
+		(get_node("Post") as CanvasLayer).visible = false
+		_plain = true
+	if args.has("nossr"):
+		env.ssr_enabled = false
+	if args.has("nofog"):
+		env.volumetric_fog_enabled = false
+	if args.has("strike"):
+		storm._next = float(args["strike"]) * 0.05
+
+func _nums(s: String) -> PackedFloat64Array:
+	return PackedFloat64Array(Array(s.split(",")).map(func(x): return float(x)))
+
+func shot(path: String) -> void:
+	for i in int(args.get("frames", "30")):
+		await get_tree().process_frame
+		if args.has("times"):
+			print("frame ", i, " ", Time.get_ticks_msec())
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(path)
+	if args.has("mirrorshot"):
+		mirror.get_texture().get_image().save_png(path.replace(".png", "_mirror.png"))
+	print(">> meter ", meter.value if meter else INF, " exposure ", env.tonemap_exposure)
+	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method())
+	get_tree().quit()
+	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
+
+## The camera body's exposure (post.js): the metered light pulled to a dark night's grey,
+## slowly opening up into the dark, quicker to stop down for a flood.
+func _expose(dt: float) -> void:
+	if _plain:
+		env.tonemap_exposure = 1.0
+		return
+	var seen := meter.value if meter else INF
+	if seen == INF:
+		seen = _lum if _lum != INF else NIGHT
+	if _lum == INF or args.has("shot"):
+		_lum = seen
+	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
+	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(0.03) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
+	env.tonemap_exposure = pow(2.0, ev) * Air.UNIT * 1.6 * 0.34 * float(args.get("exposure", "1.0"))
+
+func _process(dt: float) -> void:
+	# this start has proved itself: the next may use the renderer the player chose
+	_ran += minf(dt, 0.2)
+	if not _proven and _ran > 12.0:
+		_proven = true
+		Quality.proven()
+	_expose(dt)
+	if air:
+		air.thick(Settings.v["clarity"], storm.swell)
+	var vm := player.vm
+	var third := player.third
+	_post_m.set_shader_parameter("scope", Settings.v["scopeBlur"] * smoothstep(0.55, 1.0, vm.aim) * vm.scope_share() * (1.0 - third) if not player.dead else 0.0)
+	_post_m.set_shader_parameter("scope_r", vm.scope_radius())
+
+func _notification(what: int) -> void:
+	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		if hud and game and Settings.kept and hud.playing() and not game.dead:
+			hud.menu.pause()
+		if what == NOTIFICATION_APPLICATION_PAUSED:
+			AudioServer.set_bus_mute(0, true)
+	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
+		AudioServer.set_bus_mute(0, false)
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST: # Android's back button
+		if hud:
+			hud.menu.back()
+
+# ------------------------------------------------------------------- the settings, applied
+func apply(k: String) -> void:
+	var v: Dictionary = Settings.v
+	var all := k == ""
+	if all or k in ["brightness", "clarity", "bloom"]:
+		var thin := 1.0 - 0.6 * (float(v["clarity"]) - 0.25)
+		env.fog_density = 0.012 * thin
+		mirror_env.fog_density = 0.006 * thin
+		env.glow_enabled = v["bloom"] > 0.01
+		env.glow_intensity = 0.6 * v["bloom"]
+		_post_m.set_shader_parameter("lift", v["clarity"])
+	if all or k == "resolution":
+		var r: float = v["resolution"]
+		get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if r < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
+		get_viewport().scaling_3d_scale = r
+	for p in [["sharpen", "sharpen"], ["grain", "grain"], ["wetLens", "wet"], ["vignette", "vig"], ["lens", "lens"]]:
+		_post_m.set_shader_parameter(p[1], v[p[0]])
+	Sfx.volume(v["volume"])
+	player.vm.sway = v["weaponSway"]
+	player.vm.sight = v["sight"]
+	player.vm.carry = v["carry"]
+	if k in ["primary", "secondary"]:
+		game.loadout()
+	if all or k in ["camo", "camo"]:
+		var c: Dictionary = Progress.CAMOS.get(v["camo"] if Progress.unlocked("camo", v["camo"]) else "none", {})
+		Looks.set_camo(c.get("cols", []), c.get("metal", 0.0))
+	if k == "quality":
+		Quality.write(v["quality"])
+
+# ------------------------------------------------------------------- the picture
+func _post() -> void:
+	var l := CanvasLayer.new()
+	l.name = "Post"
+	l.layer = 1
+	add_child(l)
+	var r := ColorRect.new()
+	r.set_anchors_preset(Control.PRESET_FULL_RECT)
+	r.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_post_m = ShaderMaterial.new()
+	_post_m.shader = preload("res://shaders/post.gdshader")
+	r.material = _post_m
+	l.add_child(r)
+	if args.has("nopost"):
+		l.visible = false
+
+func _sky_lights() -> void:
 	var sm: ShaderMaterial = env.sky.sky_material
+	sm.set_shader_parameter("deck", float(args.get("deck", str(1.0 / Air.UNIT))))
 	var mp := []
 	var mc := []
 	for l in world.lamp_list:
@@ -47,121 +328,7 @@ func _ready() -> void:
 	sm.set_shader_parameter("mast_count", mp.size())
 	sm.set_shader_parameter("mast_pos", mp)
 	sm.set_shader_parameter("mast_col", mc)
-	sm.set_shader_parameter("env_gain", float(args.get("envg", "2.5")))
-	print("world built in ", Time.get_ticks_msec() - t0, " ms")
-	if not args.has("norain"):
-		var rain := Node3D.new()
-		rain.set_script(preload("res://scripts/rain.gd"))
-		rain.name = "Rain"
-		add_child(rain)
-		rain.setup(mobile)
-	var mirror := preload("res://scripts/mirror.gd").new()
-	mirror.name = "Mirror"
-	add_child(mirror)
-	mirror.setup(world.ground_mat, 1.0) # the wet ground's reflection at full resolution
-	if args.has("nomirror") and world.ground_mat:
-		world.ground_mat.set_shader_parameter("mirror_on", 0.0)
-	if args.has("cam"):
-		cam = Camera3D.new()
-		cam.fov = 62.0
-		cam.near = 0.05
-		cam.far = 900.0
-		add_child(cam)
-		cam.current = true
-		var c: PackedFloat64Array = PackedFloat64Array(Array(args.cam.split(",")).map(func(s): return float(s)))
-		cam.look_at_from_position(Vector3(c[0], c[1], c[2]), Vector3(c[3], c[4], c[5]), Vector3.UP)
-	audio = Node.new()
-	audio.set_script(preload("res://scripts/audio.gd"))
-	audio.name = "Audio"
-	add_child(audio)
-	player = CharacterBody3D.new()
-	player.set_script(preload("res://scripts/player.gd"))
-	player.name = "Player"
-	player.mobile = mobile
-	player.audio = audio
-	add_child(player)
-	player.global_position = world.spawn.pos
-	player.yaw = world.spawn.yaw
-	if cam:
-		cam.current = true
-	var hud := CanvasLayer.new()
-	hud.set_script(preload("res://scripts/hud.gd"))
-	hud.mobile = mobile
-	hud.player = player
-	add_child(hud)
-	player.set_meta("spawn", world.spawn.pos)
-	if args.has("bakeanims"):
-		preload("res://scripts/enemy.gd").bake = true
-	game = Node3D.new()
-	game.set_script(preload("res://scripts/game.gd"))
-	game.name = "Game"
-	add_child(game)
-	game.audio = audio
-	game.setup(player, hud, world.solids)
-	hud.game = game
-	if args.has("enemyat"):
-		var ea: PackedFloat64Array = PackedFloat64Array(Array(args.enemyat.split(",")).map(func(s): return float(s)))
-		var de: Node = game.debug_spawn(Vector2(ea[0], ea[1]))
-		if args.has("freeze"):
-			de.set_meta("frozen", true)
-			de.rotation.y = de.yaw
-	if args.has("noenemies"):
-		game.set_process(false)
-	# checks: drive the player from the command line
-	player.aiming = args.has("aim")
-	player.crouching = args.has("crouch")
-	player.pitch = float(args.get("pitch", "0"))
-	if args.has("walk"):
-		var w: PackedFloat64Array = PackedFloat64Array(Array(args.walk.split(",")).map(func(s): return float(s)))
-		player.set_physics_process(true)
-		player.set_meta("force_move", Vector2(w[0], w[1]))
-	if args.has("fire"):
-		player.firing = true
-	if args.has("bakeanims"):
-		# anims/hero.json -> anims/hero.res (compressed) and anims/hero_meta.tres
-		var h: Node = player.hero
-		for n in h.library.get_animation_list():
-			h.library.get_animation(n).compress()
-		print("lib ", ResourceSaver.save(h.library, "res://anims/hero.res", ResourceSaver.FLAG_COMPRESS))
-		var m := JSONHolder.new()
-		m.data = h.meta
-		print("meta ", ResourceSaver.save(m, "res://anims/hero_meta.tres"))
-		var E = preload("res://scripts/enemy.gd")
-		for n in E.baked_library.get_animation_list():
-			E.baked_library.get_animation(n).compress()
-		print("soldier lib ", ResourceSaver.save(E.baked_library, "res://anims/soldier.res", ResourceSaver.FLAG_COMPRESS))
-		var m2 := JSONHolder.new()
-		m2.data = E.baked_meta
-		print("soldier meta ", ResourceSaver.save(m2, "res://anims/soldier_meta.tres"))
-		get_tree().quit()
-		OS.kill(OS.get_process_id())
-	if args.has("shot"):
-		await shot(args.shot)
-
-func shot(path: String) -> void:
-	for i in int(args.get("frames", "30")):
-		await get_tree().process_frame
-		print("frame ", i, " ", Time.get_ticks_msec())
-	await RenderingServer.frame_post_draw
-	if game and game.enemies.size() > 0 and args.has("enemyat"):
-		var e = game.enemies[0]
-		var hb: int = e._bone_like("CC_Base_Head")
-		print("ENEMY pos ", e.global_position, " vis ", e.visible, " alive ", e.alive, " hp ", e.hp, " downed ", e.downed, " kills ", game.kills, " mag ", player.mag, " head ", e.skel.global_transform * e.skel.get_bone_global_pose(hb).origin, " tilt ", e.tilt.transform, " skel scale ", e.skel.global_transform.basis.get_scale())
-		for z in e._zones:
-			print("  zone ", z[0].get_meta("zone"), " at ", z[0].global_position, " layer ", z[0].collision_layer, " shape ", z[4].shape)
-		var mz: Vector3 = player.hero.muzzle_xform().origin
-		var tgt: Vector3 = e.skel.global_transform * e.skel.get_bone_global_pose(e._bone_like("CC_Base_Spine02")).origin
-		var q := PhysicsRayQueryParameters3D.create(mz, mz + (tgt - mz).normalized() * 50.0, 1 | 16)
-		q.collide_with_areas = true
-		print("  ray muzzle->chest ", get_world_3d().direct_space_state.intersect_ray(q), " aimpoint ", player.aim_point(), " muzzle ", mz)
-		for mi in e.find_children("*", "MeshInstance3D", true, false):
-			if mi.visible and not mi.name.begins_with("LOD"):
-				print("  mesh ", mi.name, " aabb ", mi.get_aabb(), " gpos ", mi.global_position)
-				break
-	get_viewport().get_texture().get_image().save_png(path)
-	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name())
-	get_tree().quit()
-	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
+	sm.set_shader_parameter("env_gain", float(args.get("envg", "0.13")))
 
 func setup_environment() -> void:
 	env = Environment.new()
@@ -169,60 +336,62 @@ func setup_environment() -> void:
 	var sm := ShaderMaterial.new()
 	sm.shader = preload("res://shaders/sky.gdshader")
 	sky.sky_material = sm
-	sky.radiance_size = Sky.RADIANCE_SIZE_128
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = float(args.get("amb", "1.0"))
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	env.tonemap_exposure = float(args.get("exposure", "1.0"))
-	env.tonemap_white = 6.0
+	# (the curve of the web's camera, Hable's, fitted: post.js tt_tonemap)
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_white = 2.4
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
 	env.glow_bloom = 0.05
 	env.glow_hdr_threshold = 1.2
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.set_glow_level(0, 1.0)
 	env.set_glow_level(2, 1.0)
 	env.set_glow_level(4, 0.8)
-	env.fog_enabled = true
-	env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	env.fog_light_color = Color(0.09, 0.075, 0.065)
-	env.fog_density = 0.012
-	env.fog_sky_affect = 0.3
-	if mobile:
-		# no volumetric fog on phones: a brighter, warmer depth fog stands in for the
-		# lamps' glow in the rain, and a little more exposure
-		env.fog_light_color = Color(0.2, 0.15, 0.11)
-		env.fog_density = 0.02
-		env.fog_light_energy = 1.0
-		env.tonemap_exposure = float(args.get("exposure", "1.3"))
-		env.glow_intensity = 0.9
-	if not mobile:
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		# the air is a volume of its own (air.gd): nothing here but how it takes the light
 		env.volumetric_fog_enabled = true
-		env.volumetric_fog_density = float(args.get("fogd", "0.015"))
-		env.volumetric_fog_albedo = Color(0.85, 0.85, 0.85)
+		env.volumetric_fog_density = 0.0
+		env.volumetric_fog_albedo = Color.WHITE
 		env.volumetric_fog_anisotropy = 0.55
-		env.volumetric_fog_length = 120.0
-		env.volumetric_fog_ambient_inject = 0.2
+		env.volumetric_fog_length = 160.0
+		env.volumetric_fog_ambient_inject = 0.0
+		env.volumetric_fog_temporal_reprojection_amount = 0.85
 		env.ssr_enabled = true
-		env.ssr_max_steps = 48
-		env.sdfgi_enabled = args.has("sdfgi")
-		env.sdfgi_energy = 1.0
-		env.sdfgi_use_occlusion = true
+		env.ssr_max_steps = 64
 		env.ssao_enabled = true
 		env.ssao_radius = 1.2
 		env.ssao_intensity = 1.5
+		env.ssil_enabled = args.has("ssil")
+		env.sdfgi_enabled = args.has("sdfgi")
+		env.sdfgi_use_occlusion = true
+	else:
+		# «Alta»: that renderer has no volumetric fog; a fog by distance stands in for the
+		# lamps' glow in the rain
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		env.fog_light_color = Color(0.012, 0.0095, 0.0075)
+		env.fog_sky_affect = 0.5
+	# the wet ground's mirror draws the yard again: without what no puddle shows, and as the
+	# light it is (the camera's curve comes once, over the whole picture)
+	mirror_env = env.duplicate()
+	mirror_env.volumetric_fog_enabled = false
+	mirror_env.ssr_enabled = false
+	mirror_env.ssao_enabled = false
+	mirror_env.ssil_enabled = false
+	mirror_env.sdfgi_enabled = false
+	mirror_env.glow_enabled = false
+	mirror_env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
+	mirror_env.tonemap_exposure = 1.0
+	mirror_env.fog_enabled = true
+	mirror_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	mirror_env.fog_light_color = Color(0.012, 0.0095, 0.0075)
+	mirror_env.fog_sky_affect = 0.5
 	var we := WorldEnvironment.new()
 	we.environment = env
-	# a camera's own exposure, lagging the way the web version's metering did
-	var ca := CameraAttributesPractical.new()
-	ca.auto_exposure_enabled = args.has("autoexp")
-	ca.auto_exposure_speed = 0.6
-	ca.auto_exposure_scale = float(args.get("exp", "0.35"))
-	ca.auto_exposure_min_sensitivity = 50.0
-	ca.auto_exposure_max_sensitivity = 3200.0
-	we.camera_attributes = ca
 	add_child(we)

@@ -1,0 +1,895 @@
+class_name ViewModel
+extends Node3D
+## What the player sees of themselves in the first person (viewmodel.js): the soldier's
+## sleeves and gloves on the whole gun. It hangs from the camera and is drawn through a lens
+## of its own. The motion is springs, not clips: the gun trails a turn, bobs with the stride,
+## kicks into the shoulder and climbs; the bolt cycles, the trigger is pulled, the dust cover
+## flips. A reload is done by the left hand, step by step, and each step is told (`event`).
+
+signal event(name: String)
+
+const FOV_HIP := 62.0
+const FOV_AIM := 34.0
+const FOV_HOLO := 46.0
+const SCOPE_MAG := 3.6
+const EYE_RELIEF := 0.085
+const FLIP_HINGE := Vector3(0.013, 0.031, 0)
+const FLIP_ANGLE := -PI * 0.6
+const VM_LAYERS := 16
+const PUMP := {"start": 0.14, "back": 0.29, "hold": 0.33, "home": 0.47, "T": 0.52}
+const THROW_T := 1.1
+const RELEASE := 0.616
+const RT := {"x": -0.06, "y": 0.035, "z": -0.05, "roll": -0.4, "pitch": 0.12, "yaw": 0.45}
+const RT_P := {"x": -0.025, "y": 0.04, "z": 0.06, "roll": -0.25, "pitch": 0.3, "yaw": 0.25}
+const RT_S := {"x": -0.04, "y": 0.05, "z": -0.02, "roll": -0.75, "pitch": 0.12, "yaw": 0.3}
+const RELOAD := {"tac": {"T": 2.35, "release": 0.42, "pouch": 0.78, "seat": 1.42, "back": 1.62, "slap": -1.0}, "dry": {"T": 2.75, "release": 0.42, "pouch": 0.78, "seat": 1.42, "back": 1.95, "slap": 1.72}}
+const RELOAD_P := {"tac": {"T": 1.55, "release": 0.22, "pouch": 0.5, "seat": 1.02, "back": 1.2, "slap": -1.0}, "dry": {"T": 1.95, "release": 0.22, "pouch": 0.5, "seat": 1.02, "back": 1.62, "slap": 1.32}}
+const SHELL := {"first": 0.38, "each": 0.52, "rack": 0.55, "out": 0.3}
+const INSPECT := [[0.0, 0, 0, 0, 0, 0, 0], [0.55, -0.03, 0.03, 0.03, 0.1, -0.22, -0.7], [1.35, -0.028, 0.034, 0.035, 0.13, -0.28, -0.8],
+	[2.0, -0.02, 0.03, 0.03, 0.16, 0.22, 0.55], [2.6, -0.015, 0.032, 0.032, 0.2, 0.26, 0.62], [3.05, -0.01, 0.055, 0.04, 0.42, 0.05, -0.08], [3.6, 0, 0, 0, 0, 0, 0]]
+const POLE_R := Vector3(0.7, -1, 0.3)
+const POLE_L := Vector3(-0.15, -1, -0.35)
+const POLE_THROW := Vector3(0.9, -0.35, 0.5)
+const SPRINT := {"pos": Vector3(0.07, -0.12, -0.26), "yaw": 0.55, "pitch": -0.2, "roll": 0.3}
+const SH_AIM := Vector3(0.02, -0.12, 0.03)
+const P_HIP := {"pos": Vector3(0.075, -0.085, -0.41), "yaw": 0.07, "pitch": 0.06, "roll": -0.05, "sh": Vector3(0.0, -0.11, 0.06)}
+const P_SH_AIM := Vector3(0.0, -0.12, -0.03)
+const P_SPRINT := {"pos": Vector3(0.05, -0.17, -0.25), "yaw": 0.3, "pitch": -0.85, "roll": 0.25}
+
+static var CARRIES := [_carry_at(Vector3(0.09, -0.08, -0.255), 0.11, 0.04, -0.055), _carry_at(Vector3(0.12, -0.155, -0.31), 0.2, 0.02, -0.085),
+	_carry_at(Vector3(0.075, -0.11, -0.235), 0.16, 0.06, -0.12), _carry_at(Vector3(0.095, -0.135, -0.28), 0.3, -0.3, -0.14)]
+static var THROW_KEYS := [
+	[0.14, Rig.hand_frame(Vector3(-0.1, -1, -0.25), Vector3(-1, 0, 0.1), Vector3(0.17, -0.37, -0.2))],
+	[0.3, Rig.hand_frame(Vector3(-0.3, 0.5, -1), Vector3(-1, 0.35, 0.1), Vector3(0.09, -0.11, -0.3))],
+	[0.5, Rig.hand_frame(Vector3(0.1, 1, 0.3), Vector3(-0.35, 0.1, -1), Vector3(0.17, 0.01, -0.14))],
+	[RELEASE, Rig.hand_frame(Vector3(-0.05, 0.3, -1), Vector3(0, -1, -0.25), Vector3(0.08, -0.02, -0.47))],
+	[0.8, Rig.hand_frame(Vector3(-0.35, -0.6, -0.75), Vector3(-0.55, -0.15, 0.45), Vector3(-0.03, -0.27, -0.36))]]
+static var BALL := Rig.pose([[1.0, 1.15, 0.8], [1.05, 1.2, 0.85], [1.1, 1.2, 0.85], [1.15, 1.2, 0.8]], [0.55, 0.5, 0.4], 0.55)
+
+static func _carry_at(pos: Vector3, yaw: float, pitch: float, roll: float) -> Dictionary:
+	var sh := pos - Vector3(0.075, -0.11, -0.235) + Vector3(0.0, -0.1, 0.12)
+	sh.y = minf(sh.y, -0.1)
+	sh.z = maxf(sh.z, 0.1)
+	return {"pos": pos, "yaw": yaw, "pitch": pitch, "roll": roll, "sh": sh}
+
+var arms: Node3D
+var wrapper: Node3D
+var rig: Rig
+var arm_l: Rig.Arm
+var arm_r: Rig.Arm
+var _mid: Vector3
+var _hand_bones := {}
+var _cuffs := {}
+var _kits := {}
+var K := {} # the kit in the hands
+var gun: Node3D
+var parts := {}
+var fov := FOV_HIP
+var aim := 0.0
+var sight := 0
+var sight_k := 0.0
+var carry := 0
+var lowered := false
+var sway := 1.0
+
+var _nades := {}
+var _sprint := 0.0
+var _flash_t := 0.0
+var _reload := -1.0
+var _plan := {}
+var _stage := 0
+var _empty := false
+var _inspect := -1.0
+var _low := 0.0
+var _dry := 0.0
+var _bolt := 0.0
+var _bolt_t := 1.0
+var _dust := 0.0
+var _trigger := 0.0
+var _last_yaw := INF
+var _last_pitch := 0.0
+var _in_row := 0
+var _since := 9.0
+var _t := 0.0
+var _draw := 0.0
+var _crouch := 0.0
+var _rack := 0.0
+var _pump_t := -1.0
+var _pump := 0.0
+var _tip := 0.0
+var _cancel := -1.0
+var _cancel_tip := 0.0
+var _out_from := Transform3D.IDENTITY
+var _pending := ""
+var _holster := 0.0
+var _throw := -1.0
+var _throw_kind := "frag"
+var _mc := Transform3D.IDENTITY
+var _cy := {"pos": Vector3.ZERO, "yaw": 0.0, "pitch": 0.0, "roll": 0.0, "sh": Vector3.ZERO}
+var _kp := Vector3.ZERO
+var _kpv := Vector3.ZERO
+var _kr := Vector3.ZERO
+var _krv := Vector3.ZERO
+var _lag := Vector3.ZERO
+var _ip := Vector3.ZERO
+var _ipv := Vector3.ZERO
+var _ir := Vector3.ZERO
+var _irv := Vector3.ZERO
+var _drop_t := -1.0
+var _drop_v := Vector3.ZERO
+var _drop_w := Vector3.ZERO
+
+static func _ease(t: float) -> float:
+	return t * t * (3.0 - 2.0 * t)
+
+static func _seg(u: float, a: float, b: float) -> float:
+	return clampf((u - a) / (b - a), 0.0, 1.0)
+
+static func _smooth(x: float, a: float, b: float) -> float:
+	return _ease(clampf((x - a) / (b - a), 0.0, 1.0))
+
+static func fov_for(mag: float) -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(FOV_HIP / 2.0)) / mag))
+
+func _ready() -> void:
+	Weapons.boot()
+	arms = load("res://assets/fp_arms.glb").instantiate()
+	add_child(arms)
+	var scene := arms.find_child("Sketchfab_Scene", true, false) as Node3D
+	wrapper = scene.get_parent() as Node3D
+	rig = Rig.new(scene, wrapper, Rig.CC)
+	arm_l = _arm("L")
+	arm_r = _arm("R")
+	_mid = (rig.rest_p[rig.B["upL"]] + rig.rest_p[rig.B["upR"]]) * 0.5
+	for mi in arms.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		m.layers = VM_LAYERS
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.extra_cull_margin = 4.0
+		if m.skin:
+			m.custom_aabb = AABB(Vector3(-400, -400, -400), Vector3(800, 800, 800))
+		Looks.body(m, true)
+	var c: Dictionary = CARRIES[0]
+	for k in _cy:
+		_cy[k] = c[k]
+
+func _arm(side: String) -> Rig.Arm:
+	var a := rig.make_arm(Rig.CC, side)
+	var h := "h" + side + "_"
+	var ch := []
+	var fp := []
+	for f in ["index-finger", "middle-finger", "ring-finger", "pinky-finger"]:
+		ch.append(["phalanx-proximal", "phalanx-intermediate", "phalanx-distal"].map(func(n: String) -> int: return rig.bone(h + f + "-" + n)))
+		fp.append(rig.bone(h + f + "-metacarpal"))
+	var th := ["thumb-metacarpal", "thumb-phalanx-proximal", "thumb-phalanx-distal"].map(func(n: String) -> int: return rig.bone(h + n))
+	var wrist := rig.bone(h + "wrist")
+	a.fingers = ch
+	a.thumb = th
+	a.fparents = fp + [wrist]
+	a.thumb_ax = (rig.rest_p[th[2]] - rig.rest_p[th[0]]).cross(a.n0).normalized()
+	_hand_bones[side] = [wrist, rig.skel.get_bone_rest(wrist).basis.get_scale()]
+	var cuff := arms.find_child("cuff-" + side, true, false) as Node3D
+	if cuff:
+		_cuffs[side] = [cuff, cuff.scale]
+	return a
+
+func _hand_scale(k: float) -> void:
+	for s in _hand_bones:
+		rig.skel.set_bone_pose_scale(_hand_bones[s][0], _hand_bones[s][1] * k)
+	for s in _cuffs:
+		_cuffs[s][0].scale = _cuffs[s][1] * k
+
+func _place(at: Vector3) -> void:
+	wrapper.position = at - wrapper.transform.basis * _mid
+
+func _solve(side: String, hand: Transform3D, pole: Vector3, pose: PackedFloat32Array, after := Vector3.ZERO) -> void:
+	var arm := arm_l if side == "L" else arm_r
+	var to := wrapper.transform.affine_inverse()
+	var r := rig.solve(arm, to, rig.where(arm.S), hand, pole, pose)
+	if after == Vector3.ZERO:
+		return
+	# moved from where the hand ended up, not from where it was sent
+	var sm := to * rig.where(arm.S)
+	var short: Vector3 = (wrapper.transform.basis * (r[0] - sm)).normalized() * (r[2] - r[1]) * rig.unit
+	hand.origin += short + after
+	rig.solve(arm, to, rig.where(arm.S), hand, pole, pose)
+
+# ---------------------------------------------------------------- the guns
+func _held(n: Node3D) -> void:
+	for mi in n.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		m.layers = VM_LAYERS
+		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		m.extra_cull_margin = 4.0
+
+func _mag_holder(kit: Dictionary, p: Dictionary) -> Node3D:
+	var h := Node3D.new()
+	if kit["kind"] == "shotgun":
+		var c := Debris.case_visual("12")
+		c.position.y = 0.03
+		h.add_child(c)
+		Looks.hold(h)
+	elif p["mag"]:
+		var m := (p["mag"] as Node3D).duplicate() as Node3D
+		m.position -= kit["magCenter0"]
+		m.visible = true
+		h.add_child(m)
+	h.scale = Vector3.ONE * kit["scale"]
+	h.visible = false
+	add_child(h)
+	_held(h)
+	return h
+
+func prepare(ids: Array) -> void:
+	for id in ids:
+		_kit(id)
+
+func _kit(id: String) -> Dictionary:
+	if _kits.has(id):
+		return _kits[id]
+	var kit: Dictionary = Weapons.data[id].duplicate()
+	kit["id"] = id
+	var p := Weapons.make(id, true, true)
+	var g := Node3D.new()
+	g.name = "vm_" + id
+	var inner: Node3D = p["root"]
+	inner.scale = Vector3.ONE * kit["scale"]
+	inner.position = Vector3(0, 0, kit["def"].get("carryZ", 0.0)) if not kit["ar"] else Vector3.ZERO
+	g.add_child(inner)
+	kit["gun"] = g
+	kit["parts"] = p
+	var op := Optics.fit(p, kit)
+	for k in op:
+		Looks.vm_optics.append(op[k])
+	kit["optics"] = op
+	var flash := MuzzleFlash.new()
+	flash.suppressed = kit["ar"]
+	flash.size = float(kit["def"].get("flash", 0.75 if kit["kind"] == "pistol" else (1.5 if kit["kind"] == "shotgun" else 1.15))) / kit["scale"]
+	flash.vm = true
+	p["muzzle"].add_child(flash)
+	kit["flash"] = flash
+	kit["home"] = Transform3D(Basis.IDENTITY, kit["magCenter"])
+	kit["spare"] = _mag_holder(kit, p)
+	kit["falling"] = _mag_holder(kit, p) if kit["kind"] != "shotgun" else null
+	kit["plans"] = RELOAD_P if kit["kind"] == "pistol" else RELOAD
+	kit["rt"] = RT_P if kit["kind"] == "pistol" else (RT_S if kit["kind"] == "shotgun" else RT)
+	for n in ["trigger", "dust", "slide", "bolt", "scope"]:
+		if p[n]:
+			kit[n + "0"] = (p[n] as Node3D).transform
+	g.visible = false
+	add_child(g)
+	_held(g)
+	_kits[id] = kit
+	return kit
+
+func _use(id: String) -> void:
+	var kit := _kit(id)
+	if not K.is_empty():
+		K["gun"].visible = false
+		K["spare"].visible = false
+		if K["falling"]:
+			K["falling"].visible = false
+	K = kit
+	gun = kit["gun"]
+	parts = kit["parts"]
+	gun.visible = true
+	_hand_scale(kit["scale"])
+	_reload = -1.0
+	_empty = false
+	_bolt = 0.0
+	_rack = 0.0
+	_pump = 0.0
+	_pump_t = -1.0
+	_drop_t = -1.0
+	_plan = kit["plans"]["tac"]
+	_round(true)
+
+func _round(on: bool) -> void:
+	if parts.get("round"):
+		parts["round"].visible = on
+
+func set_weapon(id: String, instant := false) -> float:
+	if not K.is_empty() and K["id"] == id and _pending == "":
+		return 0.0
+	if K.is_empty() or instant:
+		_pending = ""
+		_use(id)
+		if instant:
+			_draw = 1.0
+		return 0.0
+	_pending = id
+	_reload = -1.0
+	_inspect = -1.0
+	return 0.22 + float(_kit(id)["drawT"])
+
+func weapon() -> String:
+	return _pending if _pending != "" else K["id"]
+
+func has_optic() -> bool:
+	return K["ar"]
+
+func reloading() -> bool:
+	return _reload >= 0.0
+
+func magnification() -> float:
+	if not K["ar"]:
+		return K["ironMag"]
+	return lerpf(SCOPE_MAG, tan(deg_to_rad(FOV_HIP / 2)) / tan(deg_to_rad(FOV_HOLO / 2)), _ease(sight_k))
+
+func scope_share() -> float:
+	return 1.0 - _ease(sight_k) if K["ar"] else (1.0 if K["scopeEye"] else 0.0)
+
+func _eye() -> Vector2: # the eyepiece: radius, relief
+	return Vector2(K["scopeEye"]["r"], K["scopeEye"]["relief"]) if K["scopeEye"] else Vector2(Weapons.RIFLE["scopeR"], EYE_RELIEF)
+
+## The eyepiece's radius on the picture (share of its half height) at the sight.
+func scope_radius() -> float:
+	var e := _eye()
+	return (e.x * 0.93 / e.y) / tan(deg_to_rad(fov / 2.0))
+
+## A point of the gun as drawn, where it stands in the world (this lens is not the world's).
+func to_world(n: Node3D, cam: Camera3D) -> Transform3D:
+	var v := cam.global_transform.affine_inverse() * n.global_transform
+	var k := tan(deg_to_rad(cam.fov / 2.0)) / tan(deg_to_rad(fov / 2.0))
+	v.origin = Vector3(v.origin.x * k, v.origin.y * k, v.origin.z)
+	return cam.global_transform * v
+
+func fire(last := false, lit := true) -> void:
+	var a := aim
+	_in_row = _in_row + 1 if _since < 0.25 else 0
+	_since = 0.0
+	var r: float = K["recoil"]
+	var pist: bool = K["kind"] == "pistol"
+	var h := (1.0 - a * 0.55) * sqrt(r) * (0.75 if pist else 1.0)
+	var hr := (1.0 - a * 0.55) * r * (1.25 if pist else 1.0)
+	_kpv += Vector3((randf() - 0.5) * 0.1, 0.12 + randf() * 0.05, 0.55 + randf() * 0.15) * h
+	var climb := minf(1.0, _in_row / 6.0)
+	_krv += Vector3(1.4 + randf() * 0.6, (randf() - 0.5) * (0.5 + climb * 0.9), (randf() - 0.5) * 1.6) * hr
+	if K["def"].get("action", "") == "pump":
+		_pump_t = -1.0 if last else 0.0
+	else:
+		_bolt_t = 0.0
+	_dust = maxf(_dust, 0.0001)
+	_trigger = 1.0
+	_flash_t = 0.05
+	K["flash"].shot(lit)
+	if last:
+		_empty = true
+		_round(false)
+	_inspect = -1.0
+
+func inspect() -> bool:
+	if _reload >= 0.0 or aim > 0.2 or _inspect >= 0.0 or _draw < 1.0:
+		return false
+	_inspect = 0.0
+	return true
+
+func throw_grenade(kind: String) -> void:
+	_throw = 0.0
+	_throw_kind = kind
+	_inspect = -1.0
+
+func dry_click() -> void:
+	_trigger = 1.0
+	_dry = 1.0
+	_krv.x += 0.25
+	_inspect = -1.0
+
+func start_reload(dry := false, shells := 1) -> float:
+	if _reload >= 0.0 or _pending != "":
+		return -1.0
+	_reload = 0.0
+	_stage = 0
+	_cancel = -1.0
+	if K["kind"] == "shotgun":
+		var n := maxi(1, shells)
+		var ins := []
+		for i in n:
+			ins.append(SHELL["first"] + i * SHELL["each"])
+		var last: float = ins[n - 1]
+		var rack: float = last + SHELL["rack"] if dry or _empty else -1.0
+		_plan = {"shotgun": true, "ins": ins, "last": last, "rack": rack, "slap": rack, "release": -1.0, "seat": -1.0, "T": (rack + 0.3 if rack > 0.0 else last + 0.12) + SHELL["out"]}
+	else:
+		_plan = K["plans"]["dry"] if dry or _empty else K["plans"]["tac"]
+	return _plan["T"]
+
+func cancel_reload() -> void:
+	if _reload < 0.0:
+		return
+	_out_from = _mc
+	_cancel_tip = _tip
+	_cancel = 0.0
+	_reload = -1.0
+
+func draw_up() -> void:
+	_draw = 0.0
+
+func refill() -> void:
+	_reload = -1.0
+	_empty = false
+	_bolt = 0.0
+	_round(true)
+
+# ---------------------------------------------------------------- the left hand's work
+static func _bow(t: Transform3D, k: float, x: float, y: float, z: float) -> Transform3D:
+	t.origin += Vector3(x, y, z) * sin(PI * k)
+	return t
+
+static var POUCH := Transform3D(Basis.from_euler(Vector3(0.5, 0.3, 0.4), EULER_ORDER_XYZ), Vector3(-0.16, -0.36, 0.12))
+
+func _mag_at(dy: float, dz: float, tilt: float) -> Transform3D:
+	var c: Vector3 = K["magCenter"]
+	var a: Vector3 = K["magAxis"]
+	return Transform3D(Basis(Vector3.RIGHT, tilt), Vector3(c.x, c.y - dy * a.y, c.z - dy * a.z - dz))
+
+## Returns [hand (gun space), new magazine, is it seen].
+func _reload_pose(u: float, to_gun: Transform3D) -> Array:
+	var P := _plan
+	var g: Dictionary = K["grip"]
+	var home: Transform3D = K["home"]
+	var on_mag: Transform3D = home * g["mag"]
+	var hand: Transform3D
+	var mag := home
+	if u < P["release"]:
+		return [Rig.mix_x(g["L"], on_mag, _ease(_seg(u, 0.05, P["release"] - 0.04))), mag, false]
+	if u < P["pouch"]:
+		var k := _ease(_seg(u, P["release"], P["pouch"]))
+		return [_bow(Rig.mix_x(on_mag, to_gun * POUCH, k), k, -0.035, -0.02, 0.02), mag, false]
+	if u < P["seat"]:
+		var k1 := _ease(_seg(u, P["pouch"], P["seat"] - 0.22))
+		var k2 := _ease(_seg(u, P["seat"] - 0.22, P["seat"]))
+		var under := _mag_at(0.1, 0.0, 0.0) if K["kind"] == "pistol" else _mag_at(0.11, 0.015, 0.22)
+		var inv: Transform3D = (g["mag"] as Transform3D).affine_inverse()
+		mag = _bow(Rig.mix_x(to_gun * POUCH * inv, under, k1), k1, -0.05, -0.025, -0.02)
+		if k2 > 0.0:
+			mag = Rig.mix_x(under, home, k2)
+		return [mag * g["mag"], mag, true]
+	if P["slap"] > 0.0 and u < P["back"]:
+		var k := _ease(_seg(u, P["seat"] + 0.05, P["slap"]))
+		var k2 := _ease(_seg(u, P["slap"] + 0.02, P["back"]))
+		hand = _bow(Rig.mix_x(on_mag, K["slap"], k), k, -0.02, 0.012, 0.0)
+		if K["kind"] == "pistol":
+			var pull := sin(PI * _seg(u, P["slap"], P["slap"] + 0.2))
+			hand.origin.z += K["travel"] * K["scale"] * pull
+			_rack = pull
+		if k2 > 0.0:
+			hand = _bow(Rig.mix_x(K["slap"], g["L"], k2), k2, -0.03, -0.02, 0.0)
+		return [hand, mag, false]
+	var from: Transform3D = K["slap"] if P["slap"] > 0.0 else on_mag
+	if P["slap"] < 0.0:
+		from.origin.y -= 0.007 * sin(PI * _seg(u, P["seat"] + 0.03, P["seat"] + 0.17))
+	var k := _ease(_seg(u, P["back"] - 0.15 if P["slap"] > 0.0 else P["seat"] + 0.17, P["back"] + (0.25 if P["slap"] > 0.0 else 0.12)))
+	return [_bow(Rig.mix_x(from, g["L"], k), k, -0.025, -0.03, 0.0), mag, false]
+
+func _shell_pose(u: float, to_gun: Transform3D) -> Array:
+	var P := _plan
+	var g: Dictionary = K["grip"]
+	var port: Transform3D = K["portHand"]
+	var vest := to_gun * POUCH
+	var ins: Array = P["ins"]
+	var E: float = SHELL["each"]
+	var show := false
+	var hand := port
+	if u < ins[0] - E * 0.6:
+		hand = Rig.mix_x(g["L"], vest, _ease(_seg(u, 0.03, ins[0] - E * 0.6)))
+	elif u < P["last"] + 0.12:
+		var i := 0
+		while i < ins.size() - 1 and u > ins[i] + 0.12:
+			i += 1
+		var t: float = ins[i]
+		if u < t:
+			var k := _ease(_seg(u, t - E * 0.6, t))
+			hand = _bow(Rig.mix_x(vest, port, k), k, -0.04, -0.01, 0.01)
+			show = true
+		else:
+			var k := _seg(u, t, t + 0.12)
+			hand.origin.y += 0.018 * sin(PI * minf(1.0, k * 1.6))
+			hand.origin.z -= 0.01 * k
+			show = k < 0.35
+			if i < ins.size() - 1:
+				var k2 := _ease(_seg(u, t + 0.12, ins[i + 1] - E * 0.6))
+				if k2 > 0.0:
+					hand = Rig.mix_x(port, vest, k2)
+					show = false
+	elif P["rack"] > 0.0 and u < P["rack"] + 0.3:
+		var k := _ease(_seg(u, P["last"] + 0.12, P["rack"]))
+		hand = _bow(Rig.mix_x(port, K["slap"], k), k, 0.02, 0.03, 0.0)
+		var pull := sin(PI * _seg(u, P["rack"] - 0.02, P["rack"] + 0.16))
+		hand.origin.z += K["travel"] * K["scale"] * pull
+		_rack = maxf(_rack, pull)
+	else:
+		var from: Transform3D = K["slap"] if P["rack"] > 0.0 else port
+		var k := _ease(_seg(u, P["rack"] + 0.3 if P["rack"] > 0.0 else P["last"] + 0.12, P["T"]))
+		hand = _bow(Rig.mix_x(from, g["L"], k), k, -0.02, -0.02, 0.0)
+	return [hand, hand * Transform3D(Basis.IDENTITY, Vector3(0.004, 0.083, 0.018)), show]
+
+func _throw_hand(t: float, from: Transform3D) -> Transform3D:
+	var keys := [[0.0, from]] + THROW_KEYS + [[THROW_T, from]]
+	var i := 0
+	while i < keys.size() - 2 and t > keys[i + 1][0]:
+		i += 1
+	var u := clampf((t - keys[i][0]) / (keys[i + 1][0] - keys[i][0]), 0.0, 1.0)
+	u = u * u * u if keys[i + 1][0] == RELEASE else _ease(u)
+	return Rig.mix_x(keys[i][1], keys[i + 1][1], u)
+
+func _nade(kind: String) -> Node3D:
+	if not _nades.has(kind):
+		var g := Grenades.model(kind)
+		g.visible = false
+		add_child(g)
+		_held(g)
+		Looks.hold(g)
+		_nades[kind] = g
+	return _nades[kind]
+
+func _tell(name: String) -> void:
+	event.emit(name)
+
+func _step(name: String, i: int, t: float) -> void:
+	if _stage >= i or _reload < t:
+		return
+	_stage = i
+	_tell(name)
+	match name:
+		"release":
+			_kpv.y += 0.25
+			_krv.z += 0.5
+			_drop_mag()
+		"seat":
+			_kpv.y += 0.7
+			_krv.x += 1.1
+			_krv.z -= 0.4
+			_round(true)
+		"slap":
+			_kpv.x += 0.45
+			_krv.z -= 1.2
+			_krv.y += 0.4
+			_bolt_t = 0.5
+			_empty = false
+			_bolt = 0.0
+
+func _drop_mag() -> void:
+	var f: Node3D = K["falling"]
+	if f == null or parts["mag"] == null:
+		return
+	f.transform = gun.transform * K["home"]
+	f.scale = Vector3.ONE * K["scale"]
+	f.visible = true
+	_drop_v = gun.quaternion * Vector3(-0.15, -0.9, 0.2)
+	_drop_w = Vector3(2.0 + randf(), (randf() - 0.5) * 2.0, 1.5)
+	_drop_t = 0.0
+
+# ---------------------------------------------------------------- every frame
+## o: { aiming, speed, phase, running, crouch, fwd, side, accel }
+func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
+	_t += dt
+	_since += dt
+	var ar: bool = K["ar"]
+	var speed: float = o["speed"]
+	var phase: float = o["phase"]
+	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 else 0.0
+	aim = move_toward(aim, want, dt / (0.21 if want > 0.0 else 0.17))
+	var a := _ease(aim)
+	var run := 1.0 if o["running"] and speed > 3.0 and _reload < 0.0 else 0.0
+	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
+	# the flip mount
+	sight_k = move_toward(sight_k, float(sight), dt / 0.32)
+	var fk := _ease(sight_k) if ar else 0.0
+	if ar:
+		var q := Basis(Vector3.BACK, FLIP_ANGLE * (fk + sin(fk * PI) * 0.06))
+		parts["scope"].transform = Transform3D(q, FLIP_HINGE - q * FLIP_HINGE) * K["scope0"]
+	var aim_fov: float = lerpf(FOV_AIM, FOV_HOLO, fk) if ar else K["fovAim"]
+	fov = lerpf(FOV_HIP, aim_fov, a)
+	var op: Dictionary = K["optics"]
+	if op.has("eye"):
+		op["eye"].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) * (1.0 - fk))
+		if op.has("obj"):
+			op["obj"].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) * (1.0 - fk))
+	if op.has("holo"):
+		op["holo"].set_shader_parameter("aim", _smooth(aim, 0.45, 1.0) * fk)
+	# the carry
+	var c: Dictionary = P_HIP if K["kind"] == "pistol" else CARRIES[carry]
+	var ck := 1.0 - exp(-dt / 0.16)
+	for n in _cy:
+		_cy[n] = _cy[n].lerp(c[n], ck) if _cy[n] is Vector3 else lerpf(_cy[n], c[n], ck)
+	_crouch += (o["crouch"] - _crouch) * (1.0 - exp(-dt / 0.12))
+	# how fast the view turns: the gun trails it
+	var e := cam.global_transform.basis.get_euler(EULER_ORDER_YXZ)
+	if _last_yaw == INF:
+		_last_yaw = e.y
+		_last_pitch = e.x
+	var dy := wrapf(e.y - _last_yaw, -PI, PI)
+	var dp := e.x - _last_pitch
+	_last_yaw = e.y
+	_last_pitch = e.x
+	var inv := 1.0 / dt if dt > 0.0 else 0.0
+	var lt := Vector3(clampf(-dp * inv * 0.03, -0.09, 0.09), clampf(-dy * inv * 0.035, -0.11, 0.11), clampf(dy * inv * 0.02, -0.06, 0.06)) * (1.0 - a * 0.75)
+	_lag = _lag.lerp(lt, 1.0 - exp(-dt / 0.06))
+	var ak := 1.0 - a * 0.7
+	var inw := Vector3(-o["side"] * 0.009, -absf(o["fwd"]) * 0.0025 - absf(o["side"]) * 0.0015, o["fwd"] * 0.005 - o["accel"] * 0.0016) * ak
+	var inr := Vector3(o["accel"] * 0.004, 0, o["side"] * 0.028) * ak
+	var n := maxi(1, ceili(dt / 0.008))
+	var h := dt / n
+	for i in n:
+		_spring_kick(h)
+		var w1 := 2.1 * TAU
+		_ipv += (_ip - inw) * (-w1 * w1 * h) - _ipv * (2.0 * 0.45 * w1 * h)
+		_ip += _ipv * h
+		var w2 := 1.8 * TAU
+		_irv += (_ir - inr) * (-w2 * w2 * h) - _irv * (2.0 * 0.5 * w2 * h)
+		_ir += _irv * h
+	# a switch: the one in the hands goes down first
+	if _pending != "":
+		_holster = minf(1.0, _holster + dt / 0.22)
+		if _holster >= 1.0:
+			_use(_pending)
+			_pending = ""
+			_holster = 0.0
+			_draw = 0.0
+			ar = K["ar"]
+	_draw = minf(1.0, _draw + dt / float(K["drawT"]))
+	var dr := maxf(1.0 - _ease(_draw), _ease(_holster) if _pending != "" else 0.0)
+	# hip to sight, sprint, stride, breath
+	var S: Dictionary = P_SPRINT if K["kind"] == "pistol" else SPRINT
+	var qp: Vector3
+	var q_pitch := 0.0
+	if ar:
+		var oc: Vector3 = Weapons.RIFLE["ocular"]
+		var ho: Vector3 = Weapons.RIFLE["holo"]
+		qp = Vector3(-oc.x, -oc.y, -EYE_RELIEF - oc.z).lerp(Vector3(-ho.x, -ho.y, -EYE_RELIEF - 0.075 - oc.z), fk)
+	else:
+		qp = K["aim"]["pos"]
+		q_pitch = K["aim"]["pitch"]
+	var pos: Vector3 = (_cy["pos"] as Vector3).lerp(qp, a)
+	var pitch: float = lerpf(_cy["pitch"], q_pitch, a)
+	var yaw: float = lerpf(_cy["yaw"], 0.0, a)
+	var roll: float = lerpf(_cy["roll"], 0.0, a)
+	var sp := _ease(_sprint)
+	pos = pos.lerp(S["pos"], sp)
+	pitch = lerpf(pitch, S["pitch"], sp)
+	yaw = lerpf(yaw, S["yaw"], sp)
+	roll = lerpf(roll, S["roll"], sp)
+	var move := minf(1.0, speed / 2.3)
+	var amp := move * (1.0 - a * 0.8) * (1.0 + sp * 0.8) * sway
+	if sp > 0.01:
+		var pump := sin(phase * 0.5) * sp * sway
+		var beat := absf(sin(phase * 0.5)) * sp * sway
+		pos += Vector3(pump * 0.022, beat * 0.016 - 0.008 * sp, -beat * 0.012)
+		yaw += pump * 0.09
+		roll += pump * 0.12
+		pitch += beat * 0.05
+	if _crouch > 0.001:
+		var cr := _crouch * (1.0 - a)
+		pos.y -= 0.012 * cr
+		pos.z += 0.015 * cr
+		roll -= 0.06 * cr
+		pitch += 0.03 * cr
+	pos.x += sin(phase * 0.5) * 0.009 * amp
+	pos.y += -absf(cos(phase * 0.5)) * 0.011 * amp + 0.004 * amp
+	var land := pow(maxf(0.0, -cos(phase)), 6.0) * amp
+	pos.y -= land * 0.005
+	pitch -= land * 0.012
+	roll += sin(phase * 0.5) * 0.025 * amp
+	yaw += sin(phase * 0.5) * 0.012 * amp
+	var br := (1.0 - a * 0.75) * (1.0 - move)
+	pitch += sin(_t * 1.3) * 0.006 * br + sin(_t * 0.47) * 0.003 * (1.0 - 0.6 * a)
+	yaw += sin(_t * 0.9 + 1.3) * 0.004 * br
+	pos.y += sin(_t * 1.3) * 0.0015 * br
+	pos += _kp * 0.075
+	pitch += _kr.x * 0.06 + _lag.x
+	yaw += _kr.y * 0.03 + _lag.y
+	roll += _kr.z * 0.03 + _lag.z
+	pos.x += _lag.y * 0.09 * (1.0 - a * 0.8)
+	pos.y += _lag.x * 0.07 * (1.0 - a * 0.8)
+	pos += _ip
+	pitch += _ir.x
+	roll += _ir.z
+	var idle := (1.0 - move) * (1.0 - a * 0.8)
+	pos.x += (sin(_t * 0.61) * 0.6 + sin(_t * 1.37 + 2.0) * 0.4) * 0.0018 * idle
+	roll += sin(_t * 0.43 + 1.0) * 0.006 * idle
+	pos.y -= dr * 0.2
+	pos.x += dr * 0.04
+	pitch -= dr * 0.7
+	roll += dr * 0.6
+	yaw += dr * 0.3
+	# ---- the reload
+	var mag_show := true
+	var spare_show := false
+	var rt: Dictionary = K["rt"]
+	if _reload >= 0.0:
+		_reload += dt
+		var u := _reload
+		var R := _plan
+		var ti := _seg(u, 0.0, 0.34)
+		var tin := 1.0 - pow(1.0 - ti, 3.0) * (1.0 + 2.2 * ti) + sin(PI * ti) * 0.06 if ti < 1.0 else 1.0
+		_tip = minf(1.08, tin) * (1.0 - _ease(_seg(u, R["T"] - 0.5, R["T"])))
+		pos += Vector3(rt["x"], rt["y"], rt["z"]) * _tip
+		roll += rt["roll"] * _tip
+		pitch += rt["pitch"] * _tip
+		yaw += rt["yaw"] * _tip
+		pos.y += 0.006 * maxf(0.0, 1.0 - absf(u - R["seat"]) / 0.06)
+		var slap := maxf(0.0, 1.0 - absf(u - R["slap"]) / 0.05) if R["slap"] > 0.0 else 0.0
+		pos.x += 0.006 * slap
+		roll -= 0.05 * slap
+		if R.has("shotgun"):
+			var ins: Array = R["ins"]
+			while _stage < ins.size() and u >= ins[_stage] + 0.04:
+				_stage += 1
+				_tell("shell")
+				_kpv.y += 0.3
+				_krv.x += 0.4
+			if R["rack"] > 0.0 and _stage == ins.size() and u >= R["rack"] + 0.12:
+				_stage += 1
+				_tell("slap")
+				_kpv.z += 0.4
+				_krv.z -= 0.6
+				_empty = false
+				_bolt = 0.0
+		else:
+			_step("release", 1, R["release"])
+			_step("pouch", 2, R["pouch"])
+			_step("seat", 3, R["seat"])
+			if R["slap"] > 0.0:
+				_step("slap", 4, R["slap"])
+			mag_show = u >= R["seat"] or u < R["release"]
+		if u >= R["T"]:
+			_reload = -1.0
+			_tell("done")
+	if _cancel >= 0.0:
+		_cancel += dt
+		var k := _cancel_tip * (1.0 - _ease(_seg(_cancel, 0.0, 0.22)))
+		pos += Vector3(rt["x"], rt["y"], rt["z"]) * k
+		roll += rt["roll"] * k
+		pitch += rt["pitch"] * k
+		yaw += rt["yaw"] * k
+		if _cancel > 0.22:
+			_cancel = -1.0
+	# ---- a look at it
+	if _inspect >= 0.0:
+		_inspect += dt
+		if _inspect >= INSPECT[-1][0] or a > 0.15 or sp > 0.3 or _reload >= 0.0:
+			_inspect = -1.0
+		else:
+			var i := 1
+			while i < INSPECT.size() - 1 and INSPECT[i][0] < _inspect:
+				i += 1
+			var k := _ease(_seg(_inspect, INSPECT[i - 1][0], INSPECT[i][0]))
+			var v := []
+			for j in range(1, 7):
+				v.append(lerpf(INSPECT[i - 1][j], INSPECT[i][j], k))
+			pos += Vector3(v[0], v[1], v[2])
+			pitch += v[3]
+			yaw += v[4]
+			roll += v[5]
+	# ---- nothing left to fire: it hangs low
+	_low += ((1.0 - a if lowered else 0.0) - _low) * (1.0 - exp(-dt / 0.35))
+	pos.y -= 0.025 * _low
+	pos.z += 0.02 * _low
+	pitch -= 0.3 * _low
+	yaw += 0.18 * _low
+	roll -= 0.12 * _low
+	# ---- a grenade: the gun drops away in the left hand
+	var thw := 0.0
+	if _throw >= 0.0:
+		_throw += dt
+		if _throw >= THROW_T:
+			_throw = -1.0
+			for g in _nades.values():
+				g.visible = false
+		else:
+			thw = _ease(minf(1.0, _throw / 0.2)) * (1.0 - _ease(maxf(0.0, (_throw - 0.86) / (THROW_T - 0.86))))
+			pos += Vector3(-0.06, -0.1, 0.02) * thw
+			pitch -= 0.38 * thw
+			yaw += 0.2 * thw
+			roll += 0.35 * thw
+	# ---- a pump gun worked after the shot
+	_pump = 0.0
+	if _pump_t >= 0.0:
+		var t0 := _pump_t
+		_pump_t += dt
+		var t := _pump_t
+		if _reload >= 0.0 or t >= PUMP["T"]:
+			_pump_t = -1.0
+		else:
+			if t0 < PUMP["back"] and t >= PUMP["back"]:
+				_tell("pumpBack")
+			if t0 < PUMP["home"] and t >= PUMP["home"]:
+				_tell("pumpFwd")
+			if t < PUMP["start"]:
+				_pump = 0.0
+			elif t < PUMP["back"]:
+				_pump = _ease(_seg(t, PUMP["start"], PUMP["back"]))
+			elif t < PUMP["hold"]:
+				_pump = 1.0
+			elif t < PUMP["home"]:
+				_pump = 1.0 - _ease(_seg(t, PUMP["hold"], PUMP["home"]))
+			var w := sin(PI * _seg(t, PUMP["start"], PUMP["T"]))
+			roll -= 0.06 * w * (1.0 - aim * 0.6)
+			pitch -= 0.025 * _pump
+			pos.z += 0.008 * _pump
+	_dry = maxf(0.0, _dry - dt * 6.0)
+	pitch += _dry * _dry * 0.012
+
+	var rm := Transform3D(Basis(Rig.eul(pitch, yaw, roll)), pos)
+	gun.transform = rm
+	# ---- its own parts
+	_bolt_t = minf(1.0, _bolt_t + dt / 0.075)
+	var cyc := _bolt_t / 0.4 if _bolt_t < 0.4 else (1.0 - (_bolt_t - 0.4) / 0.6 if _bolt_t < 1.0 else 0.0)
+	_bolt = 1.0 if _empty and _bolt_t >= 0.4 else cyc
+	_trigger = maxf(0.0, _trigger - dt / 0.06)
+	if ar:
+		parts["bolt"].position.z = K["bolt0"].origin.z + 0.068 * _bolt
+		parts["trigger"].transform = K["trigger0"] * Transform3D(Basis(Vector3.RIGHT, -0.25 * _trigger))
+		if _dust > 0.0:
+			_dust = minf(1.0, _dust + dt / 0.05)
+		parts["dust"].transform = K["dust0"] * Transform3D(Basis(Vector3.BACK, -1.9 * _ease(_dust)))
+	elif parts["slide"]:
+		parts["slide"].position.z = K["slide0"].origin.z + K["travel"] * maxf(_bolt, maxf(_rack, _pump))
+	K["flash"].show_for(_flash_t)
+	_flash_t = maxf(0.0, _flash_t - dt)
+	# ---- the arms
+	var sh: Vector3 = (_cy["sh"] as Vector3).lerp(P_SH_AIM if K["kind"] == "pistol" else SH_AIM, a)
+	sh.y -= 0.03 * sp
+	_place(sh)
+	var KP: Dictionary = K["poses"]
+	var right: Transform3D = rm * K["grip"]["R"]
+	if _throw >= 0.0:
+		var t := _throw
+		var th := _throw_hand(t, right)
+		var fist := Rig.mix_pose(Rig.CURL_OPEN, BALL, _ease(_seg(t, 0.1, 0.2)))
+		var p := Rig.mix_pose(KP["R"], fist, _ease(minf(1.0, t / 0.1))) if t < RELEASE else Rig.mix_pose(Rig.CURL_OPEN, KP["R"], _ease(maxf(0.0, (t - 0.85) / (THROW_T - 0.85))))
+		_solve("R", th, POLE_R.lerp(POLE_THROW, thw), p)
+		var g := _nade(_throw_kind)
+		g.visible = t > 0.12 and t < RELEASE
+		if g.visible:
+			var s: float = K["scale"]
+			g.transform = th * Transform3D(Basis.IDENTITY, Vector3(0.006, 0.045, 0.038) * s)
+			g.scale = Vector3.ONE * s
+	else:
+		_solve("R", right, POLE_R, Rig.mix_pose(KP["R"], KP["Rfire"], _trigger))
+	_rack = 0.0
+	if _reload >= 0.0:
+		var to_gun := rm.affine_inverse()
+		var shot: bool = _plan.has("shotgun")
+		var r := _shell_pose(_reload, to_gun) if shot else _reload_pose(_reload, to_gun)
+		_mc = r[0]
+		spare_show = r[2]
+		var on: bool = (spare_show or _reload < _plan["last"]) if shot else (_reload > _plan["release"] - 0.1 and _reload < _plan["seat"] + 0.05)
+		_solve("L", rm * _mc, POLE_L, KP["Lmag"] if on else KP["L"])
+		if spare_show:
+			K["spare"].transform = rm * r[1]
+			K["spare"].scale = Vector3.ONE * K["scale"]
+	elif _cancel >= 0.0:
+		_solve("L", rm * Rig.mix_x(_out_from, K["grip"]["L"], _ease(_seg(_cancel, 0.0, 0.22))), POLE_L, KP["L"])
+	else:
+		_solve("L", rm * K["grip"]["L"], POLE_L, KP["L"], rm.basis * Vector3(0, 0, K["travel"] * K["scale"] * _pump) if _pump > 0.0 else Vector3.ZERO)
+	if parts["mag"]:
+		parts["mag"].visible = mag_show
+	K["spare"].visible = spare_show
+	# ---- the old magazine falls: out of sight it goes on in the world
+	if _drop_t >= 0.0:
+		var f: Node3D = K["falling"]
+		_drop_t += dt
+		_drop_v.y -= 9.8 * dt
+		f.position += _drop_v * dt
+		f.rotate_object_local(_drop_w.normalized(), _drop_w.length() * dt)
+		if _drop_t > 0.3:
+			f.visible = false
+			_drop_t = -1.0
+			var xf := to_world(f, cam)
+			Debris.I.magazine(parts["mag"], xf, cam.global_transform.basis * _drop_v)
+	# ---- its lens, and the cone of the scope through what stands ahead of it
+	var cut := Vector4.ZERO
+	if scope_share() > 0.5 and aim > 0.5:
+		var ec: Vector3 = Weapons.RIFLE["ocular"] if ar else Weapons.v3(K["def"]["scope"]["ocular"]) * K["scale"] + Vector3(0, 0, K["def"].get("carryZ", 0.0))
+		var ev := rm * ec
+		cut = Vector4(ev.x, ev.y, ev.z, _eye().x * 0.97 * _smooth(aim, 0.5, 0.9))
+	Looks.lens(fov, cut)
+
+func _spring_kick(h: float) -> void:
+	var w := 4.2 * TAU
+	_kpv += _kp * (-w * w * h) - _kpv * (2.0 * w * h)
+	_kp += _kpv * h
+	w = 3.4 * TAU
+	_krv += _kr * (-w * w * h) - _krv * (2.0 * w * h)
+	_kr += _krv * h

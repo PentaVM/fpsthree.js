@@ -10,10 +10,8 @@ func _initialize() -> void:
 	w.name = "World"
 	w.portable = true
 	w.compress_meshes = not OS.get_cmdline_user_args().has("--raw")
-	w.LIGHT_DIV = 60.0
-	w.VFOG = 0.3
 	root.add_child(w)
-	w.build(false)
+	w.build()
 	w.set_meta("spawn", w.spawn)
 	w.set_meta("solids", w.solids)
 	w.set_meta("lamp_list", w.lamp_list)
