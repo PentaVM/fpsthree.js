@@ -727,6 +727,51 @@ func seq() -> void:
 		undo.call()
 	say("meter", main.meter.value if main.meter else 0.0, main.env.tonemap_exposure)
 
+## The same smoke, drops, sparks and stains every time, held still, and what they cost to draw:
+## --do=near (a long burst's smoke before the lens),cloud,stain
+func still() -> void:
+	main.hud.visible = false
+	main.storm.still = true
+	Settings.put("view", 0)
+	P.third = 0.0
+	await frames(6)
+	var vp: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var f := Vector3(-sin(P.yaw), 0, -cos(P.yaw))
+	var side := Vector3(-f.z, 0, f.x)
+	Fx.I.process_mode = Node.PROCESS_MODE_DISABLED
+	for d in String(main.args.get("do", "none,near,cloud,stain")).split(","):
+		seed(7)
+		Fx.I.clear()
+		var o := P.eye()
+		match d:
+			"near":
+				for i in 22:
+					Fx.I.muzzle_smoke(o + f * randf_range(0.7, 1.1) + side * randf_range(0.0, 0.3) + Vector3(0, randf_range(-0.12, 0.12), 0), f, 1.0)
+					Fx.I.puffs[-1].age = Fx.I.puffs[-1].life * i / 22.0
+			"cloud":
+				for i in 30:
+					var q := Fx.I.puff(o + f * randf_range(4, 9) + side * randf_range(-4, 4) + Vector3(0, randf_range(-1.5, 1.5), 0), Vector3.ZERO, 0.6, randf_range(2.4, 4.2), Vector3(0.5, 0.48, 0.46), 0.8, 6.0)
+					q.age = randf_range(0.5, 4.0)
+			"clean", "stain":
+				P.pitch = -0.75
+				if d == "clean":
+					await frames(2)
+					o = P.eye()
+				for i in (60 if d == "stain" else 0):
+					Fx.I.decal(Fx.K_BLOOD, Vector3(o.x, 0, o.z) + f * randf_range(0.9, 2.6) + side * randf_range(-1.1, 1.1), Vector3.UP, randf_range(0.1, 0.28))
+				if d == "stain":
+					Fx.I.pool(Vector3(o.x, 0, o.z) + f * 1.9)
+				Fx.I._decal_mat.set_shader_parameter("now", Fx.I._t + 20.0)
+		Fx.I._do_puffs(0.0)
+		await frames(3)
+		var g := 0.0
+		for i in 3:
+			await get_tree().process_frame
+			g += RenderingServer.viewport_get_measured_render_time_gpu(vp) / 3.0
+		say(d, "gpu %.0f ms" % g)
+		await snap(d)
+
 ## What burns, in the yard's own light: --do=fire,fpfire,blast,smoke,strike,enemy
 func fxlook() -> void:
 	main.get_node("Storm").still = true

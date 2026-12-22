@@ -48,7 +48,7 @@ func setup(world: Node3D) -> void:
 	work.shadow_enabled = true
 	add_child(work)
 	Weigh.add(work)
-	Rain.sparks.append(work)
+	Lit.sparks.append(work)
 
 func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:
 	var lw := W / 2 - 0.04

@@ -1,14 +1,41 @@
 // What a fight writes on the yard: bullet holes in painted steel (a punched
 // hole, its bright torn lip, chipped paint, soot), craters in wet concrete,
 // blood that the rain spreads and thins, a frag's scorch. All of it drawn from
-// each one's own seed, so no two are alike and none ever shows a pixel.
+// each one's own seed, so no two are alike and none ever shows a pixel. Its chance
+// comes ready made in two small tables (fx.gd), and the floods' light, with their shadow,
+// from its corners (six.gdshaderinc): in the dark blood is dark.
 shader_type spatial;
 render_mode depth_draw_never, cull_back, shadows_disabled, skip_vertex_transform;
+#include "res://shaders/six.gdshaderinc"
 varying flat vec4 cust; // kind, seed, time it was made, -
 varying flat vec3 vx;
 varying flat vec3 vy;
 varying vec2 q;
+varying vec3 s_xp;
+varying vec3 s_xn;
+varying vec3 s_yp;
+varying vec3 s_yn;
+varying vec3 s_zp;
+varying vec3 s_zn;
+varying flat vec3 a_way; // the two floods that shine on it the most: their way (before the eye), their light
+varying flat vec3 a_col;
+varying flat vec3 b_way;
+varying flat vec3 b_col;
 void vertex() {
+	mat3 own = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
+	vec3 at = MODEL_MATRIX[3].xyz;
+	SIX(at, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, transpose(own), 0.3);
+	a_way = b_way = vec3(0.0, 0.0, 1.0);
+	a_col = b_col = vec3(0.0);
+	float most = 0.0, next = 0.0;
+	for (int i = 0; i < lamp_count; i++) {
+		vec3 l;
+		vec3 col = flood(i, at, at + own[0] * 1e-3, 0.3, l);
+		float k = dot(col, vec3(0.3333)) * max(0.0, dot(normalize(l), own[2]));
+		l = normalize((VIEW_MATRIX * vec4(l, 0.0)).xyz);
+		if (k > most) { next = most; b_way = a_way; b_col = a_col; most = k; a_way = l; a_col = col; }
+		else if (k > next) { next = k; b_way = l; b_col = col; }
+	}
 	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	VERTEX = v.xyz * 0.9988;
 	NORMAL = normalize((MODELVIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
@@ -18,11 +45,19 @@ void vertex() {
 	cust = INSTANCE_CUSTOM;
 }
 uniform float now = 0.0;
-float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7)) + cust.y * 17.3) * 43758.5453); }
+uniform sampler2D chance : filter_linear, repeat_enable; // 256 x 256 numbers by chance
+uniform sampler2D arms_of : filter_nearest, repeat_enable; // of a splash, eleven arms a row: where each ends, how thick
 float vn(vec2 p) {
 	vec2 i = floor(p), f = fract(p);
 	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y);
+	return textureLod(chance, (i + f + 0.5 + floor(fract(cust.y * vec2(17.31, 5.77)) * 256.0)) / 256.0, 0.0).r;
+}
+// the floods' light on it, by the way it faces, and what of it shines
+float ggx(vec3 n, vec3 v, vec3 l, float rough) {
+	vec3 h = normalize(v + l);
+	float a = rough * rough, nl = max(dot(n, l), 0.0), nv = max(dot(n, v), 1e-3), nh = max(dot(n, h), 0.0);
+	float a2 = a * a, d = nh * nh * (a2 - 1.0) + 1.0;
+	return nl <= 0.0 ? 0.0 : nl * a2 / (PI * d * d) * 0.5 / mix(2.0 * nl * nv, nl + nv, a);
 }
 float fbm(vec2 p) { return vn(p) * 0.5 + vn(p * 2.03 + 3.1) * 0.27 + vn(p * 4.1 + 7.7) * 0.15 + vn(p * 8.3 + 1.7) * 0.08; }
 float height(vec2 p) {
@@ -31,14 +66,13 @@ float height(vec2 p) {
 	return -smoothstep(0.34, 0.08, r) * 0.9 + 0.35 * exp(-pow((r - 0.2) / 0.05, 2.0));
 }
 float splat(vec2 p, float grow) {
-	float a = atan(p.y, p.x), r = length(p);
+	float r = length(p);
 	float arms = 0.0;
+	int row = int(fract(cust.y * 7.13) * 64.0);
 	for (int i = 0; i < 11; i++) {
-		float fi = float(i);
-		float ph = h2(vec2(fi, 3.0)) * TAU, l = 0.25 + 0.68 * h2(vec2(fi, 5.0)) * h2(vec2(fi, 9.0));
-		vec2 c = vec2(cos(ph), sin(ph)) * l;
-		float rr = (0.05 + 0.12 * h2(vec2(fi, 8.0))) * (1.1 - l * 0.7);
-		arms = max(arms, smoothstep(rr, rr * 0.45, length(p - c)));
+		vec3 g = texelFetch(arms_of, ivec2(i, row), 0).xyz;
+		vec2 c = g.xy;
+		arms = max(arms, smoothstep(g.z, g.z * 0.45, length(p - c)));
 		// the thread it was thrown along
 		float t = clamp(dot(p, c) / dot(c, c), 0.0, 1.0);
 		arms = max(arms, smoothstep(0.035 * (1.3 - t), 0.008, length(p - c * t)) * 0.9);
@@ -118,4 +152,9 @@ void fragment() {
 	}
 	if (ALPHA < 0.01) discard;
 	NORMAL = normalize(vx * n.x + vy * n.y + NORMAL * n.z);
+	vec3 w = n * n;
+	vec3 got = (n.x > 0.0 ? s_xp : s_xn) * w.x + (n.y > 0.0 ? s_yp : s_yn) * w.y + (n.z > 0.0 ? s_zp : s_zn) * w.z;
+	vec3 f0 = mix(vec3(0.16 * SPECULAR * SPECULAR), ALBEDO, METALLIC);
+	vec3 shine = a_col * ggx(NORMAL, VIEW, a_way, ROUGHNESS) + b_col * ggx(NORMAL, VIEW, b_way, ROUGHNESS);
+	EMISSION = (ALBEDO * (1.0 - METALLIC) * got / PI + f0 * shine) * AO * g_pre;
 }

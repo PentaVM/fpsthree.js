@@ -33,7 +33,7 @@ func _ready() -> void:
 	light.visible = false
 	add_child(light)
 	Weigh.add(light)
-	Rain.sparks.append(light)
+	Lit.sparks.append(light)
 	visible = false
 
 func _quad(plume: bool, sz: Vector2, at: Vector3) -> MeshInstance3D:

@@ -8,8 +8,8 @@ static var I: Fx
 
 const QUAY_Z := -70.0
 const PUFFS := 420
-const DROPS := 700
-const SPARKS := 500
+const DROPS := 1400
+const SPARKS := 800
 const STREAKS := 64
 const DECALS := 512
 const K_METAL := 0.0
@@ -38,33 +38,64 @@ class Puff:
 	var seed := 0.0
 	var fade := 0.03 # seconds to come in
 
-class Bit:
-	var p: Vector3
-	var v: Vector3
-	var age := 0.0
-	var life := 1.0
-	var size := 0.01
-	var c: Vector3
-	var a := 1.0
-	var stretch := 0.02
-	var water := 0.0
-	var blood := 0.0 # the stain it leaves where it lands (m)
-
-class Spark:
-	var p: Vector3
-	var v: Vector3
-	var age := 0.0
-	var life := 0.4
-	var hot := 1.0
-	var size := 0.012
+## What is thrown and then only falls: told to the shader once, as it is thrown (twenty numbers:
+## fly.gdshaderinc), and never touched again.
+class Thrown:
+	var mm: MultiMesh
+	var mat: ShaderMaterial
+	var most := 0
+	var buf := PackedFloat32Array()
+	var n := 0
+	var till := 0.0 # when the last of them is gone
+	var fresh := false
+	func _init(m: MultiMesh, mt: ShaderMaterial, k: int) -> void:
+		mm = m
+		mat = mt
+		most = k
+		buf.resize(k * 20)
+	func put(p: Vector3, v: Vector3, a: float, b: float, life: float, c: Color, now: float) -> void:
+		var i := (n % most) * 20
+		n += 1
+		buf[i] = v.x
+		buf[i + 1] = a
+		buf[i + 3] = p.x
+		buf[i + 4] = v.y
+		buf[i + 5] = b
+		buf[i + 7] = p.y
+		buf[i + 8] = v.z
+		buf[i + 9] = life
+		buf[i + 11] = p.z
+		buf[i + 12] = c.r
+		buf[i + 13] = c.g
+		buf[i + 14] = c.b
+		buf[i + 15] = c.a
+		buf[i + 16] = now
+		buf[i + 17] = randf()
+		till = maxf(till, now + life)
+		fresh = true
+	func step(now: float) -> void:
+		if n == 0:
+			return
+		if now > till:
+			clear()
+			return
+		mat.set_shader_parameter("now", now)
+		if fresh:
+			mm.buffer = buf
+			mm.visible_instance_count = mini(n, most)
+			fresh = false
+	func clear() -> void:
+		n = 0
+		mm.visible_instance_count = 0
+	func size() -> int:
+		return mini(n, most)
 
 var puffs: Array[Puff] = []
-var bits: Array[Bit] = []
-var sparks: Array[Spark] = []
+var bits: Thrown
+var sparks: Thrown
+var _stains := [] # [when, where, how wide]: the blood still in the air
 var streaks: Array = [] # [head, tail vector, width, colour, gain], set anew every frame
 var _puff_mm: MultiMesh
-var _bit_mm: MultiMesh
-var _spark_mm: MultiMesh
 var _streak_mm: MultiMesh
 var _decal_mm: MultiMesh
 var _decal_mat: ShaderMaterial
@@ -81,17 +112,22 @@ func _ready() -> void:
 	sm.shader = load("res://shaders/smoke6.gdshader")
 	sm.set_shader_parameter("ta", load("res://textures/smoke_a.png"))
 	sm.set_shader_parameter("tb", load("res://textures/smoke_b.png"))
-	_puff_mm = _layer(PUFFS, sm, 2)
+	_puff_mm = _layer(PUFFS, sm, 2, Floods.PLAIN) # (the floods it reckons itself)
+	Lit.feed(sm)
 	var dm := ShaderMaterial.new()
 	dm.shader = load("res://shaders/drop.gdshader")
-	_bit_mm = _layer(DROPS, dm, 1)
+	bits = Thrown.new(_layer(DROPS, dm, 1), dm, DROPS)
+	var pm := ShaderMaterial.new()
+	pm.shader = load("res://shaders/spark.gdshader")
+	sparks = Thrown.new(_layer(SPARKS, pm, 3), pm, SPARKS)
 	var km := ShaderMaterial.new()
 	km.shader = load("res://shaders/streak.gdshader")
-	_spark_mm = _layer(SPARKS, km, 3)
 	_streak_mm = _layer(STREAKS, km, 3)
 	_decal_mat = ShaderMaterial.new()
 	_decal_mat.shader = load("res://shaders/decal.gdshader")
-	_decal_mm = _layer(DECALS, _decal_mat, 0)
+	_decal_mm = _layer(DECALS, _decal_mat, 0, Floods.PLAIN)
+	_tables()
+	Lit.feed(_decal_mat)
 	_flash_light = OmniLight3D.new()
 	_flash_light.light_color = Color(1.0, 0.62, 0.32)
 	Weigh.add(_flash_light)
@@ -101,9 +137,27 @@ func _ready() -> void:
 	_flash_light.light_volumetric_fog_energy = 0.8
 	_flash_light.visible = false
 	add_child(_flash_light)
-	Rain.sparks.append(_flash_light)
+	Lit.sparks.append(_flash_light)
 
-func _layer(n: int, mat: ShaderMaterial, prio: int) -> MultiMesh:
+## What the stains are drawn by chance from: decal.gdshader.
+func _tables() -> void:
+	var r := RandomNumberGenerator.new()
+	r.seed = 11
+	var im := Image.create(256, 256, false, Image.FORMAT_RF)
+	for y in 256:
+		for x in 256:
+			im.set_pixel(x, y, Color(r.randf(), 0, 0))
+	im.convert(Image.FORMAT_RH)
+	_decal_mat.set_shader_parameter("chance", ImageTexture.create_from_image(im))
+	im = Image.create(11, 64, false, Image.FORMAT_RGBAF)
+	for y in 64:
+		for x in 11:
+			var a := r.randf() * TAU
+			var l := 0.25 + 0.68 * r.randf() * r.randf()
+			im.set_pixel(x, y, Color(cos(a) * l, sin(a) * l, (0.05 + 0.12 * r.randf()) * (1.1 - l * 0.7)))
+	_decal_mat.set_shader_parameter("arms_of", ImageTexture.create_from_image(im))
+
+func _layer(n: int, mat: ShaderMaterial, prio: int, layers := 1) -> MultiMesh:
 	var q := QuadMesh.new()
 	q.size = Vector2.ONE
 	var mm := MultiMesh.new()
@@ -115,6 +169,7 @@ func _layer(n: int, mat: ShaderMaterial, prio: int) -> MultiMesh:
 	mm.visible_instance_count = 0
 	var mi := MultiMeshInstance3D.new()
 	mi.multimesh = mm
+	mi.layers = layers
 	mat.render_priority = prio
 	mi.material_override = mat
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -148,30 +203,23 @@ func puff(p: Vector3, v: Vector3, s0: float, s1: float, c: Vector3, a: float, li
 	puffs.append(o)
 	return o
 
+## blood: the stain it leaves where it lands (m).
 func bit(p: Vector3, v: Vector3, size: float, c: Vector3, a: float, life: float, water := 0.0, blood := 0.0) -> void:
-	if bits.size() >= DROPS:
-		bits.remove_at(0)
-	var o := Bit.new()
-	o.p = p
-	o.v = v
-	o.size = size
-	o.c = c
-	o.a = a
-	o.life = life
-	o.water = water
-	o.blood = blood
-	bits.append(o)
+	bits.put(p, v, size, water, life, Color(c.x, c.y, c.z, a), _t)
+	if blood > 0.0 and p.y > 0.0:
+		# (as fly.gdshaderinc has it)
+		var k := 0.6
+		var t := (v.y + sqrt(v.y * v.y + 19.62 * p.y)) / 9.81
+		for i in 3:
+			var e := exp(-k * t)
+			t = maxf(0.0, t - (p.y + (v.y + 9.81 / k) * (1.0 - e) / k - 9.81 * t / k) / minf((v.y + 9.81 / k) * e - 9.81 / k, -1e-3))
+		var far := (1.0 - exp(-k * t)) / k
+		var z := p.z + v.z * far
+		if t < life and ground_at(z) > -1.0:
+			_stains.append([_t + t, Vector3(p.x + v.x * far, 0, z), blood])
 
 func spark(p: Vector3, v: Vector3, life: float, hot := 1.0, size := 0.006) -> void:
-	if sparks.size() >= SPARKS:
-		sparks.remove_at(0)
-	var o := Spark.new()
-	o.p = p
-	o.v = v
-	o.life = life
-	o.hot = hot
-	o.size = size
-	sparks.append(o)
+	sparks.put(p, v, size, hot, life, Color.WHITE, _t)
 
 func decal(kind: float, p: Vector3, n: Vector3, size: float) -> void:
 	var i := _decal_n % DECALS
@@ -189,6 +237,7 @@ func clear() -> void:
 	puffs.clear()
 	bits.clear()
 	sparks.clear()
+	_stains.clear()
 	_decal_n = 0
 	_decal_mm.visible_instance_count = 0
 	for f in _fogs:
@@ -336,8 +385,13 @@ func _process(dt: float) -> void:
 			_flash_k = 0.0
 			_flash_light.visible = false
 	_do_puffs(dt)
-	_do_bits(dt)
-	_do_sparks(dt)
+	bits.step(_t)
+	sparks.step(_t)
+	for i in range(_stains.size() - 1, -1, -1):
+		var s: Array = _stains[i]
+		if _t >= s[0]:
+			_stains.remove_at(i)
+			decal(K_BLOOD, s[1], Vector3.UP, s[2])
 	var n := streaks.size()
 	if n > 0 or _streak_mm.visible_instance_count > 0:
 		for i in n:
@@ -416,87 +470,3 @@ func _do_puffs(dt: float) -> void:
 		at += 20
 	_puff_mm.buffer = buf
 	_puff_mm.visible_instance_count = n
-
-func _do_bits(dt: float) -> void:
-	if bits.is_empty():
-		if _bit_mm.visible_instance_count != 0:
-			_bit_mm.visible_instance_count = 0
-		return
-	var keep: Array[Bit] = []
-	var buf := PackedFloat32Array()
-	buf.resize(DROPS * 20)
-	var at := 0
-	for o in bits:
-		o.age += dt
-		if o.age >= o.life:
-			continue
-		o.v.y -= 9.81 * dt
-		o.v *= 1.0 - 0.6 * dt
-		o.p += o.v * dt
-		var gy := ground_at(o.p.z)
-		if o.p.y < gy:
-			if o.blood > 0.0 and gy > -1.0:
-				decal(K_BLOOD, Vector3(o.p.x, 0, o.p.z), Vector3.UP, o.blood)
-			if o.water > 0.0 or o.v.y > -1.2:
-				continue
-			o.p.y = gy + 0.003
-			o.v = Vector3(o.v.x * 0.5, -o.v.y * 0.3, o.v.z * 0.5)
-		keep.append(o)
-		var st := o.v * 0.012
-		buf[at] = st.x
-		buf[at + 1] = o.size
-		buf[at + 3] = o.p.x
-		buf[at + 4] = st.y
-		buf[at + 5] = o.water
-		buf[at + 7] = o.p.y
-		buf[at + 8] = st.z
-		buf[at + 11] = o.p.z
-		buf[at + 12] = o.c.x
-		buf[at + 13] = o.c.y
-		buf[at + 14] = o.c.z
-		buf[at + 15] = o.a * minf(1.0, (o.life - o.age) * 5.0)
-		at += 20
-	bits = keep
-	_bit_mm.buffer = buf
-	_bit_mm.visible_instance_count = keep.size()
-
-func _do_sparks(dt: float) -> void:
-	if sparks.is_empty():
-		if _spark_mm.visible_instance_count != 0:
-			_spark_mm.visible_instance_count = 0
-		return
-	var keep: Array[Spark] = []
-	var buf := PackedFloat32Array()
-	buf.resize(SPARKS * 20)
-	var at := 0
-	for o in sparks:
-		o.age += dt
-		if o.age >= o.life:
-			continue
-		o.v.y -= 9.81 * dt
-		o.v *= exp(-1.6 * dt)
-		o.p += o.v * dt
-		if o.p.y < 0.004 and o.v.y < 0.0 and o.p.z > QUAY_Z:
-			o.p.y = 0.004
-			o.v = Vector3(o.v.x * 0.6, -o.v.y * randf_range(0.25, 0.5), o.v.z * 0.6)
-			o.life -= 0.08
-		keep.append(o)
-		var u := 1.0 - o.age / o.life
-		var tail := o.v * minf(0.02, o.age + 0.004)
-		buf[at] = tail.x
-		buf[at + 1] = o.size
-		buf[at + 3] = o.p.x
-		buf[at + 4] = tail.y
-		buf[at + 5] = o.hot * 5.0 * u
-		buf[at + 7] = o.p.y
-		buf[at + 8] = tail.z
-		buf[at + 11] = o.p.z
-		# white-hot, then yellow, orange, a dull red
-		buf[at + 12] = 1.0
-		buf[at + 13] = 0.25 + 0.5 * u
-		buf[at + 14] = 0.05 + 0.4 * u * u
-		buf[at + 15] = 1.0
-		at += 20
-	sparks = keep
-	_spark_mm.buffer = buf
-	_spark_mm.visible_instance_count = keep.size()

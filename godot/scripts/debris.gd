@@ -6,6 +6,9 @@ extends Node3D
 static var I: Debris
 
 const CASES := 90
+# (a case is a few millimetres thick and a flood's map has a dot every few centimetres: thrown into
+# all ten it was never seen there, and had them drawn anew every frame. The sun's finds it.)
+const SMALL := 1 << 2 | Floods.MIRRORED
 const MAGS := 14
 
 var _cases: Array[RigidBody3D] = []
@@ -94,6 +97,8 @@ func casing(xf: Transform3D, cal: String, vel := Vector3.ZERO, slow := 1.0) -> v
 			old.free()
 		var v := case_visual(cal)
 		v.name = "V"
+		for mi: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
+			mi.layers = SMALL
 		rb.add_child(v)
 		var sh := CylinderShape3D.new()
 		sh.radius = maxf(c[1], 0.005)
@@ -188,6 +193,7 @@ func magazine(src: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	rb.angular_velocity = Fx.rv(-3, 3)
 	rb.reset_physics_interpolation()
 	_clatter(rb, "mag_drop")
+	Floods.follow(rb, 0.2, 0.0, true)
 	_mags.append(rb)
 	if _mags.size() > MAGS:
 		_mags.pop_front().queue_free()
@@ -215,6 +221,7 @@ static func drop_gun(holder: Node3D, vel: Vector3, host: Node, _owner: Node3D, s
 	rb.angular_velocity = spin if spin != Vector3.INF else Fx.rv(-3, 3)
 	rb.reset_physics_interpolation()
 	_clatter(rb, "gun_drop", 5.0)
+	Floods.follow(rb, 0.7, 0.0, true)
 	return rb
 
 static func pick_up(holder: Node3D, _owner: Node3D) -> void:
@@ -253,6 +260,7 @@ func helmet(meshes: Array, xf: Transform3D, vel: Vector3) -> RigidBody3D:
 	rb.angular_velocity = Fx.rv(-7, 7)
 	rb.reset_physics_interpolation()
 	_clatter(rb, "clunk", 5.0)
+	Floods.follow(rb, 0.3, 0.0, true)
 	return rb
 
 func clear() -> void:

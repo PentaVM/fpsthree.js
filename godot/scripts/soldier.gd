@@ -129,6 +129,7 @@ func setup(seed := 0) -> void:
 		if g[n]:
 			g[n].get_parent().remove_child(g[n])
 			g[n].queue_free()
+	Meld.fuse(g["root"], "ar15 of a soldier") # (nothing on it moves in his hands)
 	rifle = Node3D.new()
 	rifle.name = "Rifle"
 	rifle.scale = Vector3.ONE * RIFLE_SCALE

@@ -4,14 +4,8 @@ extends Node3D
 ## its reach, the crowns where it lands on the ground and the roofs, and the ropes of water off
 ## the stacks' corners. The same everywhere, phone or PC.
 
-## What flares and goes (shots, blasts, the work lamp): whoever makes one tells it here.
-static var sparks: Array[OmniLight3D] = []
-
 var rings: SubViewport
 var _mats: Array[ShaderMaterial] = []
-var _spots: Array[SpotLight3D] = []
-var _full: Array[float] = []
-var _burn := PackedFloat32Array()
 
 func setup(world: Node3D) -> void:
 	var cover: Texture2D = world.cover_map()
@@ -49,75 +43,8 @@ func setup(world: Node3D) -> void:
 	rings.add_child(r)
 	add_child(rings)
 	world.ground_mat.set_shader_parameter("rings", rings.get_texture())
-	_lamps(world)
-
-## The floods as the engine lights by them, for drops.gdshaderinc.
-func _lamps(world: Node3D) -> void:
-	var col := PackedVector3Array()
-	var turn: Array[Basis] = []
-	var cone := PackedVector4Array()
-	for c in world.get_children():
-		if c is SpotLight3D:
-			_spots.append(c)
-			_full.append(c.light_energy)
-			var k := Weigh.own(c)
-			col.append(Vector3(k.r, k.g, k.b) * c.light_energy * PI)
-			turn.append(c.global_basis.orthonormalized().inverse())
-			var a := deg_to_rad(c.spot_angle)
-			cone.append(Vector4(cos(a), 1.0 / tan(a), 1.0 / c.spot_angle_attenuation, 1.0 if c.light_projector else 0.0))
 	for m in _mats:
-		m.set_shader_parameter("floods", world.get_meta("floods"))
-		m.set_shader_parameter("cookie", world.get_meta("air")[0])
-		m.set_shader_parameter("lamp_count", _spots.size())
-		m.set_shader_parameter("lamp_col", col)
-		m.set_shader_parameter("lamp_turn", turn)
-		m.set_shader_parameter("lamp_cone", cone)
-	_process(0.0)
-
-func _process(_dt: float) -> void:
-	var now := PackedFloat32Array()
-	for i in _spots.size():
-		now.append(_spots[i].light_energy / _full[i] if _spots[i].visible else 0.0)
-	if now != _burn:
-		_burn = now
-		var at := PackedVector4Array()
-		for i in _spots.size():
-			var p := _spots[i].global_position
-			at.append(Vector4(p.x, p.y, p.z, now[i]))
-		for m in _mats:
-			m.set_shader_parameter("lamp_at", at)
-	var lit: Array[OmniLight3D] = []
-	for i in range(sparks.size() - 1, -1, -1):
-		var l := sparks[i]
-		if not is_instance_valid(l):
-			sparks.remove_at(i)
-		elif l.light_energy > 0.001 and l.is_visible_in_tree():
-			lit.append(l)
-	if lit.is_empty() and _dark:
-		return
-	_dark = lit.is_empty()
-	if lit.size() > 4:
-		var c := get_viewport().get_camera_3d()
-		var eye := c.global_position if c else Vector3.ZERO
-		lit.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
-		lit.resize(4)
-	var at := PackedVector4Array()
-	var col := PackedVector4Array()
-	var cut := PackedVector4Array()
-	for l in lit:
-		var p := l.global_position
-		var k := Weigh.own(l) * l.light_energy * PI
-		at.append(Vector4(p.x, p.y, p.z, 1.0 / l.omni_range))
-		col.append(Vector4(k.r, k.g, k.b, l.omni_attenuation))
-		cut.append(l.get_meta("cut") if l.has_meta("cut") else Vector4(0, 0, 0, 1))
-	for v: PackedVector4Array in [at, col, cut]:
-		v.resize(4)
-	for m in _mats:
-		m.set_shader_parameter("spark_count", lit.size())
-		m.set_shader_parameter("spark_at", at)
-		m.set_shader_parameter("spark_col", col)
-		m.set_shader_parameter("spark_cut", cut)
-var _dark := false
+		Lit.feed(m)
 
 func _mat(sh: Shader, gain: float, cover: Texture2D, at: Vector4) -> ShaderMaterial:
 	var m := ShaderMaterial.new()

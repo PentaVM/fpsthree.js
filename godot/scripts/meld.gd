@@ -49,6 +49,38 @@ static func body(root: Node3D, key := "") -> void:
 	root.add_child(mi)
 	root.add_child(shade(made[1]))
 
+## A thing whose pieces never move, one mesh for each material it has (key: what it is, for the next one).
+static func fuse(root: Node3D, key: String) -> void:
+	var by := {}
+	for m: MeshInstance3D in root.find_children("*", "MeshInstance3D", true, false):
+		if m.has_meta("shade") or m.skin:
+			continue
+		var x := Transform3D.IDENTITY
+		var k: Node = m
+		while k != root:
+			x = (k as Node3D).transform * x
+			k = k.get_parent()
+		for s in m.mesh.get_surface_count():
+			var mat := m.get_active_material(s)
+			if not by.has(mat):
+				by[mat] = []
+			by[mat].append([m.mesh, s, x])
+		m.get_parent().remove_child(m)
+		m.queue_free()
+	if not _made.has(key):
+		var out := ArrayMesh.new()
+		for mat: Material in by:
+			var st := SurfaceTool.new()
+			for q: Array in by[mat]:
+				st.append_from(q[0], q[1], q[2])
+			st.set_material(mat)
+			st.commit(out)
+		_made[key] = Lods.of(out)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _made[key]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	root.add_child(mi)
+
 static func _build(parts: Array[MeshInstance3D]) -> Array:
 	var by := {} # material -> its pieces
 	for p in parts:
