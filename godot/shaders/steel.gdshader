@@ -11,15 +11,24 @@ uniform bool has_map = false;
 uniform bool map_flip = true;
 uniform sampler2D map : source_color, filter_linear_mipmap_anisotropic;
 global uniform float g_wet;
+uniform bool melded = false; // many colours in one piece (tools/lit.gd): each point has its own
+varying flat vec3 v_col;
+varying flat vec2 v_mr;
 varying vec3 wp;
 varying vec3 nw;
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	nw = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	v_col = color;
+	v_mr = vec2(metal, rough);
+	if (melded) {
+		v_col = mix(pow((COLOR.rgb + 0.055) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+		v_mr = UV;
+	}
 }
 void fragment() {
 	// the exported colours are linear already (three.js working space)
-	vec3 base = color;
+	vec3 base = v_col;
 	float a = 1.0;
 	if (has_map) {
 		vec4 t = texture(map, map_flip ? vec2(UV.x, 1.0 - UV.y) : UV);
@@ -33,9 +42,9 @@ void fragment() {
 	vec3 rustCol = mix(vec3(0.09, 0.035, 0.015), vec3(0.3, 0.12, 0.045), tt_fbm3(p * 6.0));
 	base = mix(base, rustCol, rust * 0.7);
 	base *= mix(0.75, 1.05, tt_fbm3(p * 0.7)) * mix(1.0, 0.8, g_wet);
-	float r = mix(rough, 0.85, rust * 0.6);
+	float r = mix(v_mr.y, 0.85, rust * 0.6);
 	ALBEDO = base;
 	ROUGHNESS = mix(r, r * 0.55, g_wet);
-	METALLIC = metal;
+	METALLIC = v_mr.x;
 	AO = tt_open(wp, nw);
 }

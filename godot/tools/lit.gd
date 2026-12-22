@@ -213,6 +213,7 @@ static func yard(w: Node3D, depth: Array) -> void:
 		sum[1] += q[2] * _bits(m)
 	_rests(w, depth)
 	print("floods: %d spots of %d pieces, %.2f a piece; all: %.2f" % [got.size(), who.size(), _mean(who), sum[1] / sum[0]])
+	_steel(w)
 	_rd.free()
 
 ## For what moves (scripts/floods.gd): the most each block of a flood's map sees.
@@ -256,6 +257,100 @@ static func _first(w: Node3D, at: Array[Transform3D]) -> void:
 	g.layers = STILL
 	w.add_child(g)
 	print("first: %d boxes" % at.size())
+
+## The painted steel: twenty-five colours of one stuff, each a piece of its own in every corner of
+## the yard. The colour, the gloss and the metal go with each point, and what hangs in one place and
+## sees the same lamps is one piece. The picture is the same; there is a third as much to send.
+static func _steel(w: Node3D) -> void:
+	var groups := {}
+	var area := {}
+	var n := 0
+	for c in w.get_children():
+		if not c is MeshInstance3D or c.has_meta("shade") or not (c.layers & STILL) or c.mesh.get_surface_count() != 1 or not _stays(c):
+			continue
+		var mat := c.material_override as ShaderMaterial
+		if mat == null or mat.shader != w.SH_STEEL or mat.get_shader_parameter("has_map"):
+			continue
+		assert(c.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF)
+		var m: Vector3 = (c.transform * c.mesh.get_aabb()).get_center()
+		var k := Vector4i(0, c.layers >> FLOOD, floori(m.x / CELL), floori(m.z / CELL))
+		if not groups.has(k):
+			groups[k] = []
+			area[k] = 0.0
+		groups[k].append(c)
+		var v := Shade.triangles(c.mesh, 0, c.transform)
+		var sq := 0.0
+		for i in range(0, v.size(), 3):
+			sq += (v[i + 1] - v[i]).cross(v[i + 2] - v[i]).length() * 0.25 # (half of it looks away)
+		c.set_meta("area", sq)
+		area[k] += sq
+		n += 1
+	var mat := ShaderMaterial.new()
+	mat.shader = w.SH_STEEL
+	mat.set_shader_parameter("melded", true)
+	var out := _fewer(groups, area, WORTH)
+	var all := {}
+	for k: Vector4i in out:
+		all[k] = 0.0
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		var v := PackedVector3Array()
+		var nn := PackedVector3Array()
+		var col := PackedColorArray()
+		var uv := PackedVector2Array()
+		var ix := PackedInt32Array()
+		var tight := true
+		for c: MeshInstance3D in out[k]:
+			var a: Array = c.mesh.surface_get_arrays(0)
+			tight = tight and bool(c.mesh.surface_get_format(0) & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+			var m := c.material_override as ShaderMaterial
+			var paint: Color = m.get_shader_parameter("color")
+			var mr := Vector2(m.get_shader_parameter("metal"), m.get_shader_parameter("rough"))
+			var at := v.size()
+			v.append_array(c.transform * (a[Mesh.ARRAY_VERTEX] as PackedVector3Array))
+			var b := c.transform.basis.orthonormalized()
+			for q: Vector3 in a[Mesh.ARRAY_NORMAL]:
+				nn.append(b * q)
+				col.append(paint)
+				uv.append(mr)
+			if a[Mesh.ARRAY_INDEX] == null:
+				ix.append_array(PackedInt32Array(range(at, v.size())))
+			else:
+				for q: int in a[Mesh.ARRAY_INDEX]:
+					ix.append(at + q)
+			all[k] += float(c.get_meta("area"))
+			w.remove_child(c)
+			c.free()
+		arr[Mesh.ARRAY_VERTEX] = v
+		arr[Mesh.ARRAY_NORMAL] = nn
+		arr[Mesh.ARRAY_COLOR] = col
+		arr[Mesh.ARRAY_TEX_UV] = uv
+		arr[Mesh.ARRAY_INDEX] = ix
+		var made := ArrayMesh.new()
+		made.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES if tight else 0)
+		var mi := MeshInstance3D.new()
+		mi.mesh = made
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.layers = STILL | layers(k.y)
+		w.add_child(mi)
+	var lit := [0.0, 0.0, 0.0]
+	for k: Vector4i in area:
+		lit[0] += area[k]
+		lit[1] += area[k] * _bits(k.y)
+	for k: Vector4i in out:
+		lit[2] += all[k] * _bits(k.y)
+	print("steel: %d pieces in %d, %.2f lamps a metre (%.2f)" % [n, out.size(), lit[2] / lit[0], lit[1] / lit[0]])
+
+## Not one that the game takes away for a thing that moves (world.gd prepare, doors.gd).
+static func _stays(c: Node3D) -> bool:
+	for a in Doors.AT:
+		if absf(c.position.x - (a.x - 3.05)) < 0.03 and absf(absf(c.position.z - a.z) - 1.2) < 0.03 and absf(c.position.y) < 0.01:
+			return false
+	for s in Props.SPOTS:
+		if absf(c.position.x - float(s[1])) < 0.02 and absf(c.position.z - float(s[2])) < 0.02:
+			return false
+	return true
 
 static func _mean(who: Array) -> float:
 	var a := 0.0
