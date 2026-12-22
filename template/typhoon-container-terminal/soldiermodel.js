@@ -198,18 +198,19 @@ export function rig(inner, wrapper, P = CC) {
 }
 
 /** A stride: thighs swing, knees bend, feet roll; the hips bob. phase in radians, A 0..1. */
-export function stride(R, phase, A, crouch = 0, kneel = 0, side = 1) {
+export function stride(R, phase, A, crouch = 0, kneel = 0, side = 1, limpL = 0, limpR = 0) {
   const { B, rot } = R;
   const swing = Math.sin(phase) * 0.55 * A;
+  // limpL/R 0..1: a hurt leg kept stiff (it barely bends) and swung short
   // kneel 0..1: down on one knee (side +1 the left, -1 the right): that thigh
   // upright and its shin along the ground, the other foot planted ahead
   const g = kneel, down = side > 0, up = !down;
   const kneeL = Math.max(0, -Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1 + g * 1.45;
   const kneeR = Math.max(0, Math.sin(phase + 0.9)) * 0.95 * A + 0.06 + crouch * 1.1 + g * 1.45;
-  rot(B.thighL, AXX, -swing - 0.05 - crouch * 0.75 + g * (down ? 0.1 : -1.35));
-  rot(B.thighR, AXX, swing - 0.05 - crouch * 0.75 + g * (up ? 0.1 : -1.35));
-  rot(B.calfL, AXX, kneeL);
-  rot(B.calfR, AXX, kneeR);
+  rot(B.thighL, AXX, -swing * (1 - 0.45 * limpL) - 0.05 - crouch * 0.75 + g * (down ? 0.1 : -1.35));
+  rot(B.thighR, AXX, swing * (1 - 0.45 * limpR) - 0.05 - crouch * 0.75 + g * (up ? 0.1 : -1.35));
+  rot(B.calfL, AXX, kneeL * (1 - 0.6 * limpL) + 0.25 * limpL * (1 - A));
+  rot(B.calfR, AXX, kneeR * (1 - 0.6 * limpR) + 0.25 * limpR * (1 - A));
   rot(B.footL, AXX, -kneeL * 0.25 - swing * 0.25 + crouch * 0.3 + g * (down ? 0.9 : 0.35));
   rot(B.footR, AXX, -kneeR * 0.25 + swing * 0.25 + crouch * 0.3 + g * (up ? 0.9 : 0.35));
   return swing;
@@ -305,6 +306,9 @@ export function createModelSoldier(mats, variant = 0) {
   //   roll   the trunk over to his left (+)     nod / turn  the head
   //   knee   how far his legs fold (0..1)       dip  the rifle down (0..1)
   //   kneeL/kneeR  one knee further than the other
+  // Wounds that stay (set by the game, wounds()): legL/R, armL/R 0..1; low 0..1 bent
+  // double, keeping low; unarmed: the rifle dropped (his right arm, the one on the grip, is useless)
+  const W = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false };
   const spring = (K, C) => ({ x: 0, v: 0, to: 0, hold: 0, K, C });
   const SP = {
     pitch: spring(95, 13), twist: spring(80, 11), roll: spring(90, 13), nod: spring(120, 12), turn: spring(100, 12),
@@ -371,23 +375,28 @@ export function createModelSoldier(mats, variant = 0) {
       }
       S.aim += (aim - S.aim) * (1 - Math.exp(-dt / 0.18));
       S.stride += (Math.min(1, speed / 3.0) - S.stride) * (1 - Math.exp(-dt / 0.15));
-      S.phase += dt * (1.5 + speed * 1.05) * Math.PI * 2 * (speed > 0.05 ? 1 : 0.2) * 0.6;
+      // a hurt leg is off the ground as soon as it can be: its stance is hurried
+      const stanceL = Math.max(0, Math.sin(S.phase + 0.9)), stanceR = Math.max(0, -Math.sin(S.phase + 0.9));
+      const hobble = W.legL * stanceL + W.legR * stanceR;
+      S.phase += dt * (1.5 + speed * 1.05) * Math.PI * 2 * (speed > 0.05 ? 1 : 0.2) * 0.6 * (1 + 0.9 * hobble);
       S.breath += dt;
       springs(dt);
       const A = S.stride, a = ease(S.aim);
       // a fighting stance: knees soft when shouldered; a hit folds them further
       const fold = Math.max(0, SP.knee.x), bendL = Math.max(0, SP.kneeL.x), bendR = Math.max(0, SP.kneeR.x);
       const kneel = Math.min(1, Math.max(bendL, bendR));
-      const crouch = a * 0.12 + fold * 0.62 * (1 - kneel);
+      const crouch = a * 0.12 + fold * 0.62 * (1 - kneel) + W.low * 0.45;
       const still = 1 - Math.min(1, fold * 1.5 + kneel * 2);
-      stride(R, S.phase, A * still, crouch, kneel, bendL >= bendR ? 1 : -1);
-      const drop = Math.abs(Math.cos(S.phase)) * 0.03 * A * still + a * 0.03 + a * 0.0144 + legDrop(crouch) - legDrop(a * 0.12) + kneelDrop(kneel);
+      stride(R, S.phase, A * still, crouch, kneel, bendL >= bendR ? 1 : -1, W.legL, W.legR);
+      const drop = Math.abs(Math.cos(S.phase)) * 0.03 * A * still + a * 0.03 + a * 0.0144 + legDrop(crouch) - legDrop(a * 0.12) + kneelDrop(kneel)
+        + 0.07 * hobble * A; // (he sinks onto the hurt leg)
       B.hip.position.y = restHip.y - drop / SOLDIER.scale / hipUnit;
       const lean = 0.12 * a + 0.06 * (1 - a) * (A > 0.1 ? 1 : 0);
-      const tip = -pitch * 0.5 * a + S.hurt * 0.3 + SP.pitch.x + fold * 0.25 + kneel * 0.15;
+      const tip = -pitch * 0.5 * a + S.hurt * 0.3 + SP.pitch.x + fold * 0.25 + kneel * 0.15 + W.low * 0.4 + (W.unarmed ? 0.15 : 0);
       const twist = Math.sin(S.phase) * 0.07 * A + a * 0.12 + S.hurt * S.hurtDir * 0.3 + SP.twist.x;
-      const roll = SP.roll.x;
-      rot(B.waist, AXX, (lean + tip) * 0.34, AXZ, roll * 0.4);
+      // (+ over to his left: the trunk leans over a hurt leg while it bears him)
+      const roll = SP.roll.x + 0.3 * (W.legL * stanceL - W.legR * stanceR) * A;
+      rot(B.waist, AXX, (lean + tip) * 0.34, AXZ, -roll * 0.4);
       rot(B.sp1, AXX, (lean + tip) * 0.33, AXY, twist * 0.5);
       rot(B.sp2, AXX, (lean + tip) * 0.33 + Math.sin(S.breath * 1.7) * 0.012, AXY, twist * 0.5);
       // (the head keeps the eyes level through the trunk's lean, then takes its own snap)
@@ -400,6 +409,19 @@ export function createModelSoldier(mats, variant = 0) {
       const chestQ = RYQ.clone().multiply(qD).multiply(RYQi);
       const chestP = rp.clone().applyMatrix4(wrapper.matrix);
 
+      const toShoulder = (arm) => R.where(arm.S, sh).clone();
+      toInner.copy(wrapper.matrix).invert();
+      if (W.unarmed) {
+        // no rifle: the right arm hangs, the left hand holds the wound
+        hang(armR, -1, toShoulder(armR));
+        wrapper.updateMatrixWorld(true);
+        const sR = toShoulder(armR), eR = R.where(armR.E, V(0, 0, 0));
+        const at = sR.lerp(eR, 0.5).add(V(-0.02, 0, -0.07));
+        hm2.copy(handFrame(V(1, -0.25, 0.2), V(0.1, 0, 1), at));
+        solveArm(armL, toInner, toShoulder(armL), hm2, V(-0.3, -1, -0.5), PL, false);
+        return;
+      }
+
       // the rifle: low ready across the front, then up into the shoulder, riding the chest
       const lo = { p: V(0.1, -0.06, -0.2), pitch: -0.95, yaw: 0.28 };
       const hi = { p: V(0.06, 0.2, -0.2), pitch: pitch * 0.6, yaw: 0.0 };
@@ -410,6 +432,11 @@ export function createModelSoldier(mats, variant = 0) {
       pos.y -= dip * 0.14;
       pos.z += dip * 0.04;
       pos.y += Math.sin(S.phase * 2) * 0.006 * A;
+      // held by the right hand alone (the left arm hurt), lower; a hurt right arm shakes
+      const oneHand = W.armL >= 0.5;
+      if (oneHand) (pos.y -= 0.06), (pos.x += 0.03);
+      const shake = W.armR * 0.006 + (oneHand ? 0.004 : 0);
+      if (shake) (pos.x += Math.sin(S.breath * 23) * shake), (pos.y += Math.sin(S.breath * 31 + 1) * shake);
       pos.applyQuaternion(chestQ).add(chestP);
       eul.set(lo.pitch + (hi.pitch - lo.pitch) * a + 0.06 * S.recoil - dip * 0.7, lo.yaw * (1 - a) + dip * 0.25, 0);
       rifle.position.copy(pos);
@@ -421,10 +448,20 @@ export function createModelSoldier(mats, variant = 0) {
       toInner.copy(wrapper.matrix).invert();
       hm.multiplyMatrices(rm, GRIP.R);
       hm2.multiplyMatrices(rm, GRIP.Lnear);
-      const shoulder = (arm) => R.where(arm.S, sh).clone();
-      solveArm(armR, toInner, shoulder(armR), hm, poleR, PR, false);
+      solveArm(armR, toInner, toShoulder(armR), hm, poleR, PR, false);
       wrapper.updateMatrixWorld(true);
-      solveArm(armL, toInner, shoulder(armL), hm2, poleL, PL, false);
+      if (oneHand) hang(armL, 1, toShoulder(armL));
+      else solveArm(armL, toInner, toShoulder(armL), hm2, poleL, PL, false);
+    },
+    /**
+     * Wounds that stay: { legL, legR, armL, armR } 0..1 (a leg limps, the left
+     * arm hangs from 0.5, the right one shakes), low 0..1 (keeping low),
+     * unarmed (the rifle dropped: give vel, his velocity, the first time).
+     */
+    wounds(w, vel = null) {
+      Object.assign(W, w);
+      W.low = Math.min(1, Math.max(0, W.low));
+      if (W.unarmed && !gunBody && PHYS && !S.dead) dropRifle(vel, null, true);
     },
     fire() {
       S.flashT = 0.05;
@@ -526,7 +563,7 @@ export function createModelSoldier(mats, variant = 0) {
         root.updateWorldMatrix(true, true);
         S.rag = createRagdoll(PHYS, { R, inner, armL, armR }, { vel: vel ?? V(0, 0, 0) });
         if (point && J) S.rag.hit(point, J);
-        dropRifle(vel, J);
+        if (!gunBody) dropRifle(vel, J);
         S.fall = 1;
         return;
       }
@@ -567,6 +604,8 @@ export function createModelSoldier(mats, variant = 0) {
     reset() {
       if (S.rag) S.rag.dispose(), (S.rag = null);
       if (gunBody) PHYS?.remove(gunBody), (gunBody = null), rifle.scale.setScalar(SOLDIER.rifleScale);
+      if (rifle.parent !== root) root.add(rifle);
+      Object.assign(W, { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false });
       S.dead = false;
       S.fall = 0;
       S.death = null;
@@ -584,7 +623,7 @@ export function createModelSoldier(mats, variant = 0) {
   // ---- dead, with physics: the rifle a body of its own, the bones on the ragdoll
   let gunBody = null;
   const gm = new THREE.Matrix4(), gp = V(0, 0, 0), gq = Qn(), gs = V(1, 1, 1), rootInv = new THREE.Matrix4();
-  function dropRifle(vel, J) {
+  function dropRifle(vel, J, detach = false) {
     const { RAPIER, world } = PHYS;
     rifle.matrixWorld.decompose(gp, gq, gs);
     const c = rifleBox.getCenter(V(0, 0, 0)), h = rifleBox.getSize(V(0, 0, 0)).multiplyScalar(0.5);
@@ -607,10 +646,19 @@ export function createModelSoldier(mats, variant = 0) {
     if (S.rag) PHYS.own(gunBody, S.rag.id);
     gs.setScalar(1); // (the box is measured with the rifle's scale already in it)
     rootInv.copy(root.matrixWorld).invert();
+    // dropped by a man who walks on: it is the yard's now, not his
+    if (detach && root.parent) (root.parent.attach(rifle), rootInv.identity());
     PHYS.track(gunBody, (p, q) => {
       gm.compose(p, q, gs).premultiply(rootInv).decompose(rifle.position, rifle.quaternion, rifle.scale);
       rifle.scale.setScalar(SOLDIER.rifleScale);
     });
+  }
+  /** An arm that hangs: the hand by the thigh, palm in (side +1 his left: the root's -x). */
+  const hangM = new THREE.Matrix4();
+  function hang(arm, side, sh0) {
+    const at = sh0.clone().add(V(-side * 0.07, -0.57, -0.04));
+    hangM.copy(handFrame(V(0, -1, -0.05), V(side, 0, 0), at));
+    solveArm(arm, toInner, sh0, hangM, V(-side * 0.3, 0, 0.7), side > 0 ? PL : PR, false);
   }
   function ragdollFrame() {
     S.rag.pose();

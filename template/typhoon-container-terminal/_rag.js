@@ -123,6 +123,12 @@ window.__live = (secs = 0.2, aim = standAim) => {
   sol.root.updateMatrixWorld(true);
   if (zoneMeshes.length) window.__zones(true);
 };
+// wounds that stay (soldiermodel wounds): __wound({ legL, armL, armR, low, unarmed }); __walk(s, speed, aim)
+window.__wound = (w) => sol.wounds(w, V(0, 0, 0));
+window.__walk = (secs = 1, speed = 2, aim = 0.4) => {
+  for (let t = 0; t < secs - 1e-9; t += 1 / 60) physics.step(1 / 60), sol.update(1 / 60, { speed, aim, pitch: 0 });
+  sol.root.updateMatrixWorld(true);
+};
 window.__zones = (show = true) => {
   for (const m of zoneMeshes) scene.remove(m);
   zoneMeshes = [];

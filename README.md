@@ -176,6 +176,17 @@ lo echa atrás; la marca de impacto sale azul. Cada placa aguanta unas dos balas
 (aviso «PLACA ROTA»). Un impacto en el casco puede arrancárselo: sale volando como objeto físico y desde
 entonces la cabeza queda al descubierto.
 
+**Heridas que se quedan**: lo que no lo mata le cambia el resto del combate.
+- **Pierna**: cojea (la pierna herida casi no dobla, apoya poco en ella y el cuerpo se le va hacia ese lado),
+  ya no corre y va más lento; deja de flanquear o de cargar y pelea desde cubierto.
+- **Brazo izquierdo** (el que sujeta el guardamanos): le cuelga y dispara con una mano, más bajo y mucho
+  menos preciso.
+- **Brazo derecho** (el del gatillo): le tiembla, apunta más despacio y falla más; si recibe bastante
+  (dos balas de fusil o una pesada) **suelta el fusil**, que cae al suelo como objeto físico, y se va a
+  cubierto sujetándose el brazo; desarmado ya no dispara, se queda agachado y huye a otra cobertura si
+  lo encuentras cerca. Sigue contando como hostil: hay que ir a por él.
+- **Poca vida** (menos de 35): se mueve agachado y despacio, encogido.
+
 ## Jugar en el ordenador
 
 ```bash
@@ -273,7 +284,8 @@ vez de los 16 MB de three.js completos) y los modelos llevan texturas WebP (13 M
 - `_rag.html` (solo desarrollo): un soldado y un contenedor para probar el ragdoll:
   `__drop({ J: [0, 0, 25], at: "chest" | "head" | "legs", vel, blast })`, `__run(s)` y `__view("side")`;
   y las zonas y reacciones de un soldado vivo: `__stand({ aim })`, `__zones(true)` (las dibuja),
-  `__shoot([x, y, z], [x, y, z], k)`, `__live(s)` y `__look("side")`.
+  `__shoot([x, y, z], [x, y, z], k, calibre)`, `__live(s)`, `__look("side")`, `__wound({ legL, armL, armR,
+  low, unarmed })` y `__walk(s, velocidad)`.
 - `_char.html` (solo desarrollo): el personaje aislado, con `__sim({fwd, side, aim, crouch, run, throw…}, s)`
   y `__view(...)` / `__game(...)` para verlo desde cualquier ángulo o desde la cámara del juego.
 - `_vm.html` (solo desarrollo): el fusil y las manos aislados, desde cualquier ángulo y en cualquier momento

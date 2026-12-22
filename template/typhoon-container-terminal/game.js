@@ -332,6 +332,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   function activate(e) {
     e.alive = true;
     e.kx = e.kz = 0;
+    // wounds that stay (wound()): legs and arms 0..1, his left (L) and right (R)
+    e.wound = { legL: 0, legR: 0, armL: 0, armR: 0, low: 0, unarmed: false };
     e.lx = e.lz = undefined;
     e.vx = e.vz = 0;
     e.hp = TUNE.enemyHP;
@@ -390,6 +392,8 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       // crouched: a smaller target (and behind the low cover of the yard more often)
       p *= 1 - 0.32 * (player.crouch ?? 0);
       p *= e.burst === 0 ? 0.6 : 1; // the first round of a burst is the one that goes wide
+      // one-handed, or with a shaking right arm: wide
+      p *= (e.wound?.armL >= 0.5 ? 0.5 : 1) * (1 - 0.45 * (e.wound?.armR ?? 0));
       hit = Math.random() < p;
     }
     // every third round of his belt is a tracer
@@ -544,8 +548,11 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
   }
   /** Aim and fire bursts at the player; true while he is shooting. */
   function engage(e, dt, dist) {
+    if (e.wound?.unarmed) return false;
     e.aimT += dt;
-    if (!(e.aimT > 0.55 / e.skill && e.stagger <= 0)) return false;
+    // a hurt arm aims slower; moving low he does not shoot
+    const slow = 1 + 1.2 * Math.max(e.wound?.armR ?? 0, (e.wound?.armL ?? 0) >= 0.5 ? 0.8 : 0);
+    if (!(e.aimT > (0.55 / e.skill) * slow && e.stagger <= 0)) return false;
     if (e.burst > 0) {
       e.fireT -= dt;
       if (e.fireT <= 0) {
@@ -562,6 +569,29 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       e.fireT = 0;
     }
     return false;
+  }
+
+  /**
+   * A wound that stays (soldiermodel.js wounds): a leg limps (slower, no running,
+   * no flanking or rushing), the left arm (on the handguard) hangs and he fires
+   * one-handed, the right one (on the grip) shakes and, hit hard, lets the rifle
+   * go: unarmed, he gets to cover and stays down. Low on blood, he keeps low.
+   */
+  function wound(e, part, side, dmg) {
+    const w = e.wound, s = side >= 0 ? "L" : "R";
+    if (part === "thigh" || part === "shin" || part === "foot") w["leg" + s] = Math.min(1, w["leg" + s] + dmg / 22);
+    else if (part === "arm" || part === "forearm") w["arm" + s] = Math.min(1, w["arm" + s] + dmg / 30);
+    if (w.legL + w.legR > 0.3 && e.role !== "cover") e.role = "cover";
+    let disarm = false;
+    if (w.armR >= 0.9 && !w.unarmed) {
+      w.unarmed = disarm = true;
+      e.burst = 0;
+      callout(e, "hurt");
+      // to cover, well away, and he stays there
+      const c = findCover(e, player.position.x, player.position.z, true);
+      if (c) goCover(e, c, true);
+    }
+    e.sol.wounds(w, disarm ? V(e.vx || 0, 0, e.vz || 0) : null);
   }
 
   function enemyThink(e, dt) {
@@ -604,7 +634,20 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       const c = findCover(e, px, pz, true);
       if (c && goCover(e, c, true)) callout(e, "hurt");
     }
-    if (e.mode === "toCover") {
+    if (e.wound.unarmed && e.mode !== "toCover") {
+      // no rifle: down behind his cover, watching; found there, he makes for another
+      if (e.cover) {
+        const d = Math.hypot(e.cover[0] - e.x, e.cover[1] - e.z);
+        if (d > 0.35) (moveX = (e.cover[0] - e.x) / d), (moveZ = (e.cover[1] - e.z) / d), (speed = 2);
+      }
+      wantYaw = Math.atan2(-(e.lastSeen.x - e.x), -(e.lastSeen.z - e.z));
+      e.burst = 0;
+      if (((e.sees && dist < 8) || !e.cover) && e.coverCD <= 0) {
+        e.coverCD = 4;
+        const c = findCover(e, px, pz, true);
+        if (c) goCover(e, c, true);
+      }
+    } else if (e.mode === "toCover") {
       // run to it, rifle half up
       if (follow(e)) (moveX = mv.x), (moveZ = mv.z), (speed = 3.4), (wantYaw = Math.atan2(-moveX, -moveZ));
       else (e.mode = "hide"), (e.modeT = 0), (e.hideT = rnd(0.6, 1.6) * (e.retreat ? 2 : 1));
@@ -695,6 +738,12 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
     while (dy > Math.PI) dy -= Math.PI * 2;
     while (dy < -Math.PI) dy += Math.PI * 2;
     e.yaw += clamp(dy, -dt * 5, dt * 5);
+    // a hurt leg: no running, and slower than that; low on blood, he keeps low and slow
+    const w = e.wound, leg = Math.max(w.legL, w.legR);
+    if (leg > 0) speed = Math.min(speed, 3.4 - 2.2 * leg) * (1 - 0.3 * leg);
+    const lowNow = e.hp < 35 || w.unarmed ? 1 : 0;
+    if (lowNow) speed = Math.min(speed, 1.1);
+    if (Math.abs(w.low - lowNow) > 1e-3) (w.low += clamp(lowNow - w.low, -dt * 2, dt * 2)), e.sol.wounds(w);
     // step (slides along solids; the others' bodies push him apart)
     const sp = e.stagger > 0 ? speed * 0.3 : speed;
     tmpV.set(e.x + moveX * sp * dt, 0, e.z + moveZ * sp * dt);
@@ -973,6 +1022,7 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
         if (!side) side = clamp(((hitP.x - target.x) * -c + (hitP.z - target.z) * sn) / 0.16, -1, 1);
         const k = (GUN.dmg[0] / 35) * (through ? 0.6 : 1) * (stopped ? 0.75 : 1);
         const off = target.sol.react(part, side, tmpA.set(lx, 0, lz), k);
+        if (!stopped) wound(target, part, side, dmg);
         target.stagger = Math.max(target.stagger, off);
         target.aimT *= part === "arm" || part === "forearm" ? 0 : 0.4;
         // and a step back along the round, less on the legs (they fold instead)
@@ -1229,6 +1279,10 @@ export function createGame({ scene, camera, player, hud, sound, vm, mats, fx, ph
       e.path = null;
       activate(e);
       return e;
+    },
+    /** Test hook: a wound that stays (part a hit zone, side +1 his left), as a round of dmg would leave. */
+    wound(e, part, side, dmg) {
+      wound(e, part, side, dmg);
     },
     /** Test hook: the player takes damage. */
     hurt(n) {
