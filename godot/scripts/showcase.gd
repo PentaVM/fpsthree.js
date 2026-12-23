@@ -10,6 +10,10 @@ var _yaw := -0.5
 var _tilt := 0.12
 var _idle := 0.0
 var _r := 0.4
+var _r_to := 0.4
+var _c := Vector3.ZERO # the middle of it
+var _c_to := Vector3.ZERO
+var _g := {}
 
 func _init(unit: float) -> void:
 	U = unit
@@ -66,20 +70,32 @@ func _init(unit: float) -> void:
 func show_gun(id: String) -> void:
 	for c in _turn.get_children():
 		c.queue_free()
-	var g := Weapons.make(id, Settings.v["camo"] != "none")
-	Weapons.wear(g, int(Settings.v["sight"]))
-	var root: Node3D = g["root"]
+	_g = Weapons.make(id, Settings.v["camo"] != "none")
+	Mounts.dress(_g)
+	_turn.add_child(_g["root"])
+	_studio()
+	_r = _r_to
+	_c = _c_to
+
+## What it wears has changed: only that is changed.
+func refit() -> void:
+	if not _g.is_empty() and Mounts.dress(_g):
+		_studio()
+
+## Its lit parts by this light, and how much room it takes.
+func _studio() -> void:
+	var root: Node3D = _g["root"]
 	var box := AABB()
 	var first := true
 	for m in root.find_children("*", "MeshInstance3D", true, false):
 		var sm := (m as MeshInstance3D).material_override as ShaderMaterial
-		if sm and sm.shader == Optics.SHADER:
+		if sm and sm.shader == Optics.SHADER and sm.get_shader_parameter("studio") != 1.0:
 			sm = sm.duplicate()
 			sm.set_shader_parameter("studio", 1.0)
 			m.material_override = sm
 		for i in (m as MeshInstance3D).mesh.get_surface_count():
 			var lit := (m as MeshInstance3D).get_active_material(i) as ShaderMaterial
-			if lit and lit.get_shader_parameter("emission") is Vector3 and lit.get_shader_parameter("emission") != Vector3.ZERO:
+			if lit and lit.get_shader_parameter("studio") != 1.0 and lit.get_shader_parameter("emission") is Vector3 and lit.get_shader_parameter("emission") != Vector3.ZERO:
 				lit = lit.duplicate()
 				lit.set_shader_parameter("studio", 1.0)
 				m.set_surface_override_material(i, lit)
@@ -90,18 +106,23 @@ func show_gun(id: String) -> void:
 			if k == root:
 				break
 			k = k.get_parent()
+		if not (m as MeshInstance3D).is_visible_in_tree():
+			continue
 		var b: AABB = t * (m as MeshInstance3D).mesh.get_aabb()
 		box = b if first else box.merge(b)
 		first = false
-	_turn.add_child(root)
-	root.position -= box.get_center()
-	_r = maxf(Vector2(box.size.x, box.size.z).length(), box.size.y * 1.6) * 0.5
+	_c_to = box.get_center() - root.position
+	_r_to = maxf(Vector2(box.size.x, box.size.z).length(), box.size.y * 1.6) * 0.5
 
 func _process(dt: float) -> void:
 	var s := Vector2i((size * U).max(Vector2(16, 16)))
 	if _vp.size != s:
 		_vp.size = s
 	_idle += dt
+	_r = lerpf(_r, _r_to, 1.0 - exp(-dt * 9.0))
+	_c = _c.lerp(_c_to, 1.0 - exp(-dt * 9.0))
+	if not _g.is_empty():
+		(_g["root"] as Node3D).position = -_c
 	if _idle > 1.5:
 		_yaw += dt * 0.35
 	_turn.basis = Basis(Vector3.UP, _yaw - PI * 0.5)

@@ -23,31 +23,35 @@ static func _disc(parent: Node3D, r: float, at: Vector3, kind: int, prio := 0) -
 ## A lit mark that hangs far ahead, as a red dot's or a holographic sight's does: it stands where
 ## the gun points and stays there whatever the eye does behind the window it is seen through.
 ## `deg` is how far its ring is from its middle (a plain dot's own radius).
-static func _mark(parent: Node3D, window: Vector2, at: Vector3, kind: int, deg: float) -> ShaderMaterial:
+## `half`: half the window; reticle 1: a plain dot, 0.13 of the ring's angle.
+static func mark(parent: Node3D, half: Vector2, at: Vector3, kind: int, deg: float, reticle := 0) -> ShaderMaterial:
 	var m := _disc(parent, tan(deg_to_rad(deg)), at, kind, 3)
-	((parent.get_child(-1) as MeshInstance3D).mesh as QuadMesh).size = window
-	m.set_shader_parameter("window", window * 0.5)
+	((parent.get_child(-1) as MeshInstance3D).mesh as QuadMesh).size = half * 2.0
+	m.set_shader_parameter("window", half)
+	m.set_shader_parameter("reticle", reticle)
 	return m
 
-## Adds them to the parts Weapons.make returned: { eye, holo } (what has them).
-static func fit(parts: Dictionary, kit: Dictionary) -> Dictionary:
-	var o := {}
+## The AR-15's riflescope (its glass; `off`: where the scope is in this parent): [[what it is, the material]].
+static func telescope(parent: Node3D, off := Vector3.ZERO) -> Array:
+	var R := Weapons.RIFLE
+	return [["scope", _disc(parent, R["scopeR"], R["ocular"] + off + Vector3(0, 0, -0.004), 0, 2)], ["scope", _disc(parent, R["scopeR"] * 1.15, R["objective"] + off, 2, -2)]]
+
+## The glass of the sight a gun came with.
+static func own(p: Dictionary, kit: Dictionary) -> void:
+	var on: Node3D = p["optic"] if p.get("optic") else (p["scope"] if p.get("scope") else p["root"])
+	var there := Mounts._to(on, p["root"]).affine_inverse()
 	if kit["ar"]:
-		var R := Weapons.RIFLE
-		o["eye"] = _disc(parts["scope"], R["scopeR"], R["ocular"] + Vector3(0, 0, -0.004), 0, 2)
-		var ob := _disc(parts["scope"], R["scopeR"] * 1.15, R["objective"], 2, -2)
-		o["obj"] = ob
-		o["holo"] = _mark(parts["holo"], Weapons.HOLO_WINDOW, Weapons.HOLO_GLASS - Weapons.HOLO_FOOT + Vector3(0, 0, 0.0004), 1, 1.25)
+		for g: Array in telescope(on):
+			Mounts._glass(p, "own", g[0], g[1])
 	elif kit["def"].has("scope") and kit["def"]["scope"]:
 		var s: Dictionary = kit["def"]["scope"]
-		o["eye"] = _disc(parts["root"], s["r"], Weapons.v3(s["ocular"]), 0, 2)
+		Mounts._glass(p, "own", "scope", _disc(on, s["r"], there * Weapons.v3(s["ocular"]), 0, 2))
 	elif kit["def"].get("sights") is Dictionary and kit["def"]["sights"].has("lens"):
 		# (its model has a lit ball in the tube, as large as the head of a man at forty metres)
 		var l: Dictionary = kit["def"]["sights"]["lens"]
-		if parts["sights"]:
-			parts["sights"].visible = false
+		if p["sights"]:
+			p["sights"].visible = false
 		var tube := Node3D.new()
-		tube.transform = Transform3D(Basis(Vector3.RIGHT, -float(l["tilt"])), Weapons.v3(l["at"]))
-		parts["root"].add_child(tube)
-		o["dot"] = _mark(tube, Vector2.ONE * float(l["r"]) * 2.0, Vector3.ZERO, 3, 0.27)
-	return o
+		tube.transform = there * Transform3D(Basis(Vector3.RIGHT, -float(l["tilt"])), Weapons.v3(l["at"]))
+		on.add_child(tube)
+		Mounts._glass(p, "own", "dot", mark(tube, Vector2.ONE * float(l["r"]), Vector3.ZERO, 3, 0.27))

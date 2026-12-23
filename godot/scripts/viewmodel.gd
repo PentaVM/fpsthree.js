@@ -9,11 +9,8 @@ extends Node3D
 signal event(name: String)
 
 const FOV_HIP := 62.0
-const FOV_AIM := 34.0
-const FOV_HOLO := 46.0
 const SCOPE_MAG := 3.6
 const EYE_RELIEF := 0.085
-const HOLO_EYE := 0.175 # from the eye to the holographic sight's window
 const SWAP := 0.5 # s to change one sight for the other, the gun held low
 const VM_LAYERS := 16
 const PUMP := {"start": 0.14, "back": 0.29, "hold": 0.33, "home": 0.47, "T": 0.52}
@@ -75,8 +72,8 @@ var gun: Node3D
 var parts := {}
 var fov := FOV_HIP
 var aim := 0.0
-var sight := 0
-var sight_k := 0.0
+var stray := Vector2.ZERO # how far the gun points from where it does at rest (up, left; rad)
+var _swap := 1.0 # one sight for the other: 0 .. 1, over SWAP; the change is made half way
 var carry := 0
 var lowered := false
 var sway := 1.0
@@ -322,6 +319,8 @@ func _kit(id: String) -> Dictionary:
 		return _kits[id]
 	var kit: Dictionary = Weapons.data[id].duplicate()
 	kit["id"] = id
+	kit["grip"] = kit["grip"].duplicate()
+	kit["poses"] = kit["poses"].duplicate()
 	var p := Weapons.make(id, true, true)
 	var g := Node3D.new()
 	g.name = "vm_" + id
@@ -331,16 +330,12 @@ func _kit(id: String) -> Dictionary:
 	g.add_child(inner)
 	kit["gun"] = g
 	kit["parts"] = p
-	var op := Optics.fit(p, kit)
-	for k in op:
-		Looks.vm_optics.append(op[k])
-	kit["optics"] = op
 	var flash := MuzzleFlash.new()
-	flash.suppressed = kit["ar"]
 	flash.size = float(kit["def"].get("flash", 0.75 if kit["kind"] == "pistol" else (1.5 if kit["kind"] == "shotgun" else 1.15))) / kit["scale"]
 	flash.vm = true
 	p["muzzle"].add_child(flash)
 	kit["flash"] = flash
+	_dress(kit)
 	kit["home"] = Transform3D(Basis.IDENTITY, kit["magCenter"])
 	kit["spare"] = _mag_holder(kit, p)
 	kit["falling"] = _mag_holder(kit, p) if kit["kind"] != "shotgun" else null
@@ -358,8 +353,31 @@ func _kit(id: String) -> Dictionary:
 		_sleeves[key] = _sleeve(key)
 	return kit
 
+## Puts on a gun what it is to wear (mounts.gd): the eye's place behind its sight and the left hand go with it.
+func _dress(kit: Dictionary) -> void:
+	var id: String = kit["id"]
+	if not Mounts.dress(kit["parts"], _held):
+		return
+	var fit: Dictionary = kit["parts"]["fit"]
+	kit["line"] = Mounts.line(id, fit)
+	kit["kick"] = float(Weapons.data[id]["recoil"]) * float(Mounts.worth(id)["recoil"])
+	var h := Mounts.hold(id, fit)
+	kit["grip"]["L"] = h["L"]
+	kit["poses"]["L"] = h["pose"]
+	kit["flash"].hush(Mounts.quiet(id))
+
+## The player has built a gun anew: at once behind the menu, with the gun held low while playing.
+func refit(now: bool) -> void:
+	for kit: Dictionary in _kits.values():
+		if now or not is_same(kit, K):
+			_dress(kit)
+	if not now and not K.is_empty() and K["parts"]["fit"] != Mounts.build(K["id"]) and _swap >= 0.5:
+		_swap = 0.0
+
 func _use(id: String) -> void:
 	var kit := _kit(id)
+	_dress(kit)
+	_swap = 1.0
 	if not K.is_empty():
 		K["gun"].visible = false
 		K["spare"].visible = false
@@ -401,22 +419,17 @@ func set_weapon(id: String, instant := false) -> float:
 func weapon() -> String:
 	return _pending if _pending != "" else K["id"]
 
-func has_optic() -> bool:
-	return K["ar"]
-
 func reloading() -> bool:
 	return _reload >= 0.0
 
 func magnification() -> float:
-	if not K["ar"]:
-		return K["ironMag"]
-	return tan(deg_to_rad(FOV_HIP / 2)) / tan(deg_to_rad(FOV_HOLO / 2)) if sight_k > 0.5 else SCOPE_MAG
+	return K["line"]["mag"]
 
 func scope_share() -> float:
-	return float(sight_k <= 0.5) if K["ar"] else (1.0 if K["scopeEye"] else 0.0)
+	return float(K["line"]["scope"])
 
 func _eye() -> Vector2: # the eyepiece: radius, relief
-	return Vector2(K["scopeEye"]["r"], K["scopeEye"]["relief"]) if K["scopeEye"] else Vector2(Weapons.RIFLE["scopeR"], EYE_RELIEF)
+	return Vector2(K["line"]["r"], K["line"]["relief"])
 
 ## The eyepiece's radius on the picture (share of its half height) at the sight.
 func scope_radius() -> float:
@@ -434,7 +447,7 @@ func fire(last := false, lit := true) -> void:
 	var a := aim
 	_in_row = _in_row + 1 if _since < 0.25 else 0
 	_since = 0.0
-	var r: float = K["recoil"]
+	var r: float = K["kick"]
 	var pist: bool = K["kind"] == "pistol"
 	var h := (1.0 - a * 0.55) * sqrt(r) * (0.75 if pist else 1.0)
 	var hr := (1.0 - a * 0.55) * r * (1.25 if pist else 1.0)
@@ -670,27 +683,20 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	var speed: float = o["speed"]
 	var phase: float = o["phase"]
 	# one sight for the other: down with this one, up with that one
-	sight_k = move_toward(sight_k, float(sight), dt / SWAP)
-	var swap := sin(sight_k * PI) if ar else 0.0
+	if _swap < 1.0:
+		var was := _swap
+		_swap = minf(1.0, _swap + dt / SWAP)
+		if was < 0.5 and _swap >= 0.5:
+			_dress(K)
+	var swap := sin(_swap * PI) if _swap < 1.0 else 0.0
 	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 and swap < 0.3 else 0.0
 	aim = move_toward(aim, want, dt / (0.21 if want > 0.0 else 0.17))
 	var a := _ease(aim)
 	var run := 1.0 if o["running"] and speed > 3.0 and _reload < 0.0 else 0.0
 	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
-	var fk := float(sight_k > 0.5) if ar else 0.0
-	if ar:
-		Weapons.wear(parts, int(fk))
-	var aim_fov: float = lerpf(FOV_AIM, FOV_HOLO, fk) if ar else K["fovAim"]
-	fov = lerpf(FOV_HIP, aim_fov, a)
-	var op: Dictionary = K["optics"]
-	if op.has("eye"):
-		op["eye"].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) * (1.0 - fk))
-		if op.has("obj"):
-			op["obj"].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) * (1.0 - fk))
-	if op.has("holo"):
-		op["holo"].set_shader_parameter("aim", _smooth(aim, 0.45, 1.0) * fk)
-	if op.has("dot"):
-		op["dot"].set_shader_parameter("aim", 1.0)
+	fov = lerpf(FOV_HIP, K["line"]["fov"], a)
+	for g: Array in parts["glass"].get("own" if parts["fit"]["sight"] == "own" else "sight", []):
+		g[1].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) if g[0] == "scope" else (_smooth(aim, 0.45, 1.0) if g[0] == "holo" else 1.0))
 	# the carry
 	var c: Dictionary = P_HIP if K["kind"] == "pistol" else CARRIES[carry]
 	var ck := 1.0 - exp(-dt / 0.16)
@@ -735,19 +741,13 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	var dr := maxf(1.0 - _ease(_draw), maxf(_ease(_holster) if _pending != "" else 0.0, _ease(swap) * 0.8))
 	# hip to sight, sprint, stride, breath
 	var S: Dictionary = P_SPRINT if K["kind"] == "pistol" else SPRINT
-	var qp: Vector3
-	var q_pitch := 0.0
-	if ar:
-		var oc: Vector3 = Weapons.RIFLE["ocular"]
-		var ho := Weapons.holo()
-		qp = Vector3(-oc.x, -oc.y, -EYE_RELIEF - oc.z).lerp(Vector3(-ho.x, -ho.y, -HOLO_EYE - ho.z), fk)
-	else:
-		qp = K["aim"]["pos"]
-		q_pitch = K["aim"]["pitch"]
+	var qp: Vector3 = K["line"]["pos"]
+	var q_pitch: float = K["line"]["pitch"]
 	var pos: Vector3 = (_cy["pos"] as Vector3).lerp(qp, a)
 	var pitch: float = lerpf(_cy["pitch"], q_pitch, a)
 	var yaw: float = lerpf(_cy["yaw"], 0.0, a)
 	var roll: float = lerpf(_cy["roll"], 0.0, a)
+	var rest := Vector2(pitch, yaw)
 	var sp := _ease(_sprint)
 	pos = pos.lerp(S["pos"], sp)
 	pitch = lerpf(pitch, S["pitch"], sp)
@@ -914,6 +914,7 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	_dry = maxf(0.0, _dry - dt * 6.0)
 	pitch += _dry * _dry * 0.012
 
+	stray = Vector2(pitch, yaw) - rest
 	var rm := Transform3D(Basis(Rig.eul(pitch, yaw, roll)), pos)
 	gun.transform = rm
 	# ---- its own parts
@@ -991,8 +992,7 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	# ---- its lens, and the cone of the scope through what stands ahead of it
 	var cut := Vector4.ZERO
 	if scope_share() > 0.5 and aim > 0.5:
-		var ec: Vector3 = Weapons.RIFLE["ocular"] if ar else Weapons.v3(K["def"]["scope"]["ocular"]) * K["scale"] + Vector3(0, 0, K["def"].get("carryZ", 0.0))
-		var ev := rm * ec
+		var ev: Vector3 = rm * (K["line"]["eye"] as Vector3)
 		cut = Vector4(ev.x, ev.y, ev.z, _eye().x * 0.97 * _smooth(aim, 0.5, 0.9))
 	Looks.lens(fov, cut)
 

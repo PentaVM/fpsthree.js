@@ -24,6 +24,7 @@ var vm: ViewModel
 var world: Node3D
 var doors: Doors
 var lamps: Lamps
+var beam: Beam
 var props: Props
 var nades: Grenades
 var enemies: Array = []
@@ -79,7 +80,7 @@ var _grid := AStarGrid2D.new()
 var _nx := 0
 var _nz := 0
 var _shots_total := 0
-var _was := {"aim": false, "crouch": false, "sight": -1}
+var _was := {"aim": false, "crouch": false, "sight": []}
 
 func setup(p: Player, h: Hud, w: Node3D) -> void:
 	player = p
@@ -210,6 +211,8 @@ func can_see(e: Enemy, dist: float) -> bool:
 	# the dark and the rain hide him past the working floods' reach, unless he has just fired or it lightens
 	var lit := lamps.light_at(player.global_position)
 	var see := (24.0 + 28.0 * lit) * (1.0 - 0.18 * player.crouch) * (1.2 - 0.2 * storm)
+	if beam.shows() and lamps.on: # (a light of one's own at night)
+		see = maxf(see, 62.0)
 	if dist > see and time - _last_shot > 1.2 and flash < 0.25:
 		return false
 	return Phys.ray(self, a, b, Phys.SOLID).is_empty()
@@ -506,7 +509,7 @@ func _cone() -> float:
 	var a := vm.aim
 	var moving := clampf(player.moving_speed() / 2.3, 0.0, 1.0)
 	var sp: Array = gun["spread"]
-	return ((sp[0] * (1.0 - a) + sp[1] * a) * (1.0 + moving * 0.9) + spread * (0.014 - a * 0.009)) * (1.0 - 0.22 * player.crouch)
+	return ((sp[0] * (1.0 - a) * float(Mounts.worth(gun["id"])["hip"]) + sp[1] * a) * (1.0 + moving * 0.9) + spread * (0.014 - a * 0.009)) * (1.0 - 0.22 * player.crouch)
 
 ## Is a soldier under the crosshair, with nothing before him?
 func _on_target() -> bool:
@@ -533,7 +536,8 @@ func _fire() -> void:
 	cooldown = 60.0 / float(gun["rpm"])
 	_last_shot = time
 	var a := vm.aim
-	var kick: float = gun["recoil"]
+	var worth := Mounts.worth(gun["id"])
+	var kick: float = gun["recoil"] * worth["recoil"]
 	var cone := _cone()
 	spread = minf(1.0, spread + 0.11 * sqrt(kick))
 	var third := player.third > 0.5
@@ -563,10 +567,10 @@ func _fire() -> void:
 		_eject()
 	_last_round = time
 	_heat = minf(1.5, _heat + 0.12)
-	Sfx.own_shot(gun["id"])
+	Sfx.own_shot(gun["id"], Mounts.quiet(gun["id"]))
 	# those who hear it come looking
 	for e in enemies:
-		if e.alive and not e.sees and e.global_position.distance_to(player.global_position) < 90.0:
+		if e.alive and not e.sees and e.global_position.distance_to(player.global_position) < float(worth["heard"]):
 			e.last_seen = player.global_position
 			e.repath = minf(e.repath, 0.4)
 
@@ -1015,9 +1019,10 @@ func _trigger() -> void:
 		reload()
 
 func _kit_sounds() -> void:
-	if _was["sight"] >= 0 and _was["sight"] != vm.sight:
+	var s := [gun["id"], vm.parts["fit"]["sight"]]
+	if _was["sight"].size() > 0 and _was["sight"][0] == s[0] and _was["sight"][1] != s[1]:
 		Sfx.ui("flip")
-	_was["sight"] = vm.sight
+	_was["sight"] = s
 	if player.aiming != _was["aim"] and not dead:
 		Sfx.ui("aim_on" if player.aiming else "aim_off", -4.0, randf_range(0.95, 1.05))
 	_was["aim"] = player.aiming

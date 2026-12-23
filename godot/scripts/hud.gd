@@ -15,7 +15,7 @@ const BTN := { # size, corner, offset from it, its name, square. In two arcs abo
 	"swap": [50, "br", Vector2(20, 148), "Otra arma"],
 	"crouch": [50, "br", Vector2(194, 22), "Agacharse"], "frag": [50, "br", Vector2(192, 82), "Granada"],
 	"smoke": [46, "br", Vector2(170, 146), "Humo"], "sight": [42, "br", Vector2(124, 192), "Cambiar mira"],
-	"carry": [42, "br", Vector2(66, 208), "Posición del arma"],
+	"carry": [42, "br", Vector2(66, 208), "Posición del arma"], "beam": [42, "br", Vector2(20, 204), "Láser o linterna"],
 	"use": [58, "br", Vector2(238, 138), "Puerta"],
 	"pause": [38, "tr", Vector2(0, 0), "Pausa", true], "view": [38, "tr", Vector2(0, 46), "Cámara", true],
 	"lean_l": [44, "bl", Vector2(6, 214), "Asomarse a la izquierda"], "lean_r": [44, "bl", Vector2(58, 214), "Asomarse a la derecha"]}
@@ -291,6 +291,8 @@ func _shown(name: String) -> bool:
 		return true
 	if not touch:
 		return name == "pause"
+	if name == "beam":
+		return game != null and game.beam.kind() != ""
 	return _use != "" if name == "use" else true
 
 # ------------------------------------------------------------------- drawing
@@ -369,12 +371,7 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 	# ---- the stance and the sight
 	var run := player.run_latched or (player.speed > 3.4 and not player.aiming)
 	var st := "AGACHADO" if player.crouching() else ("CORRIENDO" if run else "DE PIE")
-	var sc: Variant = _gun.get("scope")
-	var si := "MIRA DE HIERRO"
-	if sc:
-		si = "VISOR %s×" % str(sc["mag"]).replace(".0", "").replace(".", ",")
-	elif player.vm.has_optic():
-		si = "HOLOGRÁFICA" if player.vm.sight == 1 else "MIRA 3,6×"
+	var si := Mounts.name_of(player.vm.weapon(), "sight").to_upper()
 	si += " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][player.vm.carry]
 	if not touch:
 		text(c, FB, si, Vector2(ax, y - 48 * k), 10 * k, DIM, al)
@@ -579,9 +576,9 @@ func _button(c: Control, name: String) -> void:
 		"crouch":
 			on = player.crouching()
 		"sight":
-			on = player.vm.sight == 1
-			if not player.vm.has_optic():
-				a *= 0.45
+			on = Mounts.build(player.vm.weapon())["sight"] != "own"
+		"beam":
+			on = game.beam.on
 		"lean_l":
 			on = _lean < 0
 		"lean_r":
@@ -657,6 +654,11 @@ func _icon(c: Control, name: String, m: Vector2, k: float, ink: Color) -> void:
 			line.call([-9.0, 0.0, 9.0, 0.0], 2.6)
 			full.call([0.0, -10.0, 4.2, -4.6, -4.2, -4.6])
 			full.call([0.0, 10.0, -4.2, 4.6, 4.2, 4.6])
+		"beam": # a lamp and what it throws
+			c.draw_rect(Rect2(at.call(-10.0, -3.0), Vector2(9.0, 6.0) * k), ink)
+			full.call([-1.0, -3.0, 2.5, -6.0, 2.5, 6.0, -1.0, 3.0])
+			for d in [-1.0, 0.0, 1.0]:
+				line.call([5.5, d * 4.0, 10.5, d * 7.5], 1.8)
 		"swap":
 			for d in [-1.0, 1.0]:
 				line.call([-9.0, d * 4.4, 9.0, d * 4.4], 2.0)
@@ -709,6 +711,8 @@ func _press(name: String) -> void:
 			player.toggle_crouch()
 		"sight":
 			flip_sight()
+		"beam":
+			game.beam.flip()
 		"carry":
 			Settings.put("carry", (int(Settings.v["carry"]) + 1) % 4)
 		"swap":
@@ -727,8 +731,9 @@ func _press(name: String) -> void:
 			game.use()
 
 func flip_sight() -> void:
-	if player.vm.has_optic():
-		Settings.put("sight", 1 - int(Settings.v["sight"]))
+	var id := player.vm.weapon()
+	if Mounts.flip(id):
+		toast(Mounts.name_of(id, "sight").to_upper(), 1.1)
 
 func _hit(p: Vector2) -> String:
 	var best := ""
@@ -911,6 +916,8 @@ func _key(e: InputEventKey) -> void:
 			flip_sight()
 		KEY_B:
 			_press("carry")
+		KEY_L:
+			game.beam.flip()
 		KEY_M:
 			Settings.put("minimap", not Settings.v["minimap"])
 		KEY_1:
@@ -952,6 +959,8 @@ func _joy(e: InputEventJoypadButton) -> void:
 			game.throw_grenade("frag")
 		JOY_BUTTON_RIGHT_STICK:
 			flip_sight()
+		JOY_BUTTON_LEFT_STICK:
+			game.beam.flip()
 		JOY_BUTTON_DPAD_LEFT:
 			player.lean_want = -1.0
 		JOY_BUTTON_DPAD_RIGHT:

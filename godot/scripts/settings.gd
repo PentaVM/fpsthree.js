@@ -13,7 +13,7 @@ static var bus := Bus.new()
 static var v := {}
 static var kept := true # (checks run on the defaults and write nothing)
 
-const GUNS_1 := [["ar15", "AR-15 SPR · mira 3,6× u holográfica, supresor", "Fusiles de asalto"], ["ak47", "AK-47 · 7,62 mm, mira de hierro", "Fusiles de asalto"],
+const GUNS_1 := [["ar15", "AR-15 SPR · 5,56 mm, mira 3,6× y silenciador", "Fusiles de asalto"], ["ak47", "AK-47 · 7,62 mm, mira de hierro", "Fusiles de asalto"],
 	["rifle1", "AK Táctico · 7,62 mm, punto rojo", "Fusiles de asalto"], ["m4a1", "M4A1 · 5,56 mm, mira de asa", "Fusiles de asalto"],
 	["m16a2", "M16A2 · 5,56 mm, ráfaga de 3", "Fusiles de asalto"], ["scarl", "FN SCAR-L · 5,56 mm, mira de diópter", "Fusiles de asalto"],
 	["g36c", "HK G36C · 5,56 mm, diópter en el asa", "Fusiles de asalto"], ["g36k", "HK G36K · 5,56 mm, visor 3× del asa", "Fusiles de asalto"],
@@ -41,12 +41,12 @@ static var SPEC := {
 	"scopeBlur": [1.0, "Gráficos", "Desenfoque alrededor de la mira", [0.0, 1.0, 0.05, "%"]],
 	"primary": ["ar15", "Arsenal", "Arma principal", GUNS_1],
 	"secondary": ["g18", "Arsenal", "Pistola", GUNS_2],
+	"fit": [{}, "", "", null], # what each gun wears (mounts.gd): no row of its own
 	"view": [1, "Vista y arma", "Cámara", [[1, "Tercera persona (dinámica)"], [0, "Primera persona"]]],
 	"tpDist": [1.0, "Vista y arma", "Distancia de la cámara (3ª persona)", [0.7, 1.5, 0.05, "%"]],
 	"shoulder": [1, "Vista y arma", "Hombro (3ª persona)", [[1, "Derecho"], [-1, "Izquierdo"]]],
 	"fov": [104, "Vista y arma", "Campo de visión", [85, 115, 1, "°"]],
 	"carry": [2, "Vista y arma", "Posición del arma", [[0, "Alta"], [1, "Estándar"], [2, "Compacta"], [3, "Baja (lista)"]]],
-	"sight": [0, "Vista y arma", "Mira al apuntar (AR-15)", [[0, "Telescópica 3,6×"], [1, "Holográfica"]]],
 	"headBob": [1.0, "Vista y arma", "Movimiento de cámara", [0.0, 1.5, 0.05, "%"]],
 	"weaponSway": [1.0, "Vista y arma", "Balanceo del arma", [0.0, 1.5, 0.05, "%"]],
 	"sens": [1.0, "Controles", "Sensibilidad", [0.3, 2.5, 0.05, "x"]],
@@ -90,10 +90,12 @@ static func boot(mobile: bool) -> void:
 				continue
 			var def: Variant = SPEC[k][0]
 			var x: Variant = d[k]
-			if def is bool and x is bool or def is String and x is String:
+			if def is bool and x is bool or def is String and x is String or def is Dictionary and x is Dictionary:
 				v[k] = x
 			elif (def is float or def is int) and (x is float or x is int):
 				v[k] = int(x) if def is int else float(x)
+		if d.get("sight") is float and d["sight"] == 1.0 and not d.has("fit"): # (until apk-40 only the AR-15 had two)
+			v["fit"] = {"ar15": {"sight": "holo"}}
 		# apk-34 and 35 put every phone on Ultra, and some never got to draw a frame: once, they all go
 		# back to the lighter renderer. What is chosen from here on stays.
 		if mobile and int(d.get("since", 0)) < 36:

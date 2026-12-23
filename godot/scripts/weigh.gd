@@ -17,12 +17,14 @@ const EASE := 0.3
 const REACH := 87.5 # for ninety: the best fit with that
 const MOST := 45000.0
 
-static func add(l: Light3D) -> void:
+## `from`: for a lamp that lights things nearer than a flood does.
+static func add(l: Light3D, from := FROM) -> void:
 	var burns := 0.0
 	if l is SpotLight3D and RenderingServer.get_current_rendering_method() == "mobile":
 		burns = l.light_energy * PI
-		l.spot_range *= REACH / 90.0
-	_all.append([l, l.light_color.srgb_to_linear(), burns])
+		if from == FROM:
+			l.spot_range *= REACH / 90.0
+	_all.append([l, l.light_color.srgb_to_linear(), burns, from])
 	_put(_all[-1])
 	if l is OmniLight3D: # (not the maps made for the floods and the sun: tools/shade.gd)
 		l.shadow_caster_mask = Weather.CASTERS
@@ -37,9 +39,10 @@ static func _put(e: Array) -> void:
 	var c: Color = e[1]
 	var w := k
 	if e[2] > 0.0:
-		var ease := clampf(log(maxf(c.r, maxf(c.g, c.b)) * float(e[2]) * k / MOST) / log(FROM), EASE, 1.2)
+		var from: float = e[3]
+		var ease := clampf(log(maxf(c.r, maxf(c.g, c.b)) * float(e[2]) * k / MOST) / log(from), EASE if from == FROM else 0.0, 1.2)
 		(e[0] as SpotLight3D).spot_attenuation = 2.0 - ease
-		w *= pow(FROM, -ease)
+		w *= pow(from, -ease)
 	e[0].light_color = Color(c.r * w, c.g * w, c.b * w).linear_to_srgb()
 
 static func by(to: float) -> void:

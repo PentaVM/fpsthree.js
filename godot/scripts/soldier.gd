@@ -129,6 +129,8 @@ func setup(seed := 0) -> void:
 		if g[n]:
 			g[n].get_parent().remove_child(g[n])
 			g[n].queue_free()
+	g["on"] = {}
+	Mounts._add(g, "sight", "holo", Mounts._rail("ar15", -0.055).scaled_local(Vector3.ONE * Mounts.HOLO_SIZE))
 	Meld.fuse(g["root"], "ar15 of a soldier") # (nothing on it moves in his hands)
 	rifle = Node3D.new()
 	rifle.name = "Rifle"

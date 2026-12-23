@@ -69,7 +69,15 @@ func _vis(n: Node, k: int) -> void:
 	for c in n.get_children():
 		_vis(c, k + 1)
 
+## --fit=sight:micro,at:0.5,muzzle:supp,grip:vert,side:laser on that gun
+func _fit(gun: String) -> void:
+	for e in String(main.args.get("fit", "")).split(",", false):
+		var kv := e.split(":")
+		Mounts.put(gun, kv[0], float(kv[1]) if kv[0] == "at" else kv[1])
+
 func _first(gun := "") -> void:
+	if gun != "":
+		_fit(gun)
 	Settings.put("view", 0)
 	main.hud.visible = false
 	P.own_body.visible = false
@@ -101,7 +109,8 @@ func grip() -> void:
 		c.add_child(l)
 	var V: ViewModel = P.vm
 	for d in String(main.args.get("do", "hip")).split(","):
-		Settings.put("sight", 1 if d == "holo" else 0)
+		if id == "ar15":
+			Mounts.put(id, "sight", "holo" if d == "holo" else "own")
 		main.hud.aim = d in ["aim", "holo"]
 		await frames(30)
 		if d.begins_with("reload"): # reload40: at 40 % of it
@@ -177,7 +186,8 @@ func vmgun() -> void:
 			"hip":
 				await snap("hip")
 			"aim", "holo":
-				Settings.put("sight", 1 if d == "holo" else 0)
+				if main.args.get("gun", "ar15") == "ar15" and not main.args.has("fit"):
+					Mounts.put("ar15", "sight", "holo" if d == "holo" else "own")
 				main.hud.aim = true
 				await frames(30)
 				await snap(d)
@@ -454,6 +464,62 @@ func walk() -> void:
 	P.run_latched = true
 	await frames(180)
 	say("to the quay's end", P.global_position)
+
+## Every gun on the arsenal's turntable, from its left (--guns=a,b --yaw=radians --size=WxH).
+func rack() -> void:
+	main.world.visible = false
+	var u := (main.args.get("size", "900x320") as String).split("x")
+	var show := Showcase.new(1.0)
+	var top := CanvasLayer.new()
+	top.layer = 100
+	main.add_child(top)
+	top.add_child(show)
+	show.size = Vector2(int(u[0]), int(u[1]))
+	Weapons.boot()
+	for id: String in (main.args["guns"] as String).split(",") if main.args.has("guns") else PackedStringArray(Weapons.ids):
+		Mounts.strip(id)
+		_fit(id)
+		show.show_gun(id)
+		show._idle = -99.0
+		show._yaw = float(main.args.get("yaw", "0"))
+		show._tilt = float(main.args.get("tilt", "0"))
+		await frames(4)
+		await RenderingServer.frame_post_draw
+		show.texture.get_image().save_png("%s_%s.png" % [main.args.get("out", "/tmp/rack"), id])
+		say("SNAP", id)
+
+## At the eye through each sight a gun may wear: --guns=a,b --sights=micro,tube (all) --fit= --hip (from the hip too)
+func sights() -> void:
+	await _first("ar15")
+	for id: String in (main.args["guns"] as String).split(",") if main.args.has("guns") else PackedStringArray(Weapons.ids):
+		var second: bool = Weapons.def(id)["slot"] == "secondary"
+		Mounts.strip(id)
+		_fit(id)
+		Settings.put("secondary" if second else "primary", id)
+		G.loadout()
+		G.slot = 1 if second else 0
+		G._take(true)
+		var all := Mounts.choices(id, "sight").map(func(c: Array) -> String: return c[0])
+		for s: String in (main.args["sights"] as String).split(",") if main.args.has("sights") else PackedStringArray(all):
+			if s not in all:
+				continue
+			Mounts.put(id, "sight", s)
+			if main.args.has("at"):
+				Mounts.put(id, "at", float(main.args["at"]))
+			P.vm.refit(true)
+			P.vm._swap = 1.0
+			P.vm._draw = 1.0
+			if main.args.has("hip"):
+				main.hud.aim = false
+				await frames(20)
+				await snap("%s_%s_hip" % [id, s])
+			main.hud.aim = true
+			P.vm.aim = 1.0
+			await frames(14)
+			var L: Dictionary = P.vm.K["line"]
+			say("%s %s eye %.0f mm behind, short L %.0f R %.0f mm" % [id, s, float(L["dist"]) * 1000.0, float(P.vm.short.get("L", 0.0)) * 1000.0, float(P.vm.short.get("R", 0.0)) * 1000.0])
+			await snap("%s_%s" % [id, s])
+	main.hud.aim = false
 
 ## The fight behind the loading screen leaves all as it was: health, count, records, and the yard's things.
 func rehearsal() -> void:
@@ -1026,6 +1092,9 @@ func lookui() -> void:
 	var U: Hud = main.hud
 	var M: Menu = U.menu
 	G.paused = false
+	if main.args.has("fit"):
+		_fit(main.args.get("gun", "ar15"))
+	M._sheet = main.args.has("sheet")
 	await frames(8)
 	for d in String(main.args.get("do", "hud,pause,all,death")).split(","):
 		match d:

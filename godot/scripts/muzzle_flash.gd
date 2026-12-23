@@ -24,9 +24,8 @@ func _ready() -> void:
 	_side[1].basis = Basis(Vector3.BACK, PI / 2) * Basis(Vector3.RIGHT, -PI / 2)
 	light = OmniLight3D.new()
 	light.light_color = Color(1.0, 0.68, 0.36)
-	light.omni_range = 9.0 if not suppressed else 3.0
 	light.omni_attenuation = 1.6
-	light.shadow_enabled = not suppressed
+	hush(suppressed)
 	light.light_energy = 0.0
 	light.position = Vector3(0, 0, -0.12)
 	light.visible = false
@@ -34,6 +33,13 @@ func _ready() -> void:
 	Weigh.add(light)
 	Lit.sparks.append(light)
 	visible = false
+
+## A suppressor on the muzzle, or off it.
+func hush(on: bool) -> void:
+	suppressed = on
+	if light:
+		light.omni_range = 3.0 if on else 9.0
+		light.shadow_enabled = not on
 
 func _quad(plume: bool, sz: Vector2, at: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()

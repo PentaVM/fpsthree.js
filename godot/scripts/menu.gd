@@ -307,7 +307,7 @@ func _rows() -> void:
 				hide_all()
 				hud.edit_layout())
 		"Controles":
-			_note("Teclado: WASD mover · Mayús correr · C agacharse (corriendo: deslizarse) · clic derecho o Z apuntar · Q/E asomarse · G granada · H humo · F puerta o revisar el arma · R recargar · 1/2 o rueda cambiar de arma · V mira · B posición del arma · T cámara · X hombro · M minimapa · P pausa. Mando: gatillos apuntar y disparar · A puerta o correr · B agacharse · X recargar · Y arma · LB humo · RB granada · cruceta asomarse, cámara e inspección.")
+			_note("Teclado: WASD mover · Mayús correr · C agacharse (corriendo: deslizarse) · clic derecho o Z apuntar · Q/E asomarse · G granada · H humo · F puerta o revisar el arma · R recargar · 1/2 o rueda cambiar de arma · V cambia entre las dos últimas miras · L láser o linterna · B posición del arma · T cámara · X hombro · M minimapa · P pausa. Mando: gatillos apuntar y disparar · A puerta o correr · B agacharse · X recargar · Y arma · LB humo · RB granada · cruceta asomarse, cámara e inspección · palanca derecha pulsada: mira · izquierda pulsada: correr, láser o linterna.")
 		"Desafíos":
 			_note("%d de %d completados. Lo que ganas se elige arriba." % [Progress.P["done"].size(), Progress.CHALLENGES.size()])
 			var g := GridContainer.new()
@@ -318,7 +318,7 @@ func _rows() -> void:
 			for c in Progress.CHALLENGES:
 				g.add_child(_challenge(c))
 
-## The gun chosen, on a turntable, and what it does.
+## The gun chosen, on a turntable, what it wears and what it does.
 var _shown_gun := "primary"
 
 func _guns() -> void:
@@ -351,6 +351,124 @@ func _guns() -> void:
 	_btn(top, "Ver la pistola" if other == "secondary" else "Ver la principal", func() -> void:
 		_shown_gun = other
 		_rows.call_deferred(), false, 110)
+	var tabs := HBoxContainer.new()
+	v.add_child(tabs)
+	var in_it := VBoxContainer.new()
+	in_it.add_theme_constant_override("separation", 5)
+	v.add_child(in_it)
+	var fill := func() -> void:
+		for c in in_it.get_children():
+			c.queue_free()
+		if _sheet:
+			_figures(id, in_it)
+		else:
+			_fits(id, in_it, w)
+		for b: Button in tabs.get_children():
+			_tab_look(b, (b.text == "Ficha") == _sheet)
+	for s: String in ["Accesorios", "Ficha"]:
+		_btn(tabs, s, func() -> void:
+			_sheet = s == "Ficha"
+			fill.call(), false, 90)
+	fill.call()
+
+var _sheet := false # what is shown beside it: the figures, or what it wears
+
+## What the gun wears (mounts.gd): a list for each place that offers anything, and where the sight stands.
+func _fits(id: String, v: VBoxContainer, w: Showcase) -> void:
+	var tall := 38 if hud.touch else 30
+	var again := func() -> void:
+		for c in v.get_children():
+			c.queue_free()
+		w.refit()
+		_fits(id, v, w)
+	var row := func(s: String) -> HBoxContainer:
+		var r := HBoxContainer.new()
+		v.add_child(r)
+		var a := label(s, 13, Color(INK, 0.85))
+		a.custom_minimum_size.x = 84
+		a.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		r.add_child(a)
+		return r
+	for e: Array in [["sight", "Mira"], ["muzzle", "Boca"], ["grip", "Delante"], ["side", "Lateral"]]:
+		var slot: String = e[0]
+		var all := Mounts.choices(id, slot)
+		if all.size() > 1:
+			var r: HBoxContainer = row.call(e[1])
+			var b := OptionButton.new()
+			b.name = slot
+			b.custom_minimum_size.y = tall
+			b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			b.fit_to_longest_item = false
+			b.clip_text = true
+			b.get_popup().theme = _t
+			b.get_popup().add_theme_font_size_override("font_size", roundi(14 * hud.U))
+			for c: Array in all:
+				b.add_item(c[1])
+				b.set_item_metadata(b.item_count - 1, c[0])
+				if c[0] == Mounts.build(id)[slot]:
+					b.select(b.item_count - 1)
+			b.item_selected.connect(func(i: int) -> void:
+				Mounts.put(id, slot, b.get_item_metadata(i))
+				again.call_deferred()
+				_focus.call_deferred(v, slot))
+			r.add_child(b)
+		var at := Mounts.at_now(id)
+		if slot == "sight" and at >= 0.0:
+			var r: HBoxContainer = row.call("Posición")
+			var sl := HSlider.new()
+			sl.min_value = 0.0
+			sl.max_value = 1.0
+			sl.step = 0.05
+			sl.value = at
+			sl.custom_minimum_size.y = tall
+			sl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			sl.tooltip_text = "Más cerca o más lejos del ojo"
+			r.add_child(sl)
+			var o := label("", 12, Hud.AMBER, Hud.FB)
+			o.custom_minimum_size.x = 92
+			o.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+			r.add_child(o)
+			var far := func() -> void:
+				var f := Mounts.build(id)
+				var s := Mounts.span(id, f["sight"])
+				var cm := (Mounts.place(id, f) - float(s[2])) * float(Weapons.data[id]["scale"]) * -100.0
+				o.text = "en su sitio" if absf(cm) < 0.3 else ("%.0f cm %s" % [maxf(absf(cm), 1.0), "adelante" if cm > 0.0 else "atrás"])
+			far.call()
+			sl.value_changed.connect(func(x: float) -> void:
+				Mounts.put(id, "at", x)
+				w.refit()
+				far.call())
+	var f := Mounts.build(id)
+	var k := Mounts.worth(id)
+	var said: PackedStringArray = ["Tus disparos se oyen a %d m" % int(k["heard"])]
+	if not is_equal_approx(k["recoil"], 1.0):
+		said.append("retroceso %+d %%" % roundi((float(k["recoil"]) - 1.0) * 100.0))
+	if not is_equal_approx(k["hip"], 1.0):
+		said.append("dispersión sin apuntar %+d %%" % roundi((float(k["hip"]) - 1.0) * 100.0))
+	var n := " · ".join(said) + "."
+	if f["muzzle"] == "supp" and Mounts.hides(id):
+		n += " El silenciador tapa sus miras: necesita el punto rojo."
+	if f["side"] != "own":
+		n += " " + ("Láser" if f["side"] == "laser" else "Linterna") + (": se enciende y se apaga con su botón." if hud.touch else ": se enciende y se apaga con L.")
+	var l := label(n, 12, Color(INK, 0.6))
+	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(l)
+	if (Settings.v["fit"] as Dictionary).has(id):
+		_btn(v, "Dejarla como de fábrica", func() -> void:
+			Mounts.strip(id)
+			again.call_deferred(), false, 110)
+
+## (the rows were made anew: a pad stays on the one it was on)
+func _focus(v: Node, slot: String) -> void:
+	for r in v.get_children():
+		var b := r.get_node_or_null(slot) as Control
+		if b and not r.is_queued_for_deletion():
+			b.grab_focus()
+
+## What the gun does.
+func _figures(id: String, v: VBoxContainer) -> void:
+	var d := Weapons.def(id)
+	var k := Mounts.worth(id)
 	var fire := {"auto": "Automática", "semi": "Semiautomática", "burst": "Ráfaga de 3"}
 	var how: String = {"pump": "Corredera", "bolt": "Cerrojo"}.get(d.get("action", ""), fire.get(d["fire"], ""))
 	var cal := String(d["caliber"])
@@ -362,7 +480,9 @@ func _guns() -> void:
 			["Cadencia", d["rpm"], 1200.0, "%d dpm" % int(d["rpm"])],
 			["Alcance", d["range"], 260.0, "%d m" % int(d["range"])],
 			["Precisión", 0.012 / maxf(d["spread"][1], 0.001), 4.0, ""],
-			["Control", 1.0 / maxf(d["recoil"], 0.2), 1.6, ""]]:
+			["Sin apuntar", 0.018 / maxf(float(d["spread"][0]) * float(k["hip"]), 0.001), 1.6, ""],
+			["Control", 1.0 / maxf(float(d["recoil"]) * float(k["recoil"]), 0.2), 1.6, ""],
+			["Se oye a", k["heard"], 90.0, "%d m" % int(k["heard"])]]:
 		var r := HBoxContainer.new()
 		v.add_child(r)
 		var a := label(e[0], 12, Color(INK, 0.8))

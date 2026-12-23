@@ -118,6 +118,9 @@ func _ready() -> void:
 	player.hud = hud
 	game.setup(player, hud, world)
 	player.game = game
+	game.beam = _add(Beam.new(), "Beam") as Beam
+	game.beam.game = game
+	game.beam.player = player
 	hud.boot(game)
 	assist = _add(Assist.new(), "Assist") as Assist
 	assist.setup(game, player, hud)
@@ -373,9 +376,10 @@ func apply(k: String) -> void:
 	wet_lens()
 	Sfx.volume(v["volume"])
 	player.vm.sway = v["weaponSway"]
-	player.vm.sight = v["sight"]
-	for g: Dictionary in player.hero.guns.values():
-		Weapons.wear(g["parts"], v["sight"])
+	if all or k == "fit":
+		Mounts.changed()
+		player.vm.refit(all or game.paused)
+		player.hero.refit()
 	player.vm.carry = v["carry"]
 	if k in ["primary", "secondary"]:
 		game.loadout()

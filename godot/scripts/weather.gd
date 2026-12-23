@@ -58,6 +58,7 @@ func apply() -> void:
 	_sun.visible = now["sun"] > 0.0 and not main.args.has("nosun")
 	main.game.lamps.burn(not day)
 	main.storm.wet = wet
+	main.game.beam.wet = wet
 	Sfx.I.rain = wet
 	for e: Environment in [main.env, main.mirror_env]:
 		var m := e.sky.sky_material as ShaderMaterial

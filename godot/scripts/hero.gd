@@ -187,8 +187,6 @@ func _gun_for(id: String) -> Dictionary:
 	if guns.has(id):
 		return guns[id]
 	var parts := Weapons.make(id, true)
-	Optics.fit(parts, Weapons.data[id])
-	Weapons.wear(parts, int(Settings.v["sight"]))
 	var kit: Dictionary = Weapons.data[id]
 	var holder := Node3D.new()
 	holder.name = id
@@ -199,14 +197,33 @@ func _gun_for(id: String) -> Dictionary:
 	holder.visible = false
 	var kind: String = kit["kind"]
 	var flash := MuzzleFlash.new()
-	flash.suppressed = kit["ar"]
 	flash.size = 1.0 if kit["ar"] else (0.55 if kind == "pistol" else (1.2 if kind == "shotgun" else 0.9))
 	parts["muzzle"].add_child(flash)
+	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "off": off}
+	_dress(g)
 	_layer(parts["root"])
-	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "hands": _hands_on(kit, off)}
 	guns[id] = g
 	_cast(holder)
 	return g
+
+## What this gun is to wear (mounts.gd), and the left hand where that leaves it.
+func _dress(g: Dictionary) -> void:
+	if not Mounts.dress(g["parts"], func(n: Node3D) -> void:
+		_layer(n)
+		_cast(n)):
+		return
+	var kit: Dictionary = Weapons.data[g["id"]].duplicate()
+	var h := Mounts.hold(g["id"], g["parts"]["fit"])
+	kit["grip"] = kit["grip"].duplicate()
+	kit["poses"] = kit["poses"].duplicate()
+	kit["grip"]["L"] = h["L"]
+	kit["poses"]["L"] = h["pose"]
+	g["hands"] = _hands_on(kit, g["off"])
+	(g["flash"] as MuzzleFlash).hush(Mounts.quiet(g["id"]))
+
+func refit() -> void:
+	for g: Dictionary in guns.values():
+		_dress(g)
 
 ## Where his hands hold this gun: as the first person's do (weapons.json), knuckles on knuckles,
 ## on a gun of its own size and with hands of his.
@@ -235,7 +252,6 @@ func _hands_on(kit: Dictionary, off: Vector3) -> Dictionary:
 
 func set_weapon(id: String) -> void:
 	var g := _gun_for(id)
-	Weapons.wear(g["parts"], int(Settings.v["sight"]))
 	if gun.size() > 0:
 		if gun["id"] == id:
 			return
