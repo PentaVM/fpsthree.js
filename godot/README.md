@@ -54,6 +54,18 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 - Con silenciador los soldados te oyen a 45 m en vez de a 90.
 - `--test=fits` monta todo en todas las armas y mira que cada vista lo lleve; `--test=sights` dibuja lo que se ve por cada mira; `--test=beams` mide el ángulo entre el cañón y el láser; `--test=rack` dibuja el arma en el arsenal. `--fit=sight:micro,at:0.5,muzzle:supp,grip:vert,side:laser` monta el arma de la prueba.
 
+## Mapas
+
+- El puerto es `world/`. Los demás son un `maps/<id>/map.scn` que hace `tools/bake_map.gd` con lo que saca `tools/unreal/` del mod: geometría por celdas, luz horneada de Unreal, sólidos, malla de caminos y sitios de enemigos. `scripts/site.gd` los presenta al juego y su tabla `KINDS` dice cómo se expone cada uno. `tools/bake_occ.gd` guarda las caras que tapan la vista (`occ.res`): lo que queda detrás no se dibuja.
+- Sus archivos no están en el repositorio (ver `CREDITS.md`). Lo que falta, falta: `Packs.has`, `Weapons.boot` y `Mounts.boot` solo ofrecen lo que hay.
+- `scripts/packs.gd` abre los mapas que van en un `.pck` aparte: junto al `.exe`, o añadidos desde Ajustes › Escenario.
+
+## Modos, dificultad y blindaje
+
+- `scripts/rules.gd` tiene las cuatro dificultades y los modos (`combate`, `zombies`, `abierto`). `life` (100 a 500) vale para todos.
+- `scripts/outbreak.gd` lleva las rondas de zombis: dinero, verjas, tablas, armas de pared, arcón, y su variante con el mapa abierto y arsenal libre. `barrier.gd` son esas cosas; `zombie.gd`, cada uno; `horde.gd` y `crowd_body.gd` los dibujan juntos con la animación en texturas; `doll.gd` los tira al suelo.
+- Placas (`plate.gd`, `game.gd`): tres puestas de 50 y cinco de repuesto. Culatazo y cuchillo en `knife.gd`, salto de obstáculos en `vault.gd`: el jugador, los soldados y los zombis corredores usan la misma regla.
+
 ## Arranque
 
 `boot.gd` pone la pantalla de carga en el primer cuadro, carga en otros hilos y va enseñando los materiales al controlador gráfico unos pocos por cuadro. Con `-- --boot=salida.png` se prueba ese arranque solo. La exportación precompila los sombreadores (`shader_baker` en `export_presets.cfg`), y eso exige una pantalla y un controlador de verdad: con `--headless` se exportan sin precompilar.
@@ -76,6 +88,8 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 | Armas | `weapons`, `mounts`, `beam`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
 | Física | `phys`, `props`, `meld`, `debris`, `doors`, `grenades`, `ragdoll`, `lamps` |
 | Combate | `game`, `enemy`, `player`, `assist`, `fx`, `sfx`, `haptics` |
+| Mapas | `site`, `packs`, `hinged` |
+| Zombis | `outbreak`, `zombie`, `horde`, `crowd_body`, `doll`, `barrier`, `rules` |
 | Pantalla | `hud`, `menu`, `settings`, `progress`, `bench` |
 | Comprobaciones | `checks` |
 
@@ -104,7 +118,7 @@ Una prueba con guion, sin ventana (`checks.gd` las tiene todas):
 godot --headless --path godot --fixed-fps 60 -- --test=combat
 ```
 
-`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `strain`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
+`undead`, `perch` (zombis), `vault`, `drill`, `hop` (cuerpos), `leaks` (nadie se sale del mapa), `hides` (lo mismo con y sin descartar lo tapado) y `bench` (la prueba de rendimiento) prueban lo nuevo. `combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `strain`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
 
 `worker_pool/max_threads=24` en `project.godot` es necesario: con cuatro hilos, las tareas del renderizador se esperan unas a otras y el juego se queda congelado en el primer fotograma en primera persona.
 

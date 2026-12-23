@@ -46,6 +46,10 @@ static func boot() -> void:
 	if M.is_empty():
 		M = JSON.parse_string(FileAccess.get_file_as_string("res://data/mounts.json"))
 		X = JSON.parse_string(FileAccess.get_file_as_string("res://data/mods.json"))
+		for s: String in X: # (only what is here)
+			for n: String in X[s].keys():
+				if not ResourceLoader.exists("res://assets/guns/mods/%s.glb" % n):
+					X[s].erase(n)
 
 ## What is known of the thing it wears there, if it came from a file of its own.
 static func mod(f: Dictionary, slot: String) -> Dictionary:

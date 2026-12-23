@@ -11,7 +11,8 @@ static func boot() -> void:
 	if not data.is_empty():
 		return
 	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/weapons.json"))
-	ids = j["order"]
+	# (only those whose model is here)
+	ids = (j["order"] as Array).filter(func(i: String) -> bool: return ResourceLoader.exists("res://assets/guns/%s.glb" % i))
 	for k in j["RIFLE"]:
 		var v: Variant = j["RIFLE"][k]
 		RIFLE[k] = v3(v) if v is Array else v

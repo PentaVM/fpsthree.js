@@ -16,3 +16,13 @@ android/
 # builds downloaded from the releases to hand over
 /apk-download/
 /build/
+
+# taken out of other people's mods (tools/unreal): theirs, and not to be passed on from here (see CREDITS.md)
+/godot/maps/
+/godot/assets/guns/ak105.glb*
+/godot/assets/guns/l119a2.glb*
+/godot/assets/guns/urgi.glb*
+/godot/assets/guns/p2011.glb*
+/godot/assets/guns/mods/
+/godot/assets/guns/tex/
+__pycache__/

@@ -287,7 +287,19 @@ func _rows() -> void:
 		"Arsenal":
 			_guns()
 		"Escenario":
-			if _elsewhere():
+			if not Packs.has(Settings.v["map"]):
+				_note("«%s» va en un archivo aparte, «%s». Descárgalo y añádelo aquí una sola vez." % [Site.called(Settings.v["map"]), Packs.OF.get(Settings.v["map"], "")])
+				var told := label("", 13, Hud.AMBER)
+				var h := HBoxContainer.new()
+				_list.add_child(h)
+				_btn(h, "Añadir el mapa", func() -> void:
+					Packs.ask(Settings.v["map"], get_tree(), func(what: String, done: bool) -> void:
+						if is_instance_valid(told):
+							told.text = what
+							if done:
+								_rows.call_deferred()), true)
+				_list.add_child(told)
+			elif _elsewhere():
 				var h := HBoxContainer.new()
 				_list.add_child(h)
 				_btn(h, ("Ir a «%s» ahora" % Site.called(Settings.v["map"])) + {"zombies": " · zombis", "abierto": " · zombis libre"}.get(Settings.v["mode"], ""), func() -> void: preload("res://scripts/main.gd").go_to(get_tree()), true)
@@ -335,6 +347,8 @@ var _shown_gun := "primary"
 
 func _guns() -> void:
 	var id: String = Settings.v["secondary" if _shown_gun == "secondary" else "primary"]
+	if not Weapons.ids.has(id):
+		id = "g18" if _shown_gun == "secondary" else "ar15"
 	if not Weapons.data.has(id):
 		id = "ar15"
 	var d := Weapons.def(id)
@@ -590,6 +604,8 @@ func _row(k: String) -> Control:
 		b.get_popup().add_theme_font_size_override("font_size", roundi(14 * hud.U))
 		var group := ""
 		for c in s[3]:
+			if k in ["primary", "secondary"] and not Weapons.ids.has(c[0]):
+				continue
 			if c.size() > 2 and c[2] != group:
 				group = c[2]
 				b.add_separator(group)
@@ -599,6 +615,9 @@ func _row(k: String) -> Control:
 			if k in ["camo", "reticle"] and not Progress.unlocked(k, c[0]):
 				b.set_item_disabled(i, true)
 				b.set_item_text(i, c[1] + " (bloqueado)")
+			if k == "map" and not Packs.has(c[0]):
+				b.set_item_text(i, c[1] + (" (aparte)" if Packs.OF.has(c[0]) else " (no incluido)"))
+				b.set_item_disabled(i, not Packs.OF.has(c[0]))
 			if c[0] == Settings.v[k]:
 				b.select(i)
 		b.item_selected.connect(func(i: int) -> void:

@@ -88,6 +88,12 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$HOME/tifon.keystore" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=tifon" >> $GITHUB_ENV
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=tifon123" >> $GITHUB_ENV
+      # (packing the pictures takes minutes and gives the same every time)
+      - uses: actions/cache@v4
+        with:
+          path: godot/.godot/imported
+          key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('godot/**/*.import') }}
+          restore-keys: imported-${{ env.GODOT_VERSION }}-
       - name: Import the project
         working-directory: godot
         run: godot --headless --path . --import || godot --headless --path . --import

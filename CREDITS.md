@@ -60,6 +60,30 @@ Cambios hechos a los modelos:
 - **Manos:** la malla y el esqueleto de la mano genérica de WebXR (articulaciones de los cinco dedos y la
   muñeca) se colocan en las muñecas del soldado; el guante se pinta por código.
 
+## Zombis (`godot/crowd/`, versión Godot)
+
+| Qué | Fuente | Licencia |
+|---|---|---|
+| Cuerpos, piel, pelo y ropa | [MakeHuman](http://www.makehumancommunity.org/) y sus paquetes de recursos, montados y desgastados por `tools/crowd/` | CC0 1.0 |
+| Andares, golpes y caídas | [CMU Graphics Lab Motion Capture Database](http://mocap.cs.cmu.edu/), en la conversión de [dm_control](https://github.com/google-deepmind/dm_control) (Apache 2.0) | Uso libre. *"The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."* |
+| Voces, roturas y pasos | Tomas CC0 de [ESC-50](https://github.com/karolpiczak/ESC-50) (Freesound: lolamadeus, felix.blume, sirplus, trentbh, mffm, toiletrolltube, kd_jack, tgfcoder, dlovere, JarredGibb, 1pjladd2, stijnjobse, RutgerMuller, aroth4), tratadas por código, y síntesis propia | CC0 1.0 |
+
+## Mods de *Ready or Not* (no están en este repositorio)
+
+El juego sabe usar dos mapas y cuatro armas con sus accesorios sacados de mods de *Ready or Not* (VOID
+Interactive). Sus archivos **no se incluyen aquí**: son obra de sus autores y no consta su permiso para
+redistribuirlos. `tools/unreal/` solo trae los conversores. Sin esos archivos el juego funciona igual, sin
+esos mapas ni esas armas. Antes de publicar una versión que los lleve hay que pedir permiso a cada autor.
+
+| Mod | Archivo | Qué da |
+|---|---|---|
+| Forest House | `pakchunk99-Mod_Forest_House.pak` | Mapa «Casa del bosque» |
+| Hospital Old Wenderley | `pakchunk99-Mods_Hospital.pak` | Mapa «Hospital Old Wenderley» |
+| L119A2 (negro, verde y arena) | `pakchunk99-Mods_L119A2_*_P.pak` | L119A2 y sus tres acabados |
+| M4 URGI | `pakchunk99-Mods_URGIM4_P.pak` | M4 URGI |
+| SAG MK3 AK-105 (YU) | `pakchunk999-YU_SAG_MK3_AK105_P.pak` | AK-105 y la mayoría de accesorios |
+| 2011 Combat Master | `pakchunk99-Mods_2011_P.pak` | Pistola 2011 |
+
 ## Animaciones (`template/typhoon-container-terminal/assets/locomotion.json`)
 
 Se convirtieron (retarget) al esqueleto de `character.glb` y se guardaron como posiciones de cadera,

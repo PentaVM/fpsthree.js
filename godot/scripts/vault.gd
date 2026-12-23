@@ -3,15 +3,20 @@ extends RefCounted
 ## Over what stands in the way, or up onto it: what a body has before it that it could climb, felt
 ## with rays and with its own shape. The player and the soldiers climb by the same rule.
 
-static func fits(b: CharacterBody3D, at: Vector3, tall: float, way := Vector3.ZERO, wide := 0.27) -> bool:
+## What stops it: its own mask, or for the dead, who have no body of their own there, the walls.
+static func _meets(b: Node3D) -> int:
+	return b.collision_mask if b is CollisionObject3D else Phys.walls | Phys.PROP | Phys.LIMIT
+
+static func fits(b: Node3D, at: Vector3, tall: float, way := Vector3.ZERO, wide := 0.27) -> bool:
 	var q := PhysicsShapeQueryParameters3D.new()
 	var c := CapsuleShape3D.new()
 	c.radius = wide
 	c.height = tall
 	q.shape = c
 	q.transform = Transform3D(Basis.IDENTITY, at + Vector3(0, tall * 0.5, 0))
-	q.collision_mask = b.collision_mask
-	q.exclude = [b.get_rid()]
+	q.collision_mask = _meets(b)
+	if b is CollisionObject3D:
+		q.exclude = [b.get_rid()]
 	var s := b.get_world_3d().direct_space_state
 	if not s.intersect_shape(q, 1).is_empty():
 		return false
@@ -20,9 +25,9 @@ static func fits(b: CharacterBody3D, at: Vector3, tall: float, way := Vector3.ZE
 
 ## Nothing, or { from, to, edge, T (seconds it takes), on (it is stood upon, not crossed), f }.
 ## step..reach: how high it may be; far: how near he has to be; own: his own kind; never: what is not to be climbed.
-static func probe(b: CharacterBody3D, f: Vector3, step: float, reach: float, far: float, own: int, never: int) -> Dictionary:
+static func probe(b: Node3D, f: Vector3, step: float, reach: float, far: float, own: int, never: int) -> Dictionary:
 	var p := b.global_position
-	var ray := func(from: Vector3, to: Vector3) -> Dictionary: return Phys.ray(b, from, to, b.collision_mask & ~own)
+	var ray := func(from: Vector3, to: Vector3) -> Dictionary: return Phys.ray(b, from, to, _meets(b) & ~own)
 	var near := INF
 	var hit := {}
 	for i in 9:

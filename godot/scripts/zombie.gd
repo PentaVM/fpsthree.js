@@ -81,6 +81,8 @@ var _stuck := 0.0
 var _spot := Vector3.ZERO
 var _tick := 0
 var _hop: Array = []
+var _climb := {} # what he is getting over, or up onto (Vault)
+var _climb_t := 0.0
 var entry: Barrier.Boards # the window he is to come in by: no way of the map goes through it
 
 func setup(h: Horde, m: Node, g: Node) -> void:
@@ -132,6 +134,8 @@ func activate(what: String, who: String, at: Vector3, face: float, level: int, h
 	way = PackedVector3Array()
 	boards = null
 	_hop = []
+	_climb = {}
+	_climb_t = randf()
 	entry = null
 	_seed = randf()
 	_groan = randf_range(0.5, 5.0)
@@ -289,12 +293,18 @@ func step(dt: float, pp: Vector3, i: int, frame: int) -> void:
 			var over: float = _hop[3] # (over a sill he goes up, and folds under the head of the window)
 			global_position = (_hop[0] as Vector3).lerp(_hop[1], u) + Vector3(0, sin(PI * clampf((u - 0.12) / 0.76, 0.0, 1.0)) * over * 0.72, 0)
 			_floor = (_hop[1] as Vector3).y if u > 0.7 else global_position.y
+			if not _climb.is_empty():
+				global_position = Vault.at(_climb, u)
+				_floor = float(_climb["floor"]) if u > 0.7 else global_position.y
+				if u > 0.15 and u < 0.6: # (bent over the edge as he comes up it)
+					_bend_v += global_basis.inverse() * Vector3.UP.cross(_climb["f"]).normalized() * size * dt * 90.0
 			if over > 0.2 and u > 0.1 and u < 0.62:
 				_bend_v += global_basis.inverse() * Vector3.UP.cross((_hop[1] - _hop[0]) * Vector3(1, 0, 1)).normalized() * size * dt * 120.0
 			want = _hop[2]
 			turn = 9.0
 			if _over():
 				_hop = []
+				_climb = {}
 				repath = 0.0
 				_walk()
 		"back":
@@ -316,12 +326,12 @@ func step(dt: float, pp: Vector3, i: int, frame: int) -> void:
 		var mv := f * far + (shove + _apart) * dt
 		_slide(mv, dt, (i + frame) % (1 if flat < 14.0 else 3) == 0)
 		velocity = mv / maxf(dt, 1e-4)
-		if (i + frame) % (3 if flat < 20.0 else 9) == 0 and game.site:
-			var h := Phys.ray(self, global_position + Vector3(0, 0.75, 0), global_position + Vector3(0, -1.2, 0), Phys.walls)
+		if (i + frame) % (3 if flat < 20.0 else 9) == 0 and (game.site or _floor > 0.05):
+			var h := Phys.ray(self, global_position + Vector3(0, 0.75, 0), global_position + Vector3(0, -2.9, 0), Phys.walls)
 			if not h.is_empty():
 				_floor = h["position"].y
 		if absf(global_position.y - _floor) > 0.001:
-			global_position.y = move_toward(global_position.y, _floor, dt * 2.6)
+			global_position.y = move_toward(global_position.y, _floor, dt * (2.6 if absf(global_position.y - _floor) < 0.45 else 5.5))
 		_boots(far, flat)
 	global_basis = Basis(Vector3.UP, yaw + PI).scaled(Vector3.ONE * size)
 	# ---- the blow still in him, and his eyes on whom he is after
@@ -339,18 +349,24 @@ func _walk() -> void:
 func _think(dt: float, pp: Vector3, to: Vector3, flat: float) -> void:
 	if state == "rise" or state == "leap" or state == "back":
 		return
-	var near := absf(to.y) < 1.1
+	var high := to.y >= 1.1 and to.y < 2.0 * size and flat < 1.5 # (he is up on something, his feet within reach)
+	var near := absf(to.y) < 1.1 or high
 	see_t -= dt
 	if see_t <= 0.0:
 		see_t = 0.35
 		sees = near and flat < 45.0 and not game.dead and Phys.ray(self, eye(), pp + Vector3(0, 1.3, 0), Phys.SOLID).is_empty()
 	if state == "strike" or state == "tear":
 		return
-	if not game.dead and near and flat < REACH * size * (1.25 if type == "runner" else 1.0) and sees and stagger <= 0.0 and Phys.ray(self, eye(), pp + Vector3(0, 1.2, 0), Phys.FENCE).is_empty():
+	if not game.dead and near and flat < REACH * size * (1.25 if type == "runner" else 1.0) and sees and stagger <= 0.0 and _open_to(pp, high):
 		state = "strike"
 		_play("crawlbite" if downed else (["clawL", "clawR", "grab"][randi() % 3] if lost & (1 << 2 | 1 << 4) == 0 else ("clawR" if lost & 1 << 2 else "clawL")), 0.15, 1.25 if type == "runner" else randf_range(0.95, 1.15))
 		mode.voice(self, "strike")
 		return
+	_climb_t -= dt
+	if _climb_t <= 0.0 and state == "walk" and entry == null and not downed and type != "boss" and stagger <= 0.0 and flat < 14.0 and not game.dead:
+		_climb_t = 0.5
+		if _try_over(pp, to, flat):
+			return
 	repath -= dt
 	if entry == null and sees and flat < 9.0 and mode.straight(global_position, pp):
 		target = pp
@@ -394,6 +410,26 @@ func _think(dt: float, pp: Vector3, to: Vector3, flat: float) -> void:
 		_spot = global_position
 		_stuck = 0.0
 
+## Whether his hands get to him: past no fence, and to one up on something, over its edge.
+func _open_to(pp: Vector3, high: bool) -> bool:
+	if not high:
+		return Phys.ray(self, eye(), pp + Vector3(0, 1.2, 0), Phys.FENCE).is_empty()
+	var y := pp.y + 0.3
+	return Phys.ray(self, Vector3(global_position.x, y, global_position.z), Vector3(pp.x, y, pp.z), Phys.SOLID | Phys.FENCE).is_empty()
+
+## What is in his way, over it: a runner takes the low walls and crates between them at a leap and gets up
+## onto what is as tall as himself; the others climb only after whoever stands up there.
+func _try_over(pp: Vector3, to: Vector3, flat: float) -> bool:
+	var up := to.y > 0.8 and flat < 5.0
+	if not up and (type != "runner" or absf(to.y) > 1.1 or mode.straight(global_position, pp)):
+		return false
+	var o := Vault.probe(self, Vector3(to.x, 0, to.z).normalized(), 0.5, 2.15 if type == "runner" else 1.45, 1.1, Phys.SOLDIER, Phys.LIMIT | Phys.PLAYER)
+	if o.is_empty() or (o["on"] and not up) or (not o["on"] and absf(o["floor"] - global_position.y) > 0.9):
+		return false
+	leap(o["to"])
+	_climb = o
+	return true
+
 func leap(to: Vector3, over := 0.0) -> void:
 	state = "leap"
 	_hop = [global_position, to, atan2(-(to.x - global_position.x), -(to.z - global_position.z)), over]
@@ -403,12 +439,13 @@ func _land_blow(to: Vector3, flat: float) -> void:
 	if game.dead or not alive:
 		return
 	var f := Vector3(-sin(yaw), 0, -cos(yaw))
-	if flat > REACH * size + 0.45 or absf(to.y) > 1.2 or (flat > 0.3 and f.dot(Vector3(to.x, 0, to.z) / flat) < 0.45):
+	var high := to.y >= 1.1
+	if flat > REACH * size + 0.45 or to.y > 2.0 * size or to.y < -1.2 or (flat > 0.3 and f.dot(Vector3(to.x, 0, to.z) / flat) < 0.45):
 		return
-	if not Phys.ray(self, global_position + Vector3(0, 1.0, 0), game.player.global_position + Vector3(0, 1.0, 0), Phys.SOLID | Phys.FENCE).is_empty():
+	if not (_open_to(game.player.global_position, true) if high else Phys.ray(self, global_position + Vector3(0, 1.0, 0), game.player.global_position + Vector3(0, 1.0, 0), Phys.SOLID | Phys.FENCE).is_empty()):
 		return
 	var arms := 2 - int(lost & 1 << 2 > 0) - int(lost & 1 << 4 > 0)
-	game.hurt_player(roundf(float(Rules.now()["claw"]) * float(spec["dmg"]) * randf_range(0.85, 1.15) * [0.5, 0.75, 1.0][arms] * (0.6 if downed else 1.0)), global_position)
+	game.hurt_player(roundf(float(Rules.now()["claw"]) * float(spec["dmg"]) * randf_range(0.85, 1.15) * [0.5, 0.75, 1.0][arms] * (0.6 if downed or high else 1.0)), global_position)
 	Sfx.at("claw", global_position + Vector3(0, 1.2, 0), 0.0, randf_range(0.9, 1.1), 3.0, 30.0)
 
 ## Along what he may walk on: against a wall he goes along it.

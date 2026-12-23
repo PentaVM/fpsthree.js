@@ -120,6 +120,7 @@ void fragment() {
 	BACKLIGHT = ALBEDO * 0.55;
 #endif
 #ifdef GLOW
-	EMISSION = texture(t_e, UV).rgb * glow_tint.rgb * (glow * l_gain * rooms(v_at) * g_pre);
+	// (held to what the lighter renderer's short numbers can carry: beyond it they turn to nothing, black)
+	EMISSION = min(texture(t_e, UV).rgb * glow_tint.rgb * (min(glow * l_gain, 400.0) * rooms(v_at) * g_pre), vec3(120.0));
 #endif
 }

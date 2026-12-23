@@ -80,8 +80,13 @@ const SECTIONS := ["Escenario", "Gráficos", "Arsenal", "Vista y arma", "Control
 
 static var again := false # (this is not the first ground of this run: what was chosen in the menu counts, not the command line)
 
-## The map to play on: as the command line says, or as it was chosen.
+## The map to play on: as the command line says, or as it was chosen; the yard, if that one is not here.
 static func place() -> String:
+	Packs.gather()
+	var p := _place()
+	return p if Packs.has(p) else "puerto"
+
+static func _place() -> String:
 	if not again:
 		for a in OS.get_cmdline_user_args():
 			if a.begins_with("--map="):

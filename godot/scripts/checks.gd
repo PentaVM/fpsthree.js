@@ -2492,3 +2492,65 @@ func pics() -> void:
 	rows.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
 	for r: Array in rows.slice(0, int(main.args.get("n", "40"))):
 		say("%7.1f MB  %s  %dx%d" % r)
+
+## The dead and one who stands up on things, and a runner with a low wall in his way.
+func perch() -> void:
+	G.held_back = true
+	var root := StaticBody3D.new()
+	root.collision_layer = Phys.WORLD
+	main.add_child(root)
+	var base := P.global_position
+	var f := P.facing()
+	var block := func(at: Vector3, size: Vector3) -> void:
+		var c := CollisionShape3D.new()
+		var b := BoxShape3D.new()
+		b.size = size
+		c.shape = b
+		c.position = at + Vector3(0, size.y / 2, 0)
+		c.basis = Basis(Vector3.UP, P.yaw)
+		root.add_child(c)
+	for q: Array in [["walker", 1.2, 1.2], ["walker", 1.9, 1.0], ["runner", 1.9, 1.2], ["runner", 2.6, 1.2], ["runner", -1.0, 0.0]]:
+		for c in root.get_children():
+			c.free()
+		var h: float = q[1]
+		if h > 0.0:
+			block.call(base, Vector3(q[2] * 2, h, q[2] * 2))
+			P.respawn(base + Vector3(0, h + 0.05, 0), P.yaw)
+		else:
+			block.call(base + f * 3.0, Vector3(7.0, 1.0, 0.3))
+			P.respawn(base, P.yaw)
+		await frames(20)
+		G.hp = G.full_hp
+		G.plate = 0.0
+		var at := base + f * 6.0
+		var z: Zombie = G.undead.debug_spawn(Vector3(at.x, base.y, at.z), q[0])
+		var seen := {}
+		var top := 0.0
+		var hurt := -1.0
+		for i in 600:
+			await get_tree().process_frame
+			seen[z.state] = int(seen.get(z.state, 0)) + 1
+			top = maxf(top, z.global_position.y - base.y)
+			if G.hp < G.full_hp and hurt < 0.0:
+				hurt = i / 60.0
+				break
+			if G.dead:
+				break
+		say(q, "hurt him at %.1f s, highest %.2f, apart %.2f, states %s" % [hurt, top, z.global_position.distance_to(P.global_position), seen])
+		z.die()
+		z.bury()
+		await frames(10)
+
+## Down the bank at the map's edge and back: --at=x,y,z --yaw=
+func astray() -> void:
+	G.held_back = true
+	while not G.site.ready_ways():
+		await frames(2)
+	var a: PackedFloat64Array = String(main.args["at"]).split_floats(",")
+	P.respawn(Vector3(a[0], a[1], a[2]), float(main.args["yaw"]))
+	P.force_move = Vector2(0, 1)
+	P.in_run = true
+	for i in 24:
+		await frames(20)
+		var c: Vector3 = G.site.near(P.global_position)
+		say(P.global_position.snapped(Vector3.ONE * 0.1), "off %.1f under %.1f astray %.2f" % [Vector2(c.x - P.global_position.x, c.z - P.global_position.z).length(), c.y - P.global_position.y, G._astray])

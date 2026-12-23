@@ -1321,6 +1321,7 @@ func _process(dt: float) -> void:
 	if not dead and since_hit > float(Rules.now()["rest"]) and hp < full_hp:
 		hp = minf(full_hp, hp + float(Rules.now()["heal"]) * full_hp / 100.0 * dt)
 	Sfx.I.heartbeat(dt, hp / full_hp * 100.0)
+	_strays(dt)
 	_plates(dt)
 	var pp := player.global_position
 	if site == null:
@@ -1440,3 +1441,28 @@ func lightning(k: float) -> void:
 		for e in enemies:
 			if e.alive:
 				e.flash_t = 1.0
+
+## Down a bank at the edge of a map, where no way leads back and nobody follows, he is put back where he left.
+var _ok := Vector3.INF
+var _ok_t := 0.0
+var _astray := 0.0
+func _strays(dt: float) -> void:
+	_ok_t -= dt
+	if site == null or dead or _ok_t > 0.0 or not site.ready_ways():
+		return
+	_ok_t = 0.25
+	var p := player.global_position
+	var c := site.near(p)
+	var off := Vector2(c.x - p.x, c.z - p.z).length()
+	if off < 0.4 and absf(c.y - p.y) < 0.6:
+		if player.is_on_floor():
+			_ok = p
+		_astray = 0.0
+	elif off > 2.6 or c.y - p.y > 1.7:
+		_astray += 0.25 if c.y - p.y < 4.0 else 1.0
+		if _astray > 0.9 and _ok != Vector3.INF:
+			_astray = 0.0
+			player.respawn(_ok, player.yaw)
+			hud.toast("Por ahí no se puede seguir", 2.0)
+	else:
+		_astray = maxf(0.0, _astray - 0.25)

@@ -456,7 +456,8 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 		c.draw_rect(kr, Color(1, 1, 1, 0.7), false, 1.0)
 		text(c, FB, "F", Vector2(kr.get_center().x, W.y * 0.63), 13, INK, 1)
 	if not touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.get_connected_joypads().is_empty():
-		text(c, F, "Clic para capturar el ratón · WASD mover · Mayús correr · Espacio saltar o trepar · C agacharse · botón derecho apuntar · rueda (pulsar) o 3 golpe · 4 placa · Q/E asomarse · G granada · H humo · 1/2 arma · T cámara · F puerta", Vector2(mid.x, W.y - 14), 12, DIM, 1)
+		text(c, F, "WASD mover · Mayús correr · Espacio saltar o trepar · C agacharse · Q/E asomarse · botón derecho apuntar · 1/2 arma · F puerta", Vector2(mid.x, W.y - 30), 12, DIM, 1)
+		text(c, F, "Clic para capturar el ratón · 3 o rueda golpe · 4 placa · G granada · H humo · T cámara", Vector2(mid.x, W.y - 14), 12, DIM, 1)
 
 ## The rounds of the dead: the money, what came in and went out of it just now, and the big one's life.
 func _draw_undead(c: Control, mid: Vector2, o: Vector2, k: float, _w: float) -> void:
