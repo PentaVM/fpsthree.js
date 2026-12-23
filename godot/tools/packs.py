@@ -4,7 +4,7 @@ python3 tools/packs.py <godot> <folder to leave them in> [what...]     from the 
 Each comes in as many parts as it takes for none to pass MOST; a part is told by an empty file inside it."""
 import glob, os, re, subprocess, sys
 
-MOST = 460 << 20
+MOST = 380 << 20
 WHAT = {
     'hospital': ('hospital', ['maps/hospital/**']),
     'forest': ('bosque', ['maps/forest/**']),
