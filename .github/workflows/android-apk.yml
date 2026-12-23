@@ -16,7 +16,13 @@ jobs:
       - run: npm run android:prepare
       - name: Build the debug APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon
+        # (what it downloads fails now and then: what already came is kept)
+        run: |
+          for i in 1 2 3 4; do
+            ./gradlew assembleDebug --no-daemon && exit 0
+            sleep $((i * 20))
+          done
+          exit 1
       - run: cp android/app/build/outputs/apk/debug/app-debug.apk operacion-tifon.apk
       - uses: actions/upload-artifact@v4
         with:
