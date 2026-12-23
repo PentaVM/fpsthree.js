@@ -29,6 +29,7 @@ const INSPECT := [[0.0, 0, 0, 0, 0, 0, 0], [0.55, -0.03, 0.03, 0.03, 0.1, -0.22,
 	[2.0, -0.02, 0.03, 0.03, 0.16, 0.22, 0.55], [2.6, -0.015, 0.032, 0.032, 0.2, 0.26, 0.62], [3.05, -0.01, 0.055, 0.04, 0.42, 0.05, -0.08], [3.6, 0, 0, 0, 0, 0, 0]]
 const POLE_R := Vector3(0.7, -1, 0.3)
 const POLE_L := Vector3(-0.15, -1, -0.35)
+const SHELL_HELD := Transform3D(Basis(Vector3(0.9807, 0.1159, -0.1574), Vector3(-0.0949, 0.9863, 0.1347), Vector3(0.1708, -0.1172, 0.9783)), Vector3(-0.0052, 0.0961, 0.0416))
 const STRETCH := 0.965 # of an arm's length: how far it goes out before the shoulder follows
 const PISTOL_ARM := 0.93
 const POLE_THROW := Vector3(0.9, -0.35, 0.5)
@@ -352,6 +353,9 @@ func _kit(id: String) -> Dictionary:
 	add_child(g)
 	_held(g)
 	_kits[id] = kit
+	var key := snappedf(kit["scale"], 0.01)
+	if not _sleeves.has(key): # (while loading, not as the gun is drawn)
+		_sleeves[key] = _sleeve(key)
 	return kit
 
 func _use(id: String) -> void:
@@ -558,8 +562,12 @@ func _reload_pose(u: float, to_gun: Transform3D) -> Array:
 func _shell_pose(u: float, to_gun: Transform3D) -> Array:
 	var P := _plan
 	var g: Dictionary = K["grip"]
-	var port: Transform3D = K["portHand"]
-	var vest := to_gun * POUCH
+	# where the shell goes, and the hand that holds it there between its thumb and two fingers
+	var in_hand := SHELL_HELD
+	in_hand.origin *= K["scale"]
+	var was := Transform3D(Basis.IDENTITY, Vector3(0.004, 0.083, 0.018)) * in_hand.affine_inverse()
+	var port: Transform3D = (K["portHand"] as Transform3D) * was
+	var vest := to_gun * POUCH * was
 	var ins: Array = P["ins"]
 	var E: float = SHELL["each"]
 	var show := false
@@ -595,7 +603,7 @@ func _shell_pose(u: float, to_gun: Transform3D) -> Array:
 		var from: Transform3D = K["slap"] if P["rack"] > 0.0 else port
 		var k := _ease(_seg(u, P["rack"] + 0.3 if P["rack"] > 0.0 else P["last"] + 0.12, P["T"]))
 		hand = _bow(Rig.mix_x(from, g["L"], k), k, -0.02, -0.02, 0.0)
-	return [hand, hand * Transform3D(Basis.IDENTITY, Vector3(0.004, 0.083, 0.018)), show]
+	return [hand, hand * in_hand, show]
 
 func _throw_hand(t: float, from: Transform3D) -> Transform3D:
 	var keys := [[0.0, from]] + THROW_KEYS + [[THROW_T, from]]

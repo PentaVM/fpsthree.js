@@ -80,6 +80,9 @@ static func make(id: String, camo := false, held := false) -> Dictionary:
 	for n in MOVING:
 		o[n] = root.find_child(n, true, false)
 	for mi in root.find_children("*", "MeshInstance3D", true, false):
+		var glass := (mi as MeshInstance3D).mesh.surface_get_material(0) as BaseMaterial3D
+		if glass and glass.resource_name == "Glass_Low": # (a reticle painted on it, off its middle: optics.gd draws the true one)
+			glass.emission_enabled = false
 		Looks.gun(mi as MeshInstance3D, camo, held)
 	if not held: # (its shadow is a plain mesh's: tools/bake_shade.gd)
 		var shades: Dictionary = Meld.SHADES.get_meta("gun_" + id, {})

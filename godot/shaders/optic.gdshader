@@ -4,6 +4,9 @@
 shader_type spatial;
 render_mode unshaded, shadows_disabled, fog_disabled, cull_disabled, depth_draw_never;
 global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
+// the most the lighter renderer can write, and what comes out as bright as that in the other: past it a
+// mark only swells with its own glow, and hides what is aimed at
+global uniform float g_full;
 uniform float studio = 0.0; // 1: on the arsenal's turntable, a world of its own (showcase.gd)
 uniform int kind = 0;
 uniform float aim = 0.0;
@@ -88,7 +91,7 @@ void fragment() {
 		}
 		float a = clamp((l + glow) * aim, 0.0, 1.0);
 		if (a < 0.004) discard;
-		ALBEDO = (lit * gain * 0.75) * mix(g_pre, 1.0, studio);
+		ALBEDO = min(lit * gain * 0.75 * mix(g_pre, 1.0, studio), vec3(mix(g_full, 2.0, studio)));
 		ALPHA = a;
 	} else {
 		if (r > 1.0) discard;

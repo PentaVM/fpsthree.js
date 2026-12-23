@@ -49,5 +49,5 @@ static func fit(parts: Dictionary, kit: Dictionary) -> Dictionary:
 		var tube := Node3D.new()
 		tube.transform = Transform3D(Basis(Vector3.RIGHT, -float(l["tilt"])), Weapons.v3(l["at"]))
 		parts["root"].add_child(tube)
-		o["dot"] = _mark(tube, Vector2.ONE * float(l["r"]) * 2.0, Vector3.ZERO, 3, 0.2)
+		o["dot"] = _mark(tube, Vector2.ONE * float(l["r"]) * 2.0, Vector3.ZERO, 3, 0.27)
 	return o

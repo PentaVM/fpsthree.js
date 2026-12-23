@@ -29,6 +29,17 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 - **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces.
 - **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
 
+- **Un combate no rehace el patio.** Las piezas de un cuerpo caído se sueldan en una malla (`meld.gd`), los disparos no vuelven a dibujar las sombras de las farolas, y los casquillos, las chispas, el humo y la sangre los mueve la gráfica (`shaders/fly.gdshaderinc`), con la luz de su sitio ya pesada (`lit.gd`, `shaders/six.gdshaderinc`). `--test=strain` mide un combate por fases, y `--test=still` compara un mismo cuadro de antes y después.
+- **Un ensayo tras la pantalla de carga** (`game.gd rehearse`) dispara, revienta y mata una vez cada cosa, para que el controlador gráfico compile entonces lo que si no pararía el primer tiroteo.
+- **PC y Android dibujan la misma imagen**: el mismo aire, MSAA 4× y el espejo del suelo. PC ya no suaviza en el tiempo (borraba la lluvia y el relieve de los contenedores), ni usa niebla volumétrica del motor ni reflejos de pantalla. `--cap`, `--ssr` y `--ssao` cambian el tope del resplandor o los devuelven, para comparar.
+
+## Manos y miras
+
+- **Cada arma tiene su agarre** en `data/weapons.json` (`grip` y `poses`): dónde va cada mano y cuánto dobla cada falange, calculado contra la malla del arma para que los dedos la toquen sin atravesarla. `R` empuña, `L` sujeta el guardamanos, la empuñadura vertical o la otra mano, y `mag`/`Lmag` cogen el cargador o el cartucho. La tercera persona usa los mismos (`hero.gd _hands_on`).
+- **El hombro acompaña** (`viewmodel.gd _solve`): se adelanta si el brazo no llega y se atrasa con la pistola extendida. La manga se ciñe al guante (`_sleeve`).
+- **El punto de una mira cuelga del infinito** (`shaders/optic.gdshader`): su sitio en la pantalla depende de hacia dónde apunta el arma, no del cristal. La AR-15 lleva una sola mira a la vez (`Weapons.wear`).
+- `--test=reach` dice si algún brazo se queda corto en cada arma. `--test=grip --gun=g18 --do=hip,aim,reload50 --hand=L,R --from=l,r,u` y `--test=lookhero --near=l,r,u` enseñan las manos de cerca, y `--test=vmgun` la vista del jugador.
+
 ## Arranque
 
 `boot.gd` pone la pantalla de carga en el primer cuadro, carga en otros hilos y va enseñando los materiales al controlador gráfico unos pocos por cuadro. Con `-- --boot=salida.png` se prueba ese arranque solo. La exportación precompila los sombreadores (`shader_baker` en `export_presets.cfg`), y eso exige una pantalla y un controlador de verdad: con `--headless` se exportan sin precompilar.
@@ -79,7 +90,7 @@ Una prueba con guion, sin ventana (`checks.gd` las tiene todas):
 godot --headless --path godot --fixed-fps 60 -- --test=combat
 ```
 
-`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
+`combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `strain`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
 
 `worker_pool/max_threads=24` en `project.godot` es necesario: con cuatro hilos, las tareas del renderizador se esperan unas a otras y el juego se queda congelado en el primer fotograma en primera persona.
 

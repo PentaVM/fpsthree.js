@@ -271,6 +271,7 @@ func _expose(dt: float) -> void:
 	# night's light as it is: there every light is weighed by the exposure before it is written
 	if pre == 0.0:
 		env.tonemap_exposure = gain
+		RenderingServer.global_shader_parameter_set("g_full", 0.8 / gain)
 		return
 	# (and two and a half times that: its steps finer in the dark, its white still past the curve's shoulder)
 	var want := gain * 2.5 if not args.has("pre") else float(args["pre"])
