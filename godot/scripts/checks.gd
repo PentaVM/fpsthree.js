@@ -455,6 +455,24 @@ func walk() -> void:
 	await frames(180)
 	say("to the quay's end", P.global_position)
 
+## The fight behind the loading screen leaves all as it was: health, count, records, and the yard's things.
+func rehearsal() -> void:
+	G.held_back = false
+	var tell := func() -> Dictionary:
+		var at := Vector3.ZERO
+		for b in main.get_node("Props").bodies:
+			at += b.global_position
+		return {"hp": G.hp, "stat": G.stat.duplicate(), "saved": Progress.P.duplicate(true), "ammo": [G.mag, G.reserve], "nades": [G.nades.live.size(), G.nades.clouds.size()],
+			"props": at.snappedf(0.05), "player": P.global_position.snappedf(0.02), "wave": G.wave, "alive": G.alive(), "dead": G.dead, "held": G.held_back, "third": P.third, "rounds": Bullets.I.live.size()}
+	await frames(120) # (all come to rest first)
+	var a: Dictionary = tell.call()
+	await G.rehearse(func() -> void:
+		for i in 60: # (a second to each: a slow machine)
+			await get_tree().process_frame)
+	var b: Dictionary = tell.call()
+	for k: String in a:
+		say("%-7s %s" % [k, "the same" if str(a[k]) == str(b[k]) else "CHANGED %s -> %s" % [a[k], b[k]]])
+
 func nades2() -> void:
 	var e := G.debug_spawn(33, -4.6)
 	e.frozen = true

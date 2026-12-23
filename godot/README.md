@@ -30,7 +30,7 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 - **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
 
 - **Un combate no rehace el patio.** Las piezas de un cuerpo caído se sueldan en una malla (`meld.gd`), los disparos no vuelven a dibujar las sombras de las farolas, y los casquillos, las chispas, el humo y la sangre los mueve la gráfica (`shaders/fly.gdshaderinc`), con la luz de su sitio ya pesada (`lit.gd`, `shaders/six.gdshaderinc`). `--test=strain` mide un combate por fases, y `--test=still` compara un mismo cuadro de antes y después.
-- **Un ensayo tras la pantalla de carga** (`game.gd rehearse`) dispara, revienta y mata una vez cada cosa, para que el controlador gráfico compile entonces lo que si no pararía el primer tiroteo.
+- **Un ensayo tras la pantalla de carga** (`game.gd rehearse`) dispara, revienta y mata una vez cada cosa, para que el controlador gráfico compile entonces lo que si no pararía el primer tiroteo. `--test=rehearsal` comprueba que no toca la vida, las bajas, los récords ni las cosas del patio.
 - **PC y Android dibujan la misma imagen**: el mismo aire, MSAA 4× y el espejo del suelo. PC ya no suaviza en el tiempo (borraba la lluvia y el relieve de los contenedores), ni usa niebla volumétrica del motor ni reflejos de pantalla. `--cap`, `--ssr` y `--ssao` cambian el tope del resplandor o los devuelven, para comparar.
 
 ## Manos y miras

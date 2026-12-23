@@ -813,7 +813,7 @@ func rehearse(frame: Callable) -> void:
 		if third == 0.0:
 			for kind in ["frag", "smoke"]:
 				nades.throw(kind, p + side * 0.4 + Vector3(0, 0.3, 0), Vector3.ZERO)
-				nades.live[-1].t = 99.0
+				nades.live[-1].t = -99.0 if kind == "frag" else 99.0 # (the frag never goes off: it would hurt who waits)
 		for lit in 2:
 			vm.K["flash"].shot(true)
 			vm._flash_t = 0.05
