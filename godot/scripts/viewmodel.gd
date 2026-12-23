@@ -72,14 +72,14 @@ static func _plate_at(at: Vector3, tip: float, turn := 0.0) -> Transform3D: # wh
 	return Transform3D(Basis(Vector3.UP, PI + turn) * Basis(Vector3.RIGHT, tip), at)
 static var PLATE := [
 	[0.26, _plate_at(Vector3(-0.3, -0.62, -0.2), 0.5, 0.5)],
-	[0.55, _plate_at(Vector3(-0.075, -0.17, -0.47), -0.1, 0.35)],
+	[0.55, _plate_at(Vector3(-0.06, -0.15, -0.5), -0.1, 0.35)],
 	[0.7, _plate_at(Vector3(-0.055, -0.15, -0.44), -0.12, 0.1)],
 	[0.88, _plate_at(Vector3(-0.02, -0.25, -0.24), 0.1, 0.0)],
 	[1.02, _plate_at(Vector3(-0.01, -0.46, -0.2), 0.12, 0.0)],
 	[1.12, _plate_at(Vector3(-0.01, -0.47, -0.2), 0.12, 0.0)]]
-# (the hand holds it by its edge, the thumb on its face)
-static var ON_PLATE := Rig.hand_frame(Vector3(0.93, 0.35, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, 0.0))
-static var HOLD_PLATE := Rig.pose([[0.35, 0.3, 0.2], [0.35, 0.3, 0.2], [0.35, 0.3, 0.2], [0.35, 0.3, 0.2]], [0.5, 0.3, 0.2], 0.6)
+# (the hand holds it by its edge: the fingers over its outer face, the thumb on the near one)
+static var ON_PLATE := Rig.hand_frame(Vector3(-0.95, 0.3, -0.08), Vector3(0.0, 0.0, -1.0), Vector3(0.0, 0.0, 0.0))
+static var HOLD_PLATE := Rig.pose([[0.18, 0.22, 0.12], [0.16, 0.22, 0.12], [0.18, 0.24, 0.14], [0.22, 0.26, 0.16]], [0.75, 0.35, 0.2], 0.9)
 
 static func _carry_at(pos: Vector3, yaw: float, pitch: float, roll: float) -> Dictionary:
 	var sh := pos - Vector3(0.075, -0.11, -0.235) + Vector3(0.0, -0.1, 0.12)
@@ -1201,7 +1201,7 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		while i < PLATE.size() - 2 and t > PLATE[i + 1][0]:
 			i += 1
 		var x := Rig.mix_x(PLATE[i][1], PLATE[i + 1][1], _ease(clampf((t - PLATE[i][0]) / (PLATE[i + 1][0] - PLATE[i][0]), 0.0, 1.0)))
-		var edge := x * Transform3D(ON_PLATE.basis, Vector3(0.155, -0.035, -0.022))
+		var edge := x * Transform3D(ON_PLATE.basis, Vector3(0.185, -0.055, 0.03))
 		var k := _ease(_seg(t, 0.0, PLATE[0][0])) * (1.0 - _ease(_seg(t, PLATE[5][0], PLATE_T)))
 		_solve("L", Rig.mix_x(on_gun, edge, k), POLE_L.lerp(Vector3(-0.9, -0.6, 0.15), k), Rig.mix_pose(KP["L"], HOLD_PLATE, k), k)
 		_plate.visible = t > PLATE[0][0] and t < PLATE_AT + 0.03

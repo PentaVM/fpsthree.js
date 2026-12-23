@@ -20,6 +20,8 @@ window/frame_pacing/android/swappy_mode=0
 pointing/emulate_touch_from_mouse=false
 
 [rendering]
+occlusion_culling/bvh_build_quality=2
+occlusion_culling/occlusion_rays_per_thread=1024
 renderer/rendering_method="forward_plus"
 renderer/rendering_method.mobile="mobile"
 renderer/rendering_method.web="gl_compatibility"

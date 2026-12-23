@@ -64,6 +64,14 @@ func _ready() -> void:
 		world.prepare()
 		_sky_lights()
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
+	# (what stands behind the walls is not drawn: only real faces hide, so nothing that shows is lost)
+	var occ := world.scene_file_path.get_base_dir() + "/occ.res"
+	if site and ResourceLoader.exists(occ) and not args.has("noocc"):
+		var oi := OccluderInstance3D.new()
+		oi.name = "Hides"
+		oi.occluder = load(occ)
+		add_child(oi)
+		get_viewport().use_occlusion_culling = true
 	# ---- what lives in the yard
 	var fx := _add(Fx.new(), "Fx") as Fx
 	_add(Sfx.new(), "Sfx")
@@ -153,6 +161,7 @@ func _ready() -> void:
 	bench.game = game
 	bench.player = player
 	bench.hud = hud
+	bench.main = self
 	hud.menu.bench = bench
 	storm = _add(Storm.new(), "Storm") as Storm
 	storm.setup(game, env)

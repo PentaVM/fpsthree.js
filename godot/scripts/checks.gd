@@ -623,7 +623,9 @@ func slide() -> void:
 ## What a frame asks of the card: draws, triangles, and each viewport's own time (add --gpu-profile
 ## before the "--" for the time of every pass).
 func prof() -> void:
-	var vps := {"main": main.get_viewport().get_viewport_rid(), "mirror": main.mirror.get_viewport_rid()}
+	var vps := {"main": main.get_viewport().get_viewport_rid()}
+	if main.mirror:
+		vps["mirror"] = main.mirror.get_viewport_rid()
 	for v: RID in vps.values():
 		RenderingServer.viewport_set_measure_render_time(v, true)
 	await frames(int(main.args.get("first", "8")))
@@ -672,7 +674,9 @@ func cpu() -> void:
 ## firing over the dead, each measured for --each frames. Headless it tells the game's own time; drawn, the
 ## card's too, and with --out= it keeps a picture of each.
 func strain() -> void:
-	var vps := {"main": main.get_viewport().get_viewport_rid(), "mirror": main.mirror.get_viewport_rid()}
+	var vps := {"main": main.get_viewport().get_viewport_rid()}
+	if main.mirror:
+		vps["mirror"] = main.mirror.get_viewport_rid()
 	for v: RID in vps.values():
 		RenderingServer.viewport_set_measure_render_time(v, true)
 	var each := int(main.args.get("each", "8"))
@@ -2307,3 +2311,184 @@ func hop() -> void:
 		await frames(5)
 		if i % 2 == 0 or e.over_t >= 0.0:
 			say("t %.2f" % (i / 12.0), "dist %.2f y %.2f" % [e.global_position.distance_to(p0), e.global_position.y - p0.y], "over %.2f hit %.2f" % [e.over_t, e.hit_t], "mode %s v %.1f run %s" % [e.mode, Vector2(e.velocity.x, e.velocity.z).length(), e.running], "hp %.0f" % G.hp)
+
+## A plate put into the vest, a moment at a time (--ids; --set=view:1 for the body), and then the screen as it is.
+func plates() -> void:
+	G.held_back = true
+	G.hud.visible = true
+	for id: String in String(main.args.get("ids", "ar15")).split(","):
+		G.take_gun(id)
+		G.switch_t = 0.0
+		G.vm._draw = 1.0
+		await frames(12)
+		G.plate = 60.0
+		G.spare = 3
+		for t: float in [0.18, 0.4, 0.58, 0.74, 0.9, 1.0]:
+			G.vm.plate_up()
+			for k in 3:
+				G.vm._plating = t - 0.001
+				G.plate_t = t
+				G._set_in = true
+				await get_tree().process_frame
+			await snap("%s_%02d" % [id, roundi(t * 100.0)])
+		G.stop_plate()
+	await frames(20)
+	G.drop_plate(P.global_position + P.facing() * 1.6)
+	P.pitch = -0.6
+	await frames(20)
+	await snap("ground")
+
+## Soldiers in the light of the map they fight in, about the player: --at=x,y,z --yaw=
+func men() -> void:
+	G.held_back = true
+	Settings.put("view", 0)
+	P.third = 0.0
+	await frames(6)
+	if main.args.has("at"):
+		var a: PackedFloat64Array = String(main.args["at"]).split_floats(",")
+		P.respawn(Vector3(a[0], a[1], a[2]), float(main.args.get("yaw", "0")))
+	await frames(6)
+	var f := P.facing()
+	var r := Vector3(-f.z, 0, f.x)
+	var states := [[4.2, -1.3, {"run": 1.0}, 5.0, 0.0], [5.0, 0.2, {"crouch": 1.0}, 0.0, 1.0], [6.4, 1.6, {"lean": 1.0}, 0.0, 1.0], [3.4, 1.2, {"reload": 0.45}, 0.0, 0.0]]
+	var all := []
+	for q: Array in states:
+		var p: Vector3 = P.global_position + f * q[0] + r * q[1]
+		if G.site:
+			p = G.site.floor_at(p + Vector3(0, 0.4, 0))
+		var e: Enemy = G.debug_spawn(p.x, p.z, p.y)
+		e.frozen = true
+		e.set_process(false)
+		all.append(e)
+	for i in int(main.args.get("wait", "50")):
+		for k in all.size():
+			var e: Enemy = all[k]
+			var q: Array = states[k]
+			var o: Dictionary = (q[2] as Dictionary).duplicate()
+			o["aim_at"] = P.eye()
+			var to := P.global_position - e.global_position
+			e.body.global_transform = Transform3D(Basis(Vector3.UP, atan2(-to.x, -to.z) + (0.9 if k == 0 else 0.0)), e.global_position)
+			e.body.update(0.02, q[3], 0.0, q[4], 0.0, o)
+		await frames(1)
+	await snap()
+
+## The same views with and without leaving out what is hidden: what each draws, and whether any point of the
+## picture is another. --n=<views> --seed=
+func hides() -> void:
+	G.held_back = true
+	G.hud.visible = false
+	Settings.put("view", 0)
+	P.third = 0.0
+	await frames(10)
+	var v := main.get_viewport()
+	var vps := [v.get_viewport_rid()]
+	if main.mirror:
+		vps.append(main.mirror.get_viewport_rid())
+	seed(int(main.args.get("seed", "3")))
+	var spots: PackedVector3Array = G.site.places() if G.site else PackedVector3Array()
+	var tot := [0.0, 0.0, 0.0, 0.0]
+	var worst := 0.0
+	G.vm.visible = false
+	for i in int(main.args.get("foes", "0")): # (some of them about, wherever they happen to be)
+		var q: Vector3 = spots[randi() % spots.size()] if G.site else Vector3(randf_range(-60, 60), 0, randf_range(-30, 30))
+		var e: Enemy = G.debug_spawn(q.x, q.z, q.y)
+		if e:
+			e.frozen = true
+	for i in int(main.args.get("n", "20")):
+		if main.args.has("near"): # (only spots near this one: x,y,z,far)
+			var c: PackedFloat64Array = String(main.args["near"]).split_floats(",")
+			spots = PackedVector3Array(Array(spots).filter(func(q: Vector3) -> bool: return q.distance_to(Vector3(c[0], c[1], c[2])) < c[3]))
+		var p := Vector3.ZERO
+		if G.site:
+			p = spots[randi() % spots.size()]
+		else:
+			var way := G.find_path(P.global_position, Vector3(randf_range(-60, 60), 0, randf_range(-40, 40)))
+			if way.is_empty():
+				continue
+			p = way[-1]
+		P.respawn(p, randf() * TAU)
+		P.pitch = randf_range(-0.25, 0.3)
+		await frames(3)
+		Engine.time_scale = 0.001
+		var pics: Array[Image] = []
+		var row := []
+		for on: bool in [false, true, false]:
+			v.use_occlusion_culling = on
+			await frames(2)
+			await RenderingServer.frame_post_draw
+			pics.append(v.get_texture().get_image())
+			var d := 0
+			var t := 0
+			for r: RID in vps:
+				d += RenderingServer.viewport_get_render_info(r, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
+				t += RenderingServer.viewport_get_render_info(r, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
+			row.append_array([d, t])
+		Engine.time_scale = 1.0
+		var off := func(a: Image, b: Image) -> Array:
+			var x := a.get_data()
+			var y := b.get_data()
+			var step := x.size() / (a.get_width() * a.get_height())
+			var n := 0
+			var top := 0
+			for k in range(0, x.size() - 2, step * 3):
+				var e := maxi(absi(x[k] - y[k]), maxi(absi(x[k + 1] - y[k + 1]), absi(x[k + 2] - y[k + 2])))
+				top = maxi(top, e)
+				if e > 10:
+					n += 1
+			return [n, top]
+		var noise: Array = off.call(pics[0], pics[2])
+		var got: Array = off.call(pics[1], pics[2])
+		for k in 4:
+			tot[k] += row[k]
+		worst = maxf(worst, got[0] - noise[0])
+		say("%d at %s" % [i, p.snapped(Vector3.ONE * 0.1)], "yaw %.2f" % P.yaw, "draws %d > %d  triangles %d > %d" % [row[0], row[2], row[1], row[3]], "points changed %d (most %d), of itself %d (%d)" % [got[0], got[1], noise[0], noise[1]])
+		if got[0] > noise[0] + 30 and main.args.has("out"):
+			pics[1].save_png("%s_%d_on.png" % [main.args["out"], i])
+			pics[2].save_png("%s_%d_off.png" % [main.args["out"], i])
+	say("whole", "draws %.0f %%" % (100.0 * tot[2] / tot[0]), "triangles %.0f %%" % (100.0 * tot[3] / tot[1]), "worst %d" % worst)
+
+## The performance test, whole, and its page.
+func bench() -> void:
+	main.bench.length = float(main.args.get("n", "20"))
+	main.bench.start()
+	say("started", main.bench.on)
+	var t0 := Time.get_ticks_msec()
+	while main.bench.on:
+		await get_tree().process_frame
+		if Time.get_ticks_msec() - t0 > 20000:
+			t0 = Time.get_ticks_msec()
+			say("  at", "%.1f s, part %d of %d, card %d, place %s" % [main.bench._t, main.bench._k, main.bench._parts.size(), main.bench._card.size(), P.global_position.snapped(Vector3.ONE * 0.1)])
+	print(main.bench.report)
+	await frames(4)
+	await snap("bench")
+
+## What the pictures now loaded take in the card's memory, by folder and the largest first.
+func pics() -> void:
+	await frames(4)
+	var by := {}
+	var tot := 0.0
+	var rows := []
+	var dirs := ["res://"]
+	while not dirs.is_empty():
+		var d: String = dirs.pop_back()
+		for n in DirAccess.get_directories_at(d):
+			if not n.begins_with("."):
+				dirs.append(d.path_join(n))
+		for f in DirAccess.get_files_at(d):
+			var p := d.path_join(f.trim_suffix(".import"))
+			if not f.ends_with(".import") or not ResourceLoader.has_cached(p):
+				continue
+			var t := load(p) as Texture2D
+			if t:
+				var raw := "compress/mode=0" in FileAccess.get_file_as_string(d.path_join(f))
+				var mb := t.get_width() * t.get_height() * 4.0 / 3.0 * (4.0 if raw else 1.0) / 1048576.0
+				tot += mb
+				by[d] = float(by.get(d, 0.0)) + mb
+				rows.append([mb, p, t.get_width(), t.get_height()])
+	for k: String in by:
+		if by[k] > 1.0:
+			say("%7.1f MB  %s" % [by[k], k])
+	say("whole", tot, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0)
+	rows.sort_custom(func(x: Array, y: Array) -> bool: return x[0] > y[0])
+	for r: Array in rows.slice(0, int(main.args.get("n", "40"))):
+		say("%7.1f MB  %s  %dx%d" % r)

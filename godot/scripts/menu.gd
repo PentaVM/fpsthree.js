@@ -674,17 +674,43 @@ func result(r: Dictionary) -> void:
 	get_tree().paused = true
 	var v := _page_new("bench", 0.78)
 	v.add_child(label("PRUEBA DE RENDIMIENTO", 24, INK, Hud.FT, true))
-	var g := HBoxContainer.new()
-	g.alignment = BoxContainer.ALIGNMENT_CENTER
-	g.add_theme_constant_override("separation", 26)
-	v.add_child(g)
-	for c in [["%d" % roundi(r["avg"]), "FPS de media"], ["%d" % roundi(r["low"]), "FPS en el 1 % peor"], ["%.1f ms" % r["ms"], "por imagen"]]:
-		var q := VBoxContainer.new()
-		g.add_child(q)
-		q.add_child(label(c[0], 34, Hud.GREEN, Hud.FT, true))
-		q.add_child(label(c[1], 11, Color(INK, 0.65), null, true))
+	var row := func(list: Array, big: int, col: Color) -> void:
+		var g := HBoxContainer.new()
+		g.alignment = BoxContainer.ALIGNMENT_CENTER
+		g.add_theme_constant_override("separation", 26)
+		v.add_child(g)
+		for c: Array in list:
+			var q := VBoxContainer.new()
+			q.add_theme_constant_override("separation", 0)
+			g.add_child(q)
+			q.add_child(label(c[0], big, col, Hud.FT, true))
+			q.add_child(label(c[1], 11, Color(INK, 0.65), null, true))
+	row.call([["%d" % roundi(r["avg"]), "FPS de media"], ["%d" % roundi(r["low"]), "FPS en el 1 % peor"], ["%.1f ms" % r["ms"], "por imagen"]], 32, Hud.GREEN)
+	row.call([["%.1f ms" % r["gpu"], "la gráfica"], ["%.1f ms" % (r["game"] + r["physics"]), "el juego (procesador)"], ["%.1f ms" % r["draw"], "preparar el dibujo"], ["%d MB" % r["vram"], "memoria de vídeo"], ["%d" % r["draws"], "dibujos"], ["%.2f M" % (r["tris"] / 1e6), "triángulos"]], 18, INK)
+	var most: float = 0.01
+	for c: Array in r["costs"]:
+		most = maxf(most, c[1])
+	if not (r["costs"] as Array).is_empty():
+		v.add_child(label("Lo que se lleva cada cosa en la gráfica", 12, Color(INK, 0.65), null, true))
+		var t := GridContainer.new()
+		t.columns = 3
+		t.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		t.add_theme_constant_override("h_separation", 10)
+		t.add_theme_constant_override("v_separation", 1)
+		v.add_child(t)
+		for c: Array in r["costs"]:
+			t.add_child(label(c[0], 12, INK))
+			var holder := Control.new()
+			holder.custom_minimum_size = Vector2(150, 14)
+			var bar := ColorRect.new()
+			bar.color = Hud.AMBER
+			bar.position = Vector2(0, 5)
+			bar.size = Vector2(maxf(1.0, 150.0 * c[1] / most), 5)
+			holder.add_child(bar)
+			t.add_child(holder)
+			t.add_child(label("%.2f ms" % c[1], 12, INK))
 	v.add_child(label("%s · %s" % [RenderingServer.get_video_adapter_name(), "Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta"], 12, Color(INK, 0.6), null, true))
-	v.add_child(label(r["advice"], 15, INK, null, true))
+	v.add_child(label(r["advice"], 14, INK, null, true))
 	var h := HBoxContainer.new()
 	h.alignment = BoxContainer.ALIGNMENT_CENTER
 	h.add_theme_constant_override("separation", 10)
@@ -692,6 +718,10 @@ func result(r: Dictionary) -> void:
 	_btn(h, "Seguir jugando", func() -> void:
 		resume()
 		hud.game.restart(), true, 170)
+	var copy: Button
+	copy = _btn(h, "Copiar informe", func() -> void:
+		DisplayServer.clipboard_set(bench.report)
+		copy.text = "Copiado: pégalo en el chat", false, 210)
 	_btn(h, "Ajustes gráficos", func() -> void:
 		_sec = "Gráficos"
 		settings("pause"), false, 170)

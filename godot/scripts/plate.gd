@@ -59,14 +59,15 @@ static func _make() -> ArrayMesh:
 	for q: Array in [[Rect2(-0.05, 0.0, 0.1, 0.05), Color(0.62, 0.61, 0.56)], [Rect2(-0.044, 0.034, 0.05, 0.007), Color(0.08, 0.08, 0.08)], [Rect2(-0.044, 0.02, 0.08, 0.004), Color(0.15, 0.15, 0.15)], [Rect2(-0.044, 0.011, 0.066, 0.004), Color(0.15, 0.15, 0.15)], [Rect2(-0.122, -0.128, 0.244, 0.016), Color(0.045, 0.045, 0.04)]]:
 		var r: Rect2 = q[0]
 		var up := 0.0006 if q[1].r > 0.5 or r.size.x > 0.2 else 0.0011
-		var l := SurfaceTool.new()
-		l.begin(Mesh.PRIMITIVE_TRIANGLES)
-		for i in 8:
-			var x0 := r.position.x + r.size.x * i / 8.0
-			var x1 := r.position.x + r.size.x * (i + 1) / 8.0
-			var p := func(x: float, y: float) -> Vector3: return Vector3(x, y, _bend(x, y) + T + up)
-			Knife._quad(l, p.call(x0, r.position.y), p.call(x1, r.position.y), p.call(x1, r.end.y), p.call(x0, r.end.y), true)
-		l.generate_normals()
-		l.commit(mesh)
-		mesh.surface_set_material(mesh.get_surface_count() - 1, _paint(q[1], 0.8))
+		for face: float in [1.0, -1.0]: # (its maker's words on both)
+			var l := SurfaceTool.new()
+			l.begin(Mesh.PRIMITIVE_TRIANGLES)
+			for i in 8:
+				var x0 := r.position.x + r.size.x * i / 8.0
+				var x1 := r.position.x + r.size.x * (i + 1) / 8.0
+				var p := func(x: float, y: float) -> Vector3: return Vector3(x * face, y, _bend(x, y) + (T + up) * face)
+				Knife._quad(l, p.call(x0, r.position.y), p.call(x1, r.position.y), p.call(x1, r.end.y), p.call(x0, r.end.y), true)
+			l.generate_normals()
+			l.commit(mesh)
+			mesh.surface_set_material(mesh.get_surface_count() - 1, _paint(q[1], 0.8))
 	return mesh
