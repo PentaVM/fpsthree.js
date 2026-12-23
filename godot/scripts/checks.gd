@@ -464,6 +464,7 @@ func rehearsal() -> void:
 			at += b.global_position
 		return {"hp": G.hp, "stat": G.stat.duplicate(), "saved": Progress.P.duplicate(true), "ammo": [G.mag, G.reserve], "nades": [G.nades.live.size(), G.nades.clouds.size()],
 			"props": at.snappedf(0.05), "player": P.global_position.snappedf(0.02), "wave": G.wave, "alive": G.alive(), "dead": G.dead, "held": G.held_back, "third": P.third, "rounds": Bullets.I.live.size()}
+	G.between = 99.0 # (no wave of its own meanwhile)
 	await frames(120) # (all come to rest first)
 	var a: Dictionary = tell.call()
 	await G.rehearse(func() -> void:
