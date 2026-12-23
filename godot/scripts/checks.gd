@@ -947,7 +947,7 @@ func still() -> void:
 		match d:
 			"near":
 				for i in 22:
-					Fx.I.muzzle_smoke(o + f * randf_range(0.7, 1.1) + side * randf_range(0.0, 0.3) + Vector3(0, randf_range(-0.12, 0.12), 0), f, 1.0)
+					Fx.I.muzzle_smoke(o + f * randf_range(0.7, 1.1) + side * randf_range(0.0, 0.3) + Vector3(0, randf_range(-0.12, 0.12), 0), 1.0)
 					Fx.I.puffs[-1].age = Fx.I.puffs[-1].life * i / 22.0
 			"cloud":
 				for i in 30:
@@ -973,8 +973,15 @@ func still() -> void:
 		await snap(d)
 
 ## What burns, in the yard's own light: --do=fire,fpfire,blast,smoke,strike,enemy
+## (--no=spark,drop,smoke6,streak,decal: without those of the effects' layers)
 func fxlook() -> void:
 	main.get_node("Storm").still = true
+	for n in String(main.args.get("no", "")).split(",", false):
+		for c in Fx.I.get_children():
+			if c is MultiMeshInstance3D and (c.material_override as ShaderMaterial).shader.resource_path.ends_with("/%s.gdshader" % n):
+				c.visible = false
+	if main.args.has("no"):
+		main.hud.visible = false
 	await frames(5)
 	for d in String(main.args.get("do", "fire,blast,strike")).split(","):
 		match d:
@@ -1377,3 +1384,117 @@ func fits() -> void:
 	var kept: Dictionary = (Settings.v["fit"] as Dictionary).duplicate(true)
 	say("%d changes; kept as text and back: %s" % [n, JSON.parse_string(JSON.stringify(kept)) == JSON.parse_string(JSON.stringify(Settings.v["fit"]))])
 	say("nodes", get_tree().get_node_count(), "orphans", Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+
+## A string of shots and what is left of it: --gun= --fit= --view=0|1 --aim --shots=12 --hour= --weather= --foe=6
+## (only what is kept is drawn: the flash of a few shots, between two, and so long after the last)
+class Last extends Node:
+	var then: Callable
+	func _process(_dt: float) -> void:
+		then.call()
+
+func burst() -> void:
+	var id: String = main.args.get("gun", "m4a1")
+	var view := int(main.args.get("view", "0"))
+	for k in ["hour", "weather"]:
+		if main.args.has(k):
+			Settings.put(k, main.args[k])
+	_fit(id)
+	main.hud.visible = false
+	Settings.put("view", view)
+	Settings.put("secondary" if Weapons.def(id)["slot"] == "secondary" else "primary", id)
+	G.loadout()
+	if Weapons.def(id)["slot"] == "secondary":
+		G.switch_gun(1)
+	main.hud.aim = main.args.has("aim")
+	if main.args.has("foe"): # (somebody to hit, that many metres off)
+		var at := P.global_position - Vector3(sin(P.yaw), 0, cos(P.yaw)) * float(main.args["foe"])
+		G.debug_spawn(at.x, at.z).frozen = true
+	var draw := func(on: bool) -> void: RenderingServer.render_loop_enabled = on
+	draw.call(false)
+	await frames(50)
+	draw.call(true)
+	await frames(3)
+	await snap("0")
+	draw.call(false)
+	var want := int(main.args.get("shots", "12"))
+	var from: int = G.stat["shots"]
+	var st := {"fired": 0, "was": 0, "lit": 0, "due": "", "gap": false}
+	var w := Last.new()
+	w.process_priority = 1000 # (once the guns have fired, and before the frame is drawn)
+	w.then = func() -> void:
+		var fl: MuzzleFlash = P.hero.gun["flash"] if P.third > 0.5 else P.vm.K["flash"]
+		st["fired"] = G.stat["shots"] - from
+		st["lit"] += int(fl.visible)
+		if st["fired"] != st["was"]:
+			st["was"] = st["fired"]
+			if st["fired"] in [1, 2, 3, want - 1]:
+				st["due"] = "shot%d" % st["fired"]
+		elif st["fired"] == want - 1 and not fl.visible and not st["gap"]:
+			st["gap"] = true
+			st["due"] = "between"
+		if st["due"] != "":
+			draw.call(true)
+	add_child(w)
+	var t := 0
+	main.hud.firing = true
+	while st["fired"] < want and t < 900:
+		if G.gun["fire"] != "auto" and t % 3 == 0:
+			main.hud.pulls += 1
+		await frames(1)
+		t += 1
+		if st["due"] != "":
+			var n: String = st["due"]
+			st["due"] = ""
+			get_viewport().get_texture().get_image().save_png("%s_%s.png" % [main.args.get("out", "/tmp/burst"), n])
+			draw.call(false)
+	main.hud.firing = false
+	w.queue_free()
+	say(id, "%d shots in %d frames, flash seen in %d, puffs %d" % [st["fired"], t, st["lit"], Fx.I.puffs.size()])
+	var at := 0.0
+	for s in [0.2, 0.6, 1.2, 2.2]:
+		await frames(roundi((s - at) * 60.0))
+		at = s
+		var cover := 0.0
+		for o: Fx.Puff in Fx.I.puffs:
+			cover += o.a * (1.0 - o.age / o.life)
+		if s != 2.2:
+			draw.call(true)
+			await snap("after%.1f" % s)
+			draw.call(false)
+		say("  %.1f s after: puffs %d, thick %.2f" % [s, Fx.I.puffs.size(), cover])
+	draw.call(true)
+
+## A soldier's shots as you see them, from --far=12 m: he fights, and three of them are kept.
+func foeshot() -> void:
+	main.hud.visible = false
+	Settings.put("view", 0)
+	var far := float(main.args.get("far", "12"))
+	RenderingServer.render_loop_enabled = false
+	var f := Vector3(-sin(P.yaw), 0, -cos(P.yaw))
+	var at := P.global_position + f * far
+	var e := G.debug_spawn(at.x, at.z)
+	var st := {"shots": 0, "was": false, "due": false}
+	var w := Last.new()
+	w.process_priority = 1000
+	w.then = func() -> void:
+		G.hp = 100.0
+		var on: bool = e.body.flash.visible
+		if on and not st["was"]:
+			st["shots"] += 1
+			if st["shots"] in [1, 2, 6]:
+				st["due"] = true
+				RenderingServer.render_loop_enabled = true
+		st["was"] = on
+	add_child(w)
+	var n := 0
+	for i in 900:
+		await frames(1)
+		if st["due"]:
+			st["due"] = false
+			get_viewport().get_texture().get_image().save_png("%s_%d.png" % [main.args.get("out", "/tmp/foe"), n])
+			RenderingServer.render_loop_enabled = false
+			n += 1
+			say("shot", st["shots"], "from %.1f m" % e.global_position.distance_to(P.global_position), "puffs", Fx.I.puffs.size())
+			if n == 3:
+				break
+	w.queue_free()

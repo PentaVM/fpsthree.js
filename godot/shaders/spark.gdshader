@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled, skip_vertex_transform;
 global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
+global uniform float g_full; // what comes out as white (main.gd _expose)
 uniform float now = 0.0;
 #include "res://shaders/fly.gdshaderinc"
 varying vec2 q;
@@ -27,7 +28,7 @@ void vertex() {
 	h.z = min(h.z, -0.02);
 	t.z = min(t.z, -0.02);
 	vec3 c = mix(t, h, VERTEX.x + 0.5);
-	float px = -c.z * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float px = -c.z * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // (it comes upside down here)
 	float ww = max(w, px * 1.1);
 	vec3 dir = h - t;
 	float len = length(dir);
@@ -42,5 +43,8 @@ void vertex() {
 void fragment() {
 	float across = exp(-q.y * q.y * 5.0);
 	float along = smoothstep(-1.0, 0.7, q.x) * smoothstep(1.0, 0.92, q.x);
-	ALBEDO = (col * (across * along + pow(max(0.0, across), 6.0) * along * 1.5)) * g_pre;
+	vec3 c = (col * (across * along + pow(max(0.0, across), 6.0) * along * 1.5)) * g_pre;
+	// as bright as the picture goes, but with its own colour: past it, every spark of the night is
+	// plain white (and Forward+'s curve, in sixteen bits, gives back black for hundreds of times that)
+	ALBEDO = c / max(1.0, max(c.r, max(c.g, c.b)) / (1.4 * g_full));
 }

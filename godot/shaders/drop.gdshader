@@ -31,7 +31,7 @@ void vertex() {
 	float len = length(st);
 	vec3 dir = len > 1e-5 ? st / len : vec3(0.0, 1.0, 0.0);
 	vec3 side = normalize(cross(dir, normalize(c)) + vec3(1e-6));
-	float px = -c.z * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y);
+	float px = -c.z * 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y); // (it comes upside down here)
 	float w = max(s, px);
 	VERTEX = c + side * VERTEX.y * w + dir * VERTEX.x * max(len, w);
 	NORMAL = normalize(-c);

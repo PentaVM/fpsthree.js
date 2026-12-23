@@ -335,7 +335,8 @@ func _kit(id: String) -> Dictionary:
 	kit["gun"] = g
 	kit["parts"] = p
 	var flash := MuzzleFlash.new()
-	flash.size = float(kit["def"].get("flash", 0.75 if kit["kind"] == "pistol" else (1.5 if kit["kind"] == "shotgun" else 1.15))) / kit["scale"]
+	flash.size = 1.1 / kit["scale"]
+	flash.power = MuzzleFlash.of(kit["def"])
 	flash.vm = true
 	p["muzzle"].add_child(flash)
 	kit["flash"] = flash
@@ -464,7 +465,7 @@ func fire(last := false, lit := true) -> void:
 		_bolt_t = 0.0
 	_dust = maxf(_dust, 0.0001)
 	_trigger = 1.0
-	_flash_t = 0.05
+	_flash_t = MuzzleFlash.LIFE
 	K["flash"].shot(lit)
 	if last:
 		_empty = true

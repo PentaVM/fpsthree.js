@@ -11,6 +11,7 @@ render_mode depth_draw_never, cull_disabled, shadows_disabled, specular_disabled
 uniform sampler2D ta : filter_linear_mipmap, repeat_disable;
 uniform sampler2D tb : filter_linear_mipmap, repeat_disable;
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+global uniform float g_full; // what comes out as white (main.gd _expose)
 uniform float density = 1.0;
 #include "res://shaders/six.gdshaderinc"
 varying flat vec4 cust; // frame 0..1, alpha, heat, seed
@@ -69,8 +70,14 @@ void fragment() {
 	SPECULAR = 0.0;
 	// burning: orange where it is hottest, dying to nothing
 	float h = b.a * cust.z;
-	EMISSION = (vec3(h, h * h * 0.16 + h * 0.22, h * h * 0.018 + h * 0.03)
-		+ tint * 0.32 * (s_xp * lp.x + s_xn * ln.x + s_yp * lp.y + s_yn * ln.y + s_zp * ln.z + s_zn * lp.z * 1.5)) * g_pre;
+	vec3 e = vec3(h, h * h * 0.16 + h * 0.22, h * h * 0.018 + h * 0.03);
+	// (no brighter than the picture goes, its own colour kept, and white where it is far past that:
+	// cut short one channel at a time it had a green rim)
+	float much = h * g_pre / (1.5 * g_full);
+	e = min(e, h * vec3(1.0, 0.74, 0.5)) / max(1.0, much);
+	e = mix(e, vec3(e.r), smoothstep(4.0, 40.0, much));
+	e += tint * 0.32 * (s_xp * lp.x + s_xn * ln.x + s_yp * lp.y + s_yn * ln.y + s_zp * ln.z + s_zn * lp.z * 1.5);
+	EMISSION = min(e * g_pre, vec3(40.0 * g_full)); // (far over white; Forward+ gives back black for more)
 }
 void light() {
 	// the lamp's way in the picture's own turn
@@ -79,5 +86,9 @@ void light() {
 	if (cust.w > 0.5) l.x = l.x;
 	vec3 w = l * l;
 	float lit = (l.x > 0.0 ? lp.x : ln.x) * w.x + (l.y > 0.0 ? lp.y : ln.y) * w.y + (l.z > 0.0 ? ln.z : lp.z * 1.5) * w.z;
-	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * lit * 0.32;
+	// (no nearer than a metre: the gas a shot leaves lies right on its flash, and would burn white;
+	// nor past white, with its own colour kept: red cut short and green not, it came out greenish)
+	vec3 got = LIGHT_COLOR * min(ATTENUATION, 1.0) * lit * 0.32;
+	float most = max(got.r, max(got.g, got.b)), much = most / (1.6 * g_full), blast = smoothstep(6.0, 40.0, much);
+	DIFFUSE_LIGHT += mix(got, most * vec3(1.0, 0.86, 0.68), blast) / max(1.0, much) * (1.0 + 3.0 * blast); // (a blast does burn white)
 }

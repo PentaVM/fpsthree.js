@@ -197,7 +197,7 @@ func _gun_for(id: String) -> Dictionary:
 	holder.visible = false
 	var kind: String = kit["kind"]
 	var flash := MuzzleFlash.new()
-	flash.size = 1.0 if kit["ar"] else (0.55 if kind == "pistol" else (1.2 if kind == "shotgun" else 0.9))
+	flash.power = MuzzleFlash.of(kit["def"])
 	parts["muzzle"].add_child(flash)
 	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "off": off}
 	_dress(g)
@@ -274,7 +274,7 @@ func set_weapon(id: String) -> void:
 		_cast(loose)
 
 func fire(lit := true) -> void:
-	s_flash = 0.05
+	s_flash = MuzzleFlash.LIFE
 	s_recoil = 1.0
 	s_last_fire = 0.0
 	gun["flash"].shot(lit)

@@ -3,6 +3,7 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 global uniform float g_pre; // (main.gd _expose: what the lighter renderer's light is written times)
+global uniform float g_full; // what comes out as white (main.gd _expose)
 uniform bool plume = false;
 uniform float seed = 0.0;
 uniform float gain = 9.0;
@@ -39,7 +40,7 @@ void fragment() {
 		heat = body + dia * 0.8;
 	} else {
 		vec2 p = UV * 2.0 - 1.0;
-		float r = length(p), a = atan(p.y, p.x);
+		float r = length(p), a = r > 1e-4 ? atan(p.y, p.x) : 0.0;
 		float petal = 0.0;
 		for (int i = 0; i < 7; i++) {
 			float fi = float(i);
@@ -55,8 +56,11 @@ void fragment() {
 		heat *= smoothstep(1.0, 0.8, r);
 	}
 	heat *= mix(0.4, 1.0, fade);
-	// black-body ramp: orange edges, yellow, white-hot heart
-	vec3 c = vec3(heat, heat * heat * 0.62 + heat * 0.12, heat * heat * heat * 0.5);
-	ALBEDO = (c * gain) * g_pre;
-	ALPHA = clamp(heat * 1.5, 0.0, 1.0);
+	// orange skirts, yellow, a white-hot heart: steep, for the night's exposure lifts it tens of
+	// times (all of it white, with a green rim where red and green were full and blue was not)
+	vec3 c = vec3(heat * heat, heat * heat * 0.2 + pow(heat, 3.4) * 0.45, heat * heat * 0.012 + pow(heat, 5.2) * 0.26);
+	// (Forward+'s own curve works in sixteen bits: some hundreds of times white and it gives back
+	// black. Capped well over white, where nothing of it can be seen)
+	ALBEDO = min((c * gain) * g_pre, vec3(16.0 * g_full));
+	ALPHA = 1.0;
 }

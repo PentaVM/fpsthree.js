@@ -566,7 +566,9 @@ func _fire() -> void:
 	if gun.get("action", "") != "pump":
 		_eject()
 	_last_round = time
-	_heat = minf(1.5, _heat + 0.12)
+	var gas := MuzzleFlash.of(gun)
+	_heat = minf(1.5, _heat + 0.13 * gas)
+	Fx.I.muzzle_gas(muzzle, f, gas / 0.62 * (0.6 if Mounts.quiet(gun["id"]) else 1.0) * (1.0 if third else 1.0 - 0.5 * a))
 	Sfx.own_shot(gun["id"], Mounts.quiet(gun["id"]))
 	# those who hear it come looking
 	for e in enemies:
@@ -599,7 +601,7 @@ func hit_soldier(e: Enemy, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
 	e.hp -= dmg
 	var p: Vector3 = h["point"]
 	if stopped:
-		Fx.I.impact(p, h["normal"], "metal", d, 1.0, false)
+		Fx.I.impact(p, h["normal"], "armor", d, 1.0 if n == 1 else 0.5, false)
 		if r.pellet < 3:
 			Sfx.at("impact_metal", p, 0.0, randf_range(1.05, 1.3), 6.0, 90.0)
 		if r.pellet == 0 and randf() < 0.4:
@@ -811,7 +813,8 @@ func rehearse(frame: Callable) -> void:
 		Fx.I.explosion(Vector3(p.x, 0.2, p.z) + f * 3.0)
 		Fx.I.pool(p)
 		Fx.I.lamp_burst(p + f)
-		Fx.I.muzzle_smoke(p, f, 1.0)
+		Fx.I.muzzle_gas(p, f, 1.0)
+		Fx.I.muzzle_smoke(p, 1.0)
 		for cal in ["5.56", "12"]:
 			Debris.I.casing(Transform3D(Basis.IDENTITY, p), cal)
 		_drop_mag()
@@ -964,13 +967,13 @@ func _process(dt: float) -> void:
 	for e in enemies:
 		if e.dying and e.dead_t > CORPSE_T:
 			e.bury()
-	# ---- smoke off the muzzle after a string of shots
+	# ---- a thread of smoke off the muzzle after a string of shots, not in the middle of it
 	_heat = maxf(0.0, _heat - dt * 0.35)
 	_smoke_t -= dt
-	if _heat > 0.15 and _smoke_t <= 0.0 and time - _last_round < 4.0 and not dead:
-		_smoke_t = 0.09
+	if _heat > 0.3 and _smoke_t <= 0.0 and time - _last_round > 0.18 and time - _last_round < 3.0 and not dead:
+		_smoke_t = 0.05
 		var m: Vector3 = player.hero.muzzle.global_position if player.third > 0.5 else vm.to_world(vm.parts["muzzle"], player.cam).origin
-		Fx.I.muzzle_smoke(m, -player.cam.global_transform.basis.z, minf(1.0, _heat - 0.15))
+		Fx.I.muzzle_smoke(m, minf(1.0, _heat - 0.3))
 	_kit_sounds()
 	# ---- the screen
 	var tp := player.third > 0.5

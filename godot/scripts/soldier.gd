@@ -141,7 +141,8 @@ func setup(seed := 0) -> void:
 	muzzle.position = Weapons.RIFLE["barrel"]
 	rifle.add_child(muzzle)
 	flash = MuzzleFlash.new()
-	flash.size = 1.6
+	flash.size = 2.1 # (seen from afar: who shoots at you has to be seen)
+	flash.power = 0.8
 	muzzle.add_child(flash)
 	_make_zones()
 
@@ -420,7 +421,7 @@ func _fold(over: float, crouch: float, g: float, left: bool, D: float) -> void:
 			skel.set_bone_pose_rotation(b, skel.get_bone_pose_rotation(b).slerp(q, k))
 
 func fire() -> void:
-	_s_flash = 0.05
+	_s_flash = MuzzleFlash.LIFE
 	_s_recoil = 1.0
 	flash.shot(true)
 

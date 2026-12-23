@@ -254,7 +254,7 @@ func fog(p: Vector3, radius: float, density: float, life: float, grey := 0.8, h 
 static func blood_c() -> Vector3:
 	return Vector3(randf_range(0.26, 0.4), 0.012, 0.01)
 
-## A round arriving at p, on a face whose normal is n. kind: metal, ground, body, head, wood, plastic.
+## A round arriving at p, on a face whose normal is n. kind: metal, armor, ground, body, head, wood, plastic.
 func impact(p: Vector3, n: Vector3, kind: String, dir: Vector3, k := 1.0, mark := true) -> void:
 	var refl := dir.bounce(n)
 	match kind:
@@ -263,14 +263,22 @@ func impact(p: Vector3, n: Vector3, kind: String, dir: Vector3, k := 1.0, mark :
 				var v := (rv(-0.6, 0.6) + refl + n * 0.4).normalized() * randf_range(4, 17)
 				spark(p, v, randf_range(0.12, 0.65), randf_range(1.2, 3.0), randf_range(0.0025, 0.006))
 			spark(p + n * 0.01, n * 0.01, 0.05, 9.0, 0.07)
-			puff(p + n * 0.05, n * randf_range(0.6, 1.2), 0.1, randf_range(0.7, 1.0), Vector3(0.5, 0.45, 0.4), 0.55, randf_range(0.8, 1.4))
-			puff(p + n * 0.03, n * randf_range(1.5, 2.5) + refl, 0.05, 0.35, Vector3(0.6, 0.5, 0.4), 0.8, 0.35, 3.0, 1.0)
+			puff(p + n * 0.05, n * randf_range(0.6, 1.2), 0.08, randf_range(0.5, 0.75), Vector3(0.5, 0.45, 0.4), 0.42, randf_range(0.55, 0.95))
+			puff(p + n * 0.03, n * randf_range(1.5, 2.5) + refl, 0.04, 0.22, Vector3(0.6, 0.5, 0.4), 0.7, 0.25, 3.0, 1.0)
 			for i in 6: # flakes of paint
 				bit(p, (rv(-1, 1) + Vector3(0, 0.75, 0) + n) * randf_range(1, 3), randf_range(0.003, 0.007), Vector3(0.3, 0.28, 0.25), 1.0, 1.2)
 			for i in 10: # the water on it, shaken off
 				bit(p + n * 0.02, (rv(-1, 1) + n * 1.2) * randf_range(0.8, 2.6), randf_range(0.003, 0.008), Vector3(0.6, 0.65, 0.7), 0.7, 0.9, 1.0)
 			if mark:
 				decal(K_METAL, p, n, randf_range(0.075, 0.11))
+		"armor":
+			# a plate or a helmet takes it: a few sparks, a breath of cloth and dust, the rain shaken
+			# off him; nothing that hides him from who is shooting
+			for i in int(randi_range(3, 6) * k):
+				spark(p, (rv(-0.7, 0.7) + refl * 0.6 + n * 0.6).normalized() * randf_range(3, 9), randf_range(0.06, 0.2), randf_range(1.0, 2.2), randf_range(0.002, 0.004))
+			puff(p + n * 0.04, n * randf_range(0.5, 1.0), 0.04, randf_range(0.2, 0.3), Vector3(0.42, 0.4, 0.36), 0.34, randf_range(0.25, 0.4), 4.0)
+			for i in 8:
+				bit(p + n * 0.02, (rv(-1, 1) + n * 1.2) * randf_range(0.8, 2.6), randf_range(0.003, 0.007), Vector3(0.6, 0.65, 0.7), 0.7, 0.8, 1.0)
 		"ground":
 			for i in 34: # the soaked apron thrown up in a crown
 				var a := randf() * TAU
@@ -356,13 +364,21 @@ func lamp_burst(p: Vector3) -> void:
 		bit(p, Vector3(randf_range(-3, 3), randf_range(-1, 2), randf_range(-3, 3)), randf_range(0.006, 0.02), Vector3(0.7, 0.75, 0.8), 0.9, 3.4, 1.0)
 	puff(p, Vector3(randf_range(-0.5, 0.5), 0.3, randf_range(-0.5, 0.5)), 0.4, 2.4, Vector3(0.35, 0.34, 0.33), 0.6, 3.0, 1.0)
 
-## Smoke curling from the muzzle after shots; heavier after a long burst.
-func muzzle_smoke(p: Vector3, dir: Vector3, heat := 0.0) -> void:
-	# (seen once the flash is over, not as a ball before it)
-	puff(p, dir * randf_range(0.8, 2.2) + Vector3(0, 0.15, 0), 0.03, 0.28 + heat * 0.3, Vector3(0.62, 0.62, 0.64), 0.055 + heat * 0.08, randf_range(0.6, 1.0) + heat, 2.4).fade = 0.14
+## The gas a round leaves, thrown ahead and gone at once (seen once the flash is over, not as a
+## ball before it). thick: 1 for a rifle's.
+func muzzle_gas(p: Vector3, dir: Vector3, thick: float) -> void:
+	var o := puff(p + dir * 0.12, dir * randf_range(3.0, 5.0) + Vector3(0, 0.25, 0), 0.03, 0.12 + 0.14 * thick, Vector3(0.6, 0.6, 0.62), 0.045 * thick, randf_range(0.24, 0.36), 6.0)
+	o.fade = 0.07
+
+## The thread that climbs from a hot muzzle once the string is over. heat: 0..1.
+func muzzle_smoke(p: Vector3, heat: float) -> void:
+	var a := _t * 5.0
+	var o := puff(p, Vector3(sin(a) * 0.035, randf_range(0.2, 0.28), cos(a * 0.8) * 0.035), 0.007, 0.05 + 0.05 * heat, Vector3(0.6, 0.6, 0.62), 0.05 + 0.09 * heat, randf_range(0.8, 1.2), 1.2)
+	o.rise = 0.12
+	o.fade = 0.05
 
 func enemy_muzzle(p: Vector3, dir: Vector3) -> void:
-	puff(p, dir * 1.5 + Vector3(0, 0.2, 0), 0.08, 0.6, Vector3(0.55, 0.55, 0.56), 0.13, 0.9).fade = 0.12
+	puff(p, dir * 2.5 + Vector3(0, 0.2, 0), 0.06, 0.38, Vector3(0.55, 0.55, 0.56), 0.07, 0.5, 4.0).fade = 0.08
 
 func pool(p: Vector3) -> void:
 	decal(K_POOL, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(0.9, 1.5))
