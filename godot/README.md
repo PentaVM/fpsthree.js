@@ -58,6 +58,7 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 
 - El puerto es `world/`. Los demás son un `maps/<id>/map.scn` que hace `tools/bake_map.gd` con lo que saca `tools/unreal/` del mod: geometría por celdas, luz horneada de Unreal, sólidos, malla de caminos y sitios de enemigos. `scripts/site.gd` los presenta al juego y su tabla `KINDS` dice cómo se expone cada uno. `tools/bake_occ.gd` guarda las caras que tapan la vista (`occ.res`): lo que queda detrás no se dibuja.
 - Sus archivos no están en el repositorio (ver `CREDITS.md`). Lo que falta, falta: `Packs.has`, `Weapons.boot` y `Mounts.boot` solo ofrecen lo que hay.
+- `tools/tight.py` aprieta una copia del proyecto sin perder nada, para que el juego entero quepa en un APK de menos de 2 GB.
 - `tools/packs.py` los guarda, junto con las armas de los mods, en paquetes `.pck` de menos de 400 MB, y `scripts/packs.gd` los abre: al lado del `.exe`, o añadidos desde Ajustes › Escenario o Arsenal. Un mapa o las armas solo aparecen cuando están todas sus partes.
 
 ## Modos, dificultad y blindaje
