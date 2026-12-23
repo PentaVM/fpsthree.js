@@ -344,6 +344,9 @@ func _process(dt: float) -> void:
 	_post_m.set_shader_parameter("scope", Settings.v["scopeBlur"] * smoothstep(0.55, 1.0, vm.aim) * vm.scope_share() * (1.0 - third) if not player.dead else 0.0)
 	_post_m.set_shader_parameter("scope_r", vm.scope_radius())
 
+func _exit_tree() -> void:
+	Mounts.drop()
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if hud and game and Settings.kept and hud.playing() and not game.dead:

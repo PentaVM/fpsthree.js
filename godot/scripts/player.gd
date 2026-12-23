@@ -488,11 +488,14 @@ func _bodies(dt: float, body_at: Vector3) -> void:
 	if not dead:
 		hero.global_transform = Transform3D(Basis(Vector3.UP, _yaw_s), body_at)
 	hero.shadow_only(not (see_hero or dead))
-	hero.update(dt, {"fwd": fwd, "side": side, "aim": vm.aim, "pitch": pitch, "crouch": crouch, "run": run, "aim_at": aim_point(),
-		"reload": game.reload_u(), "lean": lean, "slide": slide_k(), "throw": game.throw_u(), "throw_kind": game.throw_kind})
+	var aimed := aim_point()
+	hero.update(dt, {"fwd": fwd, "side": side, "aim": vm.aim, "pitch": pitch, "crouch": crouch, "run": run, "aim_at": aimed,
+		"reload": game.reload_u(), "lean": lean, "slide": slide_k(), "throw": game.throw_u(), "throw_kind": game.throw_kind,
+		"lit": game.beam.shining()})
 	var eyes := third < 0.35 and not dead
 	vm.visible = eyes
-	vm.update(dt, cam, {"aiming": aiming, "speed": moving_speed(), "phase": phase, "running": speed > 3.4, "crouch": crouch, "fwd": fwd, "side": side, "accel": accel})
+	vm.update(dt, cam, {"aiming": aiming, "speed": moving_speed(), "phase": phase, "running": speed > 3.4, "crouch": crouch, "fwd": fwd, "side": side, "accel": accel,
+		"far": aimed.distance_to(cam.global_position)})
 	own_body.update(eyes and pitch < 0.1, _yaw_s, body_at, _eye_xf.origin)
 
 func moving_speed() -> float:

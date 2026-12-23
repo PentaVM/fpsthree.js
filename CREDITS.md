@@ -53,6 +53,10 @@ Cambios hechos a los modelos:
   Comprimidas con meshoptimizer. Scripts: `scripts/weapons/bake.mjs` y `scripts/weapons/guns.mjs`.
   *Rifle 1* tiene licencia CC BY-ND (sin obras derivadas): el autor del proyecto indicó que puede usarse
   modificado; si vas a publicar el juego, confírmalo con Heart State Games o quítalo.
+  En la versión Godot se separó además en un nodo aparte la mira que el arsenal deja quitar (AK Táctico, G36K,
+  AUG, M82, M4A1, SCAR-L, L85A2, Vector y EVO), sin tocar sus triángulos.
+- **Accesorios (`godot/assets/guns/parts.glb`):** rieles, miras abatibles, puntos rojos, silenciadores, empuñadura
+  vertical, láser y linterna son propios, modelados por código (`godot/tools/parts.py`).
 - **Manos:** la malla y el esqueleto de la mano genérica de WebXR (articulaciones de los cinco dedos y la
   muñeca) se colocan en las muñecas del soldado; el guante se pinta por código.
 

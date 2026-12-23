@@ -28,16 +28,18 @@ const POLE_R := Vector3(0.7, -1, 0.3)
 const POLE_L := Vector3(-0.15, -1, -0.35)
 const SHELL_HELD := Transform3D(Basis(Vector3(0.9807, 0.1159, -0.1574), Vector3(-0.0949, 0.9863, 0.1347), Vector3(0.1708, -0.1172, 0.9783)), Vector3(-0.0052, 0.0961, 0.0416))
 const STRETCH := 0.965 # of an arm's length: how far it goes out before the shoulder follows
+const CLEAR := 0.18 # m a sight put on the gun keeps from the eye at the hip
 const PISTOL_ARM := 0.93
 const POLE_THROW := Vector3(0.9, -0.35, 0.5)
 const SPRINT := {"pos": Vector3(0.07, -0.12, -0.26), "yaw": 0.55, "pitch": -0.2, "roll": 0.3}
 const SH_AIM := Vector3(0.02, -0.12, 0.03)
-const P_HIP := {"pos": Vector3(0.075, -0.085, -0.41), "yaw": 0.07, "pitch": 0.06, "roll": -0.05, "sh": Vector3(0.0, -0.11, 0.06)}
+const P_HIP := {"pos": Vector3(0.075, -0.085, -0.41), "yaw": 0.0, "pitch": 0.0, "roll": -0.05, "sh": Vector3(0.0, -0.11, 0.06)}
 const P_SH_AIM := Vector3(0.0, -0.12, -0.03)
 const P_SPRINT := {"pos": Vector3(0.05, -0.17, -0.25), "yaw": 0.3, "pitch": -0.85, "roll": 0.25}
 
-static var CARRIES := [_carry_at(Vector3(0.09, -0.08, -0.255), 0.11, 0.04, -0.055), _carry_at(Vector3(0.12, -0.155, -0.31), 0.2, 0.02, -0.085),
-	_carry_at(Vector3(0.075, -0.11, -0.235), 0.16, 0.06, -0.12), _carry_at(Vector3(0.095, -0.135, -0.28), 0.3, -0.3, -0.14)]
+# yaw and pitch: how far from pointing at what the crosshair is on (the last one hangs low until it fires)
+static var CARRIES := [_carry_at(Vector3(0.09, -0.08, -0.255), 0.0, 0.0, -0.055), _carry_at(Vector3(0.12, -0.155, -0.31), 0.0, 0.0, -0.085),
+	_carry_at(Vector3(0.075, -0.11, -0.235), 0.0, 0.0, -0.12), _carry_at(Vector3(0.095, -0.135, -0.28), 0.3, -0.3, -0.14)]
 static var THROW_KEYS := [
 	[0.14, Rig.hand_frame(Vector3(-0.1, -1, -0.25), Vector3(-1, 0, 0.1), Vector3(0.17, -0.37, -0.2))],
 	[0.3, Rig.hand_frame(Vector3(-0.3, 0.5, -1), Vector3(-1, 0.35, 0.1), Vector3(0.09, -0.11, -0.3))],
@@ -72,7 +74,9 @@ var gun: Node3D
 var parts := {}
 var fov := FOV_HIP
 var aim := 0.0
-var stray := Vector2.ZERO # how far the gun points from where it does at rest (up, left; rad)
+var stray := Vector2.ZERO # how far the barrel points from what the crosshair is on (up, left; rad)
+var _near := 0.1 # one over how far off that is
+var _up := 0.0 # raised to fire
 var _swap := 1.0 # one sight for the other: 0 .. 1, over SWAP; the change is made half way
 var carry := 0
 var lowered := false
@@ -743,11 +747,17 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	var S: Dictionary = P_SPRINT if K["kind"] == "pistol" else SPRINT
 	var qp: Vector3 = K["line"]["pos"]
 	var q_pitch: float = K["line"]["pitch"]
-	var pos: Vector3 = (_cy["pos"] as Vector3).lerp(qp, a)
-	var pitch: float = lerpf(_cy["pitch"], q_pitch, a)
-	var yaw: float = lerpf(_cy["yaw"], 0.0, a)
+	var hp: Vector3 = _cy["pos"]
+	hp.z = minf(hp.z, -CLEAR - float(K["line"].get("back", -1.0)))
+	var pos: Vector3 = hp.lerp(qp, a)
+	# from the hip the barrel points at what the crosshair is on, as its laser and its rounds do
+	_near = lerpf(_near, 1.0 / clampf(o.get("far", 12.0), 2.5, 80.0), 1.0 - exp(-dt / 0.1))
+	_up = move_toward(_up, 1.0 if _since < 0.9 else 0.0, dt / (0.08 if _since < 0.9 else 0.3))
+	var rest := Vector2(lerpf(atan(-hp.y * _near / (1.0 + hp.z * _near)), q_pitch, a), lerpf(atan(hp.x * _near / (1.0 + hp.z * _near)), 0.0, a))
+	var off := (1.0 - a) * (1.0 - _ease(_up))
+	var pitch: float = rest.x + float(_cy["pitch"]) * off
+	var yaw: float = rest.y + float(_cy["yaw"]) * off
 	var roll: float = lerpf(_cy["roll"], 0.0, a)
-	var rest := Vector2(pitch, yaw)
 	var sp := _ease(_sprint)
 	pos = pos.lerp(S["pos"], sp)
 	pitch = lerpf(pitch, S["pitch"], sp)

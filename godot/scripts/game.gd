@@ -800,6 +800,7 @@ func rehearse(frame: Callable) -> void:
 		men[1].alive = false
 		men[1].body.knock_helmet(f)
 		men[1].body.die(f * 0.5, eye + f * 4.6, f * 5.0)
+	beam.trial = true
 	for third in [0.0, 1.0]:
 		Settings.v["view"] = int(third)
 		player.third = third
@@ -830,6 +831,7 @@ func rehearse(frame: Callable) -> void:
 	Settings.v["view"] = view
 	player.third = was
 	held_back = back
+	beam.trial = false
 	Fx.I.clear()
 	Fx.I._flash_k = 0.0
 	Fx.I._flash_light.visible = false

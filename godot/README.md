@@ -37,8 +37,20 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 
 - **Cada arma tiene su agarre** en `data/weapons.json` (`grip` y `poses`): dónde va cada mano y cuánto dobla cada falange, calculado contra la malla del arma para que los dedos la toquen sin atravesarla. `R` empuña, `L` sujeta el guardamanos, la empuñadura vertical o la otra mano, y `mag`/`Lmag` cogen el cargador o el cartucho. La tercera persona usa los mismos (`hero.gd _hands_on`).
 - **El hombro acompaña** (`viewmodel.gd _solve`): se adelanta si el brazo no llega y se atrasa con la pistola extendida. La manga se ciñe al guante (`_sleeve`).
-- **El punto de una mira cuelga del infinito** (`shaders/optic.gdshader`): su sitio en la pantalla depende de hacia dónde apunta el arma, no del cristal. La AR-15 lleva una sola mira a la vez (`Weapons.wear`).
+- **El punto de una mira cuelga del infinito** (`shaders/optic.gdshader`): su sitio en la pantalla depende de hacia dónde apunta el arma, no del cristal. 
+- **Desde la cadera el cañón apunta a lo que hay bajo la retícula** (`viewmodel.gd`, `_near` y `stray`): el cañón, el láser y las balas van al mismo sitio.
 - `--test=reach` dice si algún brazo se queda corto en cada arma. `--test=grip --gun=g18 --do=hip,aim,reload50 --hand=L,R --from=l,r,u` y `--test=lookhero --near=l,r,u` enseñan las manos de cerca, y `--test=vmgun` la vista del jugador.
+
+## Accesorios
+
+En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, punto rojo mini o de tubo, holográfica, telescópica) y a qué altura del riel va, silenciador, empuñadura vertical y láser o linterna.
+
+- `scripts/mounts.gd` es quien sabe qué admite cada arma, lo pone (`dress`), calcula la línea de puntería de cada mira (`line`) y lo que cambia al disparar (`worth`). Se guarda en `fit`, solo lo que difiere de fábrica.
+- `data/mounts.json` dice dónde va cada cosa en cada arma. Lo mide sobre las mallas `tools/mounts.py`, que también separa en un nodo aparte la mira que se quita (`optic`, `irons`); se puede repetir sin estropear nada.
+- `assets/guns/parts.glb` son las piezas, modeladas y horneadas por `tools/parts.py` con Blender (`pip install bpy numpy`). La holográfica y la telescópica son las de la AR-15.
+- `scripts/beam.gd` es el láser y la linterna: salen del arma tal como se ve, en las dos vistas, y van a donde va el cañón. Se encienden con L. De noche la linterna te delata.
+- Con silenciador los soldados te oyen a 45 m en vez de a 90.
+- `--test=fits` monta todo en todas las armas y mira que cada vista lo lleve; `--test=sights` dibuja lo que se ve por cada mira; `--test=beams` mide el ángulo entre el cañón y el láser; `--test=rack` dibuja el arma en el arsenal. `--fit=sight:micro,at:0.5,muzzle:supp,grip:vert,side:laser` monta el arma de la prueba.
 
 ## Arranque
 
@@ -59,7 +71,7 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 | Luz y detalle | `floods`, `lods` |
 | Tiempo y aire | `weather`, `storm`, `rain`, `air` |
 | Cuerpos y animación | `rig`, `gait`, `legs`, `hero`, `soldier`, `own_body`, `viewmodel`, `looks` |
-| Armas | `weapons`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
+| Armas | `weapons`, `mounts`, `beam`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
 | Física | `phys`, `props`, `meld`, `debris`, `doors`, `grenades`, `ragdoll`, `lamps` |
 | Combate | `game`, `enemy`, `player`, `assist`, `fx`, `sfx`, `haptics` |
 | Pantalla | `hud`, `menu`, `settings`, `progress`, `bench` |

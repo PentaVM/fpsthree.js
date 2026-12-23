@@ -29,6 +29,8 @@ func run(name: String) -> void:
 
 var _n := 0
 func snap(name := "") -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	await RenderingServer.frame_post_draw
 	var f := "/tmp/look_%s%s.png" % [main.args["test"], ("_" + name) if name else str(_n)]
 	if main.args.has("out"):
@@ -152,6 +154,7 @@ func reach() -> void:
 	var V: ViewModel = P.vm
 	for id: String in String(main.args.get("gun", ",".join(Weapons.ids))).split(","):
 		var second: bool = Weapons.def(id)["slot"] == "secondary"
+		_fit(id)
 		Settings.put("secondary" if second else "primary", id)
 		G.loadout()
 		G.switch_gun(1 if second else 0)
@@ -265,6 +268,7 @@ func lookhero() -> void:
 	Settings.put("view", 1)
 	if main.args.has("gun"):
 		var g: String = main.args["gun"]
+		_fit(g)
 		Settings.put("secondary" if Weapons.def(g)["slot"] == "secondary" else "primary", g)
 		G.loadout()
 		if Weapons.def(g)["slot"] == "secondary":
@@ -1281,3 +1285,95 @@ func loose() -> void:
 		Bullets.I.shoot(eye, (at + Vector3(0, 0.05, 0) - eye).normalized(), G.gun, null, eye)
 		await frames(90)
 		say("shot", kind, hit.get("collider", null) == b, "went %.2f m" % b.global_position.distance_to(at))
+
+## The laser and the light where they shine: --gun= --side=laser,light --view=0,1 (first, third)
+func beams() -> void:
+	var gun: String = main.args.get("gun", "ar15")
+	var second: bool = Weapons.def(gun)["slot"] == "secondary"
+	Settings.put("secondary" if second else "primary", gun)
+	G.loadout()
+	if second:
+		G.switch_gun(1)
+	main.hud.visible = false
+	for v in String(main.args.get("view", "0,1")).split(","):
+		Settings.put("view", int(v))
+		for s in String(main.args.get("side", "laser,light")).split(","):
+			Mounts.put(gun, "side", s)
+			P.vm.refit(true)
+			await frames(int(main.args.get("each", 40)))
+			var a := P.aim_point()
+			if main.args.has("wall"):
+				P.yaw += 0.5
+				await frames(20)
+			# the barrel as it is seen, against the way from its mouth to the laser's spot
+			for d in ["hip", "aim", "carry 1", "carry 2"] if s == "laser" else []:
+				main.hud.aim = d == "aim"
+				P.vm.carry = int(d.get_slice(" ", 1)) if " " in d else 0
+				for i in 5:
+					await frames(8)
+				var m := P.vm.to_world(P.vm.parts["muzzle"], P.cam).origin
+				var b := P.vm.to_world(P.vm.parts["root"], P.cam).origin
+				if P.third > 0.5:
+					m = P.hero.muzzle.global_position
+					b = m + P.hero.rifle.global_basis.z
+				say("%s %s: barrel to spot %.2f°, laser to barrel %.2f°, spot from the crosshair %.2f°" % [gun, d, rad_to_deg((m - b).angle_to(G.beam.spot - m)), rad_to_deg((m - b).angle_to(G.beam.spot - G.beam._mats[1].get_shader_parameter("from"))), rad_to_deg((G.beam.spot - P.cam.global_position).angle_to(-P.cam.global_basis.z))])
+			P.vm.carry = Settings.v["carry"]
+			main.hud.aim = false
+			say("%s %s view %s: spot %s aim %s, %.1f mrad off" % [gun, s, v, G.beam.spot, a, (G.beam.spot - P.cam.global_position).angle_to(a - P.cam.global_position) * 1000.0])
+			await snap("%s_%s%s" % [gun, s, v])
+
+## Everything on every gun, one thing after another, in both views, fired and reloaded with it; the
+## other sight and back; and what the settings keep.
+func fits() -> void:
+	var n := 0
+	for id: String in Weapons.ids:
+		var second: bool = Weapons.def(id)["slot"] == "secondary"
+		Mounts.strip(id)
+		Settings.put("secondary" if second else "primary", id)
+		G.loadout()
+		G.slot = 1 if second else 0
+		G._take(true)
+		var bad := []
+		for slot in ["sight", "muzzle", "grip", "side"]:
+			for c: Array in Mounts.choices(id, slot):
+				Mounts.put(id, slot, c[0])
+				Settings.put("view", n % 2)
+				await frames(22)
+				var f := Mounts.build(id)
+				for w: Dictionary in [P.vm.parts, P.hero.gun["parts"]]:
+					if w["fit"] != f:
+						bad.append("%s %s: wears %s" % [slot, c[0], w["fit"]])
+					for s in ["sight", "muzzle", "grip", "side"]:
+						var on: bool = f[s] != "own"
+						if (w["on"].get(s, []).size() > 0) != on:
+							bad.append("%s %s: %d pieces" % [s, f[s], w["on"].get(s, []).size()])
+					if (w.get("lamp") != null) != (f["side"] != "own"):
+						bad.append("lamp")
+				if f[slot] != c[0] and not (slot == "sight" and Mounts.hides(id)):
+					bad.append("%s %s became %s" % [slot, c[0], f[slot]])
+				if G.beam.shining() != (f["side"] != "own"):
+					bad.append("beam")
+				n += 1
+		# shot and reloaded with all of it on
+		var m0 := G.mag
+		main.hud.firing = true
+		main.hud.pulls += 1
+		await frames(12)
+		main.hud.firing = false
+		if G.mag >= m0:
+			bad.append("did not fire")
+		G.reload()
+		await frames(20)
+		var was: Dictionary = Mounts.build(id).duplicate()
+		main.hud.flip_sight()
+		await frames(16)
+		if Mounts.choices(id, "sight").size() > 1 and Mounts.build(id)["sight"] == was["sight"]:
+			bad.append("no other sight")
+		main.hud.flip_sight()
+		await frames(16)
+		if Mounts.build(id)["sight"] != was["sight"]:
+			bad.append("not back: %s, %s" % [was["sight"], Mounts.build(id)["sight"]])
+		say(id, "ok" if bad.is_empty() else bad, Mounts.worth(id))
+	var kept: Dictionary = (Settings.v["fit"] as Dictionary).duplicate(true)
+	say("%d changes; kept as text and back: %s" % [n, JSON.parse_string(JSON.stringify(kept)) == JSON.parse_string(JSON.stringify(Settings.v["fit"]))])
+	say("nodes", get_tree().get_node_count(), "orphans", Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))

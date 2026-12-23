@@ -321,7 +321,8 @@ func update(dt: float, o: Dictionary) -> void:
 	var reloading := ru >= 0.0
 	var throwing := tu >= 0.0
 	# shouldered: aiming or firing; otherwise at the low ready; across the chest running
-	var ready_to := 0.0 if throwing or reloading else maxf(s_aim, 1.0 if fired else 0.0)
+	# (and with its laser or its light on he keeps it up: they shine where he looks)
+	var ready_to := 0.0 if throwing or reloading else maxf(s_aim, 1.0 if fired or bool(o.get("lit", false)) and s_run < 0.3 else 0.0)
 	s_ready += (ready_to - s_ready) * (1.0 - exp(-dt / (0.07 if ready_to > s_ready else 0.16)))
 	var port_to := s_run if not throwing and not reloading and not fired and s_aim < 0.3 else 0.0
 	s_port += (port_to - s_port) * (1.0 - exp(-dt / 0.12))

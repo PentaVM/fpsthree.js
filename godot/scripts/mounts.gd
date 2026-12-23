@@ -213,7 +213,7 @@ static func _eye_z(id: String) -> float:
 		z = clampf(z, at + 0.14 / k["scale"], at + 0.17 / k["scale"])
 	return z
 
-## The gun at the eye with this on: { pos, pitch, fov, mag, scope, r, relief, eye, dist }.
+## The gun at the eye with this on: { pos, pitch, fov, mag, scope, r, relief, eye, dist, back (how far back the sight reaches) }.
 static func line(id: String, f: Dictionary) -> Dictionary:
 	boot()
 	var k: Dictionary = Weapons.data[id]
@@ -266,6 +266,7 @@ static func line(id: String, f: Dictionary) -> Dictionary:
 		o["r"] = float(R["scopeR"]) * s
 		o["relief"] = dist
 		o["eye"] = p * s + cz
+	o["back"] = p.z * s + cz.z
 	o["dist"] = dist
 	o["pitch"] = atan(slope)
 	o["pos"] = Vector3(0, 0, -dist) - Basis(Vector3.RIGHT, o["pitch"]) * (p * s + cz)

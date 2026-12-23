@@ -34,7 +34,7 @@ GUN = {
     "g36c": dict(own="iron", top=(-63, 13, -20), rail=("rail_l", -25), under=-235, side=(-310, 5), muzzle=("supp", 1.0)),
     "g36k": dict(own="scope", top=(-48, 28, 0), rail=("rail_l", -10), iron=(-56, 40), under=-310, side=(-365, -5), muzzle=("supp", 1.0),
                  off={"optic": {3: [0, 5]}}),
-    "l85a2": dict(own="iron", top=(82, 158, 95), rail=("rail_l", 120), under=-165, side=(-205, -5), muzzle=("supp", 1.0),
+    "l85a2": dict(own="iron", top=(82, 158, 84), rail=("rail_l", 120), under=-165, side=(-205, -5), muzzle=("supp", 1.0),
                   off={"irons": {2: [3, 4, 5, 10]}}),
     "aug": dict(own="scope", top=(-43, 33, 30), rail=("rail_l", -5), iron=(-52, 45), side=(-235, 0), muzzle=("supp", 1.0),
                 off={"optic": {2: [8], 3: [7, 10, 15, 16, 17, 18, 19]}}),
@@ -45,7 +45,7 @@ GUN = {
     "sr25": dict(own="scope", move=(-40, 25), top=(-440, 15, -20), iron=(-430, 30), under=-320, side=(-420, 0), muzzle=("supp", 1.1)),
     "m82": dict(own="scope", move=(-60, 40), top=(-520, -10, -20), iron=(-520, -6), under=-330, side=(-520, 0),
                 off={"optic": {1: [1, 2, 7, 8, 9, 10, 11, 12, 16, 17, 20, 21, 28, 189, 190, 191, 192, 193, 194]}}),
-    "uzi": dict(own="iron", top=(37, 113, 100), rail=("rail_l", 75), under=-115, side=(-150, -5), muzzle=("supp", 1.0)),
+    "uzi": dict(own="iron", top=(37, 113, 52), rail=("rail_l", 75), under=-115, side=(-150, -5), muzzle=("supp", 1.0)),
     "mp5": dict(own="iron", top=(-73, 3, -20), rail=("rail_l", -35), under=-235, side=(-262, 0), muzzle=("supp", 1.0)),
     "ump45": dict(own="iron", top=(-55, 13, 0), under=-235, side=(-265, 0), muzzle=("supp", 1.1)),
     "vector": dict(own="iron", top=(-240, 40, -40), under=-225, side=(-225, 10), muzzle=("supp", 1.1),
@@ -268,6 +268,7 @@ for id, d in GUN.items():
         k, c = (0.0, 0.0) if len(z) < 8 or part == "supp_p" else np.polyfit(z, y, 1)
         if abs(k) < 0.008 or abs(k) > 0.09:
             k = 0.0
+        k = float(np.clip(k, -0.025, 0.025)) # (some barrels are modelled drooping: half way between them and level)
         long, r = {"supp": (150, 19), "supp_p": (128, 16.5), "supp_s": (190, 25)}[part]
         o["muzzle"] = {"part": part, "size": size, "z": round((e - (20 if id in ("m1014", "maverick") else 0)) / 1000, 5), "y": 0.0, "slope": round(float(k), 5), "long": long * size / 1000}
         # does it stand before the gun's own iron sights?

@@ -493,6 +493,8 @@ ids = [d.value for d in whole.data.attributes["part"].data]
 for i, n in enumerate(names):
     o = whole.copy()
     o.data = whole.data.copy()
+    if n in bpy.data.objects and bpy.data.objects[n] is not o: # (or this one comes out as "rail_l.001")
+        bpy.data.objects[n].name = "was_" + n
     o.name = n
     o.data.name = n
     scene.collection.objects.link(o)

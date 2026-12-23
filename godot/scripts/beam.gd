@@ -76,12 +76,27 @@ func flip() -> void:
 		on = not on
 		Sfx.ui("empty", -10.0, 1.7)
 
+func shining() -> bool:
+	return on and kind() != ""
+
 ## Does it give the player away?
 func shows() -> bool:
 	return _light.visible
 
+## Both, once, before the player's eye (game.gd rehearse).
+var trial := false
+
 func _process(dt: float) -> void:
 	_t += dt
+	if trial:
+		var c := player.cam.global_transform
+		for n: Node3D in [_light, _dot, _ray]:
+			n.visible = true
+		_light.global_transform = c
+		for m in _mats:
+			m.set_shader_parameter("from", c * Vector3(0.1, -0.1, -0.5))
+			m.set_shader_parameter("to", c * Vector3(0, 0, -3.0))
+		return
 	var k := kind() if on and not game.dead else ""
 	var third := player.third > 0.5
 	var vm := player.vm
@@ -104,7 +119,9 @@ func _process(dt: float) -> void:
 		eye = at
 	else:
 		at = vm.to_world(from, cam).origin
-		way = (cam.global_basis * Basis.from_euler(Vector3(vm.stray.x, vm.stray.y, 0.0), EULER_ORDER_YXZ) * Vector3.FORWARD).normalized()
+		# (the gun is drawn through a lens of its own: so much more, or less, does it turn)
+		var k0 := tan(deg_to_rad(cam.fov / 2.0)) / tan(deg_to_rad(vm.fov / 2.0))
+		way = (cam.global_basis * Basis.from_euler(Vector3(vm.stray.x, vm.stray.y, 0.0) * k0, EULER_ORDER_YXZ) * Vector3.FORWARD).normalized()
 	if k == "light":
 		# (from ahead of the gun: its own barrel and hands do not stand in the light)
 		var m: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], cam).origin
