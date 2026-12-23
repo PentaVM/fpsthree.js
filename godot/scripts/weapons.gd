@@ -11,8 +11,10 @@ static func boot() -> void:
 	if not data.is_empty():
 		return
 	var j: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://data/weapons.json"))
-	# (only those whose model is here)
-	ids = (j["order"] as Array).filter(func(i: String) -> bool: return ResourceLoader.exists("res://assets/guns/%s.glb" % i))
+	# (only those whose model is here, and all that goes with it)
+	Packs.gather()
+	var whole := Packs.guns()
+	ids = (j["order"] as Array).filter(func(i: String) -> bool: return ResourceLoader.exists("res://assets/guns/%s.glb" % i) and (whole or not i in Packs.THEIRS))
 	for k in j["RIFLE"]:
 		var v: Variant = j["RIFLE"][k]
 		RIFLE[k] = v3(v) if v is Array else v

@@ -2555,10 +2555,11 @@ func astray() -> void:
 		var c: Vector3 = G.site.near(P.global_position)
 		say(P.global_position.snapped(Vector3.ONE * 0.1), "off %.1f under %.1f astray %.2f" % [Vector2(c.x - P.global_position.x, c.z - P.global_position.z).length(), c.y - P.global_position.y, G._astray])
 
-## A map in a file of its own, taken in as from the menu: --pack=<file>
-func addmap() -> void:
-	say("here before", Packs.has("forest"))
-	await Packs.take(main.args["pack"], "forest", get_tree(), func(what: String, done: bool) -> void:
+## Maps and guns in files of their own, taken in as from the menu: --pack=<file>;<file>
+func addpacks() -> void:
+	var now := func() -> void: say("whole", Packs.CALLED.keys().map(func(k: String) -> String: return "%s %s lacks %s" % [k, Packs._whole(k), Packs.missing(k)]))
+	now.call()
+	await Packs.take(String(main.args["pack"]).split(";"), get_tree(), func(what: String, done: bool) -> void:
 		if done or not "%" in what:
 			say(what, done))
-	say("here now", Packs.has("forest"))
+	now.call()

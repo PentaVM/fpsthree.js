@@ -285,20 +285,12 @@ func _rows() -> void:
 			grid.add_child(_row(k))
 	match _sec:
 		"Arsenal":
+			if not Packs.armed():
+				_packs("Las cuatro armas y los accesorios de los mods van en archivos aparte. Añádelos aquí una sola vez.")
 			_guns()
 		"Escenario":
 			if not Packs.has(Settings.v["map"]):
-				_note("«%s» va en un archivo aparte, «%s». Descárgalo y añádelo aquí una sola vez." % [Site.called(Settings.v["map"]), Packs.OF.get(Settings.v["map"], "")])
-				var told := label("", 13, Hud.AMBER)
-				var h := HBoxContainer.new()
-				_list.add_child(h)
-				_btn(h, "Añadir el mapa", func() -> void:
-					Packs.ask(Settings.v["map"], get_tree(), func(what: String, done: bool) -> void:
-						if is_instance_valid(told):
-							told.text = what
-							if done:
-								_rows.call_deferred()), true)
-				_list.add_child(told)
+				_packs("«%s» va en archivos aparte. Añádelos aquí una sola vez." % Site.called(Settings.v["map"]))
 			elif _elsewhere():
 				var h := HBoxContainer.new()
 				_list.add_child(h)
@@ -616,8 +608,7 @@ func _row(k: String) -> Control:
 				b.set_item_disabled(i, true)
 				b.set_item_text(i, c[1] + " (bloqueado)")
 			if k == "map" and not Packs.has(c[0]):
-				b.set_item_text(i, c[1] + (" (aparte)" if Packs.OF.has(c[0]) else " (no incluido)"))
-				b.set_item_disabled(i, not Packs.OF.has(c[0]))
+				b.set_item_text(i, c[1] + " (aparte)")
 			if c[0] == Settings.v[k]:
 				b.select(i)
 		b.item_selected.connect(func(i: int) -> void:
@@ -744,3 +735,15 @@ func result(r: Dictionary) -> void:
 	_btn(h, "Ajustes gráficos", func() -> void:
 		_sec = "Gráficos"
 		settings("pause"), false, 170)
+
+func _packs(what: String) -> void:
+	_note(what)
+	var told := label("", 13, Hud.AMBER)
+	told.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var h := HBoxContainer.new()
+	_list.add_child(h)
+	_btn(h, "Añadir paquetes", func() -> void:
+		Packs.ask(get_tree(), func(say: String, _done: bool) -> void:
+			if is_instance_valid(told):
+				told.text = say), true)
+	_list.add_child(told)
