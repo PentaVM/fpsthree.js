@@ -51,6 +51,8 @@ var ragdoll: Ragdoll
 var guns := {}
 var held := {}
 var gun := {} # the one carried: { root (holder), parts, magC, def, flash }
+var _knife: Node3D
+var _plate: Node3D
 var loose: Node3D # the magazine in the left hand during a reload
 var nades := {}
 const MIRROR_LAYER := 1 << 10
@@ -71,6 +73,7 @@ var _grip_ar: Vector3
 var _butt: Vector3
 var _ocular: Vector3
 var _slide: Gait.Pose
+var _tuck: Gait.Pose # knees up, over a wall
 var _twist_bones := []
 var _spine := []
 
@@ -81,6 +84,7 @@ var s_aim := 0.0
 var s_run := 0.0
 var s_lean := 0.0
 var s_slide := 0.0
+var s_tuck := 0.0
 var s_twist := 0.0
 var s_turning := false
 var s_last_yaw := INF
@@ -144,17 +148,9 @@ func _ready() -> void:
 			var arm: Rig.Arm = e[1]
 			var ax := (rig.rest_w[arm.E].inverse() * (rig.rest_p[arm.H] - rig.rest_p[arm.E])).normalized()
 			_twist_bones.append([rig.B[e[0]], arm, e[2], ax])
-	# a slide: down on the hip, leaning back, the left leg out ahead, the right folded under
-	_slide = Gait.Pose.new()
-	_slide.hip = Vector3(0.02, 0.3, -0.05)
-	_slide.hq = _qx(-0.55) * _qy(0.25)
-	_slide.L.a = Vector3(0.16, 0.05, 0.92)
-	_slide.L.f = _qx(-0.35)
-	_slide.L.p = Vector3(0.2, 1, 0.2).normalized()
-	_slide.R.a = Vector3(-0.02, 0.03, -0.12)
-	_slide.R.f = _qx(0.9) * _qy(0.4)
-	_slide.R.b = -0.6
-	_slide.R.p = Vector3(-0.5, -0.2, 1).normalized()
+	_slide = Gait.sliding()
+	_tuck = Gait.tucked()
+
 	for k in ["frag", "smoke"]:
 		var g := Grenades.model(k)
 		g.visible = false
@@ -360,6 +356,9 @@ func update(dt: float, o: Dictionary) -> void:
 	Gait.turn(P, s_twist)
 	if s_slide > 0.01:
 		Legs.blend(P, _slide, _ease(s_slide))
+	s_tuck += (float(o.get("tuck", 0.0)) - s_tuck) * (1.0 - exp(-dt / 0.06))
+	if s_tuck > 0.01:
+		Legs.blend(P, _tuck, s_tuck)
 	P.hip.x += s_lean * 0.07
 	var pr := legs.apply(P)
 	var pelvis_q: Quaternion = pr[0]
@@ -430,6 +429,21 @@ func update(dt: float, o: Dictionary) -> void:
 	if rk > 0.0:
 		gpos = gpos.lerp(in_chest.call(RELOAD), rk)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.28, 0.25, 0.55)).normalized(), rk)
+	var hu: float = o.get("hit", -1.0)
+	if hu >= 0.0:
+		var hk := _ease(minf(1.0, hu / 0.2)) * (1.0 - _ease(maxf(0.0, (hu - 0.45) / 0.55)))
+		var drive := sin(PI * clampf((hu - 0.12) / 0.4, 0.0, 1.0))
+		if o.get("hit_kind", "butt") == "butt": # (round with the hips, the butt first)
+			gpos = gpos.lerp(in_chest.call(Vector3(-0.02, 0.06, -0.3 - 0.26 * drive)), hk)
+			gq = gq.normalized().slerp((chest_q * Rig.eul(0.6, 1.5, 0.35)).normalized(), hk)
+		else:
+			gpos = gpos.lerp(in_chest.call(Vector3(0.16, -0.14, -0.22)), hk)
+			gq = gq.normalized().slerp((chest_q * Rig.eul(0.55, -0.2, -0.3)).normalized(), hk)
+	var pu: float = o.get("plate", -1.0)
+	if pu >= 0.0: # (the gun down along his side while the other hand fits a plate)
+		var k := _ease(minf(1.0, pu / 0.16)) * (1.0 - _ease(clampf((pu - 0.78) / 0.22, 0.0, 1.0)))
+		gpos = gpos.lerp(in_chest.call(Vector3(0.14, -0.2, -0.2)), k)
+		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.75, 0.25, 0.25)).normalized(), k)
 	if s_throw > 0.0:
 		var q_one := (chest_q * Rig.eul(-1.15, 0.15, 0.4)).normalized()
 		gpos = gpos.lerp(in_chest.call(ONE_HAND) - q_one * Rig.GRIP_LNEAR.origin, s_throw)
@@ -473,6 +487,42 @@ func update(dt: float, o: Dictionary) -> void:
 				loose.transform = mg
 		else:
 			hm_l = Rig.mix_x(home * on_mag, hm_l, seg.call(0.8, 1.0))
+	if hu >= 0.0 and o.get("hit_kind", "") == "stab":
+		var a := Rig.hand_frame(chest_q * Vector3(0.2, 0.9, -0.3), chest_q * Vector3(0.9, -0.1, 0.3), in_chest.call(Vector3(-0.28, 0.24, -0.22)))
+		var b := Rig.hand_frame(chest_q * Vector3(0.3, -0.25, -0.9), chest_q * Vector3(0.9, 0.0, 0.3), in_chest.call(Vector3(-0.04, 0.02, -0.62)))
+		var up := _ease(clampf(hu / 0.24, 0.0, 1.0))
+		var down := _ease(clampf((hu - 0.24) / 0.14, 0.0, 1.0))
+		var back := _ease(clampf((hu - 0.55) / 0.45, 0.0, 1.0))
+		hm_l = Rig.mix_x(Rig.mix_x(Rig.mix_x(hm_l, a, up), b, down), hm_l, back)
+		left_pose = Rig.mix_pose(Rig.CURL_LMAG, hands["pL"], back)
+		if _knife == null:
+			_knife = Knife.model()
+			add_child(_knife)
+			_layer(_knife)
+			_cast(_knife)
+		_knife.visible = hu > 0.1 and hu < 0.8
+		_knife.transform = hm_l * Transform3D(Basis.IDENTITY, Vector3(0, 0.086, 0.03))
+	elif _knife:
+		_knife.visible = false
+	if pu >= 0.0 and not throwing:
+		var keys := [[0.18, Vector3(-0.2, -0.42, -0.1)], [0.4, Vector3(-0.16, -0.02, -0.42)], [0.62, Vector3(-0.1, 0.06, -0.26)], [0.72, Vector3(-0.08, -0.1, -0.2)], [0.78, Vector3(-0.08, -0.1, -0.2)]]
+		var i := 0
+		while i < keys.size() - 2 and pu > keys[i + 1][0]:
+			i += 1
+		var at: Vector3 = (keys[i][1] as Vector3).lerp(keys[i + 1][1], _ease(clampf((pu - keys[i][0]) / (keys[i + 1][0] - keys[i][0]), 0.0, 1.0)))
+		var hold := Rig.hand_frame(chest_q * Vector3(0.95, 0.3, -0.1), chest_q * Vector3(0.0, 0.1, 1.0), in_chest.call(at))
+		var k := _ease(minf(1.0, pu / 0.18)) * (1.0 - _ease(clampf((pu - 0.78) / 0.22, 0.0, 1.0)))
+		hm_l = Rig.mix_x(hm_l, hold, k)
+		left_pose = Rig.mix_pose(hands["pL"], Rig.CURL_OPEN, k)
+		if _plate == null:
+			_plate = Plate.model()
+			add_child(_plate)
+			_layer(_plate)
+			_cast(_plate)
+		_plate.visible = pu > 0.18 and pu < 0.73
+		_plate.transform = Transform3D(Basis((chest_q * Rig.eul(0, PI, 0)).normalized()), hold.origin + chest_q * Vector3(0.13, 0.03, 0.04))
+	elif _plate:
+		_plate.visible = false
 	nades["frag"].visible = false
 	nades["smoke"].visible = false
 	var pole_r: Vector3 = in_chest.call(Vector3(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1))
@@ -505,6 +555,10 @@ func update(dt: float, o: Dictionary) -> void:
 	if gun["parts"]["mag"]:
 		gun["parts"]["mag"].visible = not mag_out
 	var to_model := wrapper.transform.affine_inverse()
+	if s_tuck > 0.3 and hu < 0.0 and o.get("climb") != null: # (the hand on its edge)
+		var e_l: Vector3 = global_transform.affine_inverse() * (o["climb"] as Vector3)
+		hm_l = Rig.mix_x(hm_l, Rig.hand_frame(Vector3(0, -0.1, -1), Vector3(0, -1, -0.05), e_l + Vector3(-0.05, 0.03, 0.06)), _ease(clampf((s_tuck - 0.3) / 0.3, 0.0, 1.0)))
+		left_pose = Rig.CURL_OPEN
 	var pole_l: Vector3 = in_chest.call(Vector3(-0.5 - 0.1 * sh1, -0.75, -0.15 - 0.15 * sh1 - 0.1 * s_throw))
 	rig.solve(arm_r, to_model, rig.where(arm_r.S), hm_r, pole_r, right_pose)
 	rig.solve(arm_l, to_model, rig.where(arm_l.S), hm_l, pole_l, left_pose)

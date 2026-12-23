@@ -9,7 +9,7 @@ var game: Game
 var player: Player
 var hud: Hud
 var _t := 0.0
-var _path := PackedVector2Array()
+var _path := PackedVector3Array()
 var _i := 0
 var _ms := PackedFloat32Array()
 var _last := 0
@@ -34,7 +34,7 @@ func start() -> void:
 	game.held_back = true
 	for u in [0.3, 0.5, 0.7, 0.95]:
 		var q := _path[clampi(roundi(u * (_path.size() - 1)), 1, _path.size() - 1)]
-		game.debug_spawn(q.x + 2.0, q.y)
+		game.debug_spawn(q.x + (0.0 if game.site else 2.0), q.z, q.y)
 	on = true
 	_t = 0.0
 	_i = 1
@@ -54,15 +54,15 @@ func _process(dt: float) -> void:
 	if _t > 1.0: # (the first second warms up)
 		_ms.append((now - _last) / 1000.0)
 	_last = now
-	game.hp = Game.HP
+	game.hp = game.full_hp
 	hud.toast("PRUEBA DE RENDIMIENTO · %d s" % ceili(LENGTH - _t), 0.2)
 	var p := Vector2(player.global_position.x, player.global_position.z)
-	if p.distance_to(_path[_i]) < 1.2:
+	if p.distance_to(Enemy.flat(_path[_i])) < 1.2:
 		_i += 1
 		if _i >= _path.size():
 			_path.reverse()
 			_i = 1
-	var to := _path[_i] - p
+	var to := Enemy.flat(_path[_i]) - p
 	var y := atan2(-to.x, -to.y)
 	player.yaw += wrapf(y - player.yaw, -PI, PI) * minf(1.0, dt * 3.0)
 	player.pitch = lerpf(player.pitch, 0.0, minf(1.0, dt * 2.0))

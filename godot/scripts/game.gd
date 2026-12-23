@@ -4,11 +4,12 @@ extends Node3D
 ## carries and their rounds, what a hit does on both sides, grenades, doors, lamps shot out,
 ## and what is counted of it all.
 
-const HP := 100.0
-const REGEN_AFTER := 6.0
-const REGEN_RATE := 7.0
+const PLATE := 50.0 # what one stops
+const WORN := 3 # in the vest at once
+const SPARE := 5
 const DOWN_CHANCE := 0.3
 const POOL := 6
+const STEEP := deg_to_rad(64.0) # (in a migrated map: the lip of what a boot goes over)
 const CORPSE_T := 45.0
 const CELL := 1.2
 const X0 := -190.0
@@ -22,6 +23,11 @@ var player: Player
 var hud: Hud
 var vm: ViewModel
 var world: Node3D
+var site: Site = null # (not the yard: one of the migrated maps)
+var undead: Outbreak = null # (the rounds of the dead, in place of the soldiers' waves)
+var abyss := -6.0 # nobody lives under this
+var corner := 0.7 # how near a turn of the way is taken
+var flank := 13.0
 var doors: Doors
 var lamps: Lamps
 var beam: Beam
@@ -31,7 +37,13 @@ var enemies: Array = []
 var paused := false
 var time := 0.0
 var started := 0.0
-var hp := HP
+var hp := 100.0
+var full_hp := 100.0
+var plate := 0.0 # what is left of those in his vest
+var spare := 0
+var plate_t := -1.0
+var _set_in := false
+var _dropped: Array = [] # plates on the ground
 var since_hit := 99.0
 var dead := false
 var dead_t := 0.0
@@ -67,6 +79,11 @@ var switch_t := 0.0
 var throw_t := -1.0
 var throw_kind := "frag"
 var _thrown := false
+var hit_t := -1.0 # a blow with the butt, or the knife
+var hit_kind := "butt"
+var _landed := false
+const HIT_REACH := 1.65 # m, from the eye to the skin
+const HIT_DMG := {"butt": 55.0, "stab": 130.0}
 var _burst := 0
 var _semi := false
 var _pulls := 0
@@ -87,20 +104,41 @@ func setup(p: Player, h: Hud, w: Node3D) -> void:
 	player = p
 	hud = h
 	world = w
+	site = w as Site
+	if site:
+		abyss = site.box.position.y - 3.0
+		corner = 0.45
+		flank = 8.0
+		p.floor_max_angle = STEEP
+		p.floor_block_on_wall = false # (a leaning trunk at head height is slid along)
 	vm = p.vm
 	vm.event.connect(_on_vm)
 	nades.blast.connect(_blast)
-	_build_grid()
+	if not site:
+		_build_grid()
+	Bullets.I.game = self
+	Bullets.I.lamps = lamps
+	_whole()
+	if Rules.dead_mode() and Outbreak.has(Settings.place()):
+		undead = Outbreak.new()
+		undead.name = "Outbreak"
+		add_child(undead)
+		loadout()
+		undead.setup(self)
+		enemies = undead.zombies
+		_zero()
+		return
 	for i in POOL:
 		var e := Enemy.new()
 		e.name = "Soldier%d" % i
 		add_child(e)
 		Floods.follow(e, 1.6, 0.9)
 		e.setup(self, player, i)
+		if site:
+			e.floor_max_angle = STEEP
+			e.floor_block_on_wall = false
 		e.global_position = Vector3(0, -40 - i * 3, 0)
 		enemies.append(e)
-	Bullets.I.game = self
-	Bullets.I.lamps = lamps
 	loadout()
 	_zero()
 
@@ -146,10 +184,12 @@ func grid_size() -> Vector2i:
 func _cell(x: float, z: float) -> Vector2i:
 	return Vector2i(clampi(int((x - X0) / CELL), 0, _nx - 1), clampi(int((z - Z0) / CELL), 0, _nz - 1))
 
-func _at(c: Vector2i) -> Vector2:
-	return Vector2(X0 + (c.x + 0.5) * CELL, Z0 + (c.y + 0.5) * CELL)
+func _at(c: Vector2i) -> Vector3:
+	return Vector3(X0 + (c.x + 0.5) * CELL, 0, Z0 + (c.y + 0.5) * CELL)
 
 func free_at(p: Vector3) -> bool:
+	if site:
+		return site.free_at(p)
 	return not _grid.is_point_solid(_cell(p.x, p.z))
 
 func _free(c: Vector2i) -> Vector2i:
@@ -163,12 +203,14 @@ func _free(c: Vector2i) -> Vector2i:
 	return c
 
 ## A way through the yard, or empty; what can be cut straight is.
-func find_path(from: Vector3, to: Vector3) -> PackedVector2Array:
+func find_path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	if site:
+		return site.path(from, to)
 	var ids := _grid.get_id_path(_free(_cell(from.x, from.z)), _free(_cell(to.x, to.z)))
-	var out := PackedVector2Array()
+	var out := PackedVector3Array()
 	if ids.is_empty():
 		return out
-	out.append(Vector2(from.x, from.z))
+	out.append(Vector3(from.x, 0, from.z))
 	var i := 0
 	while i < ids.size() - 1:
 		var j := mini(ids.size() - 1, i + 14)
@@ -188,18 +230,26 @@ func _cells_clear(a: Vector2i, b: Vector2i) -> bool:
 	return true
 
 ## Nothing solid between two points on the ground, at chest height.
-func line_clear(ax: float, az: float, bx: float, bz: float, y := 1.35) -> bool:
-	return Phys.ray(self, Vector3(ax, y, az), Vector3(bx, y, bz), Phys.SOLID).is_empty()
+func line_clear(a: Vector3, b: Vector3, y := 1.35) -> bool:
+	return Phys.ray(self, a + Vector3(0, y, 0), b + Vector3(0, y, 0), Phys.SOLID).is_empty()
 
 ## Does this wall let a rifle's round through? (thin steel with air behind it)
 func pierces(w: Dictionary) -> bool:
 	var c := w["collider"] as CollisionObject3D
+	if site and c is StaticBody3D: # (whatever is thinner than a board)
+		return _thin(w)
 	if c is RigidBody3D:
 		return true
 	if c == null or not c.has_meta("yard"):
 		return false
 	var s: Object = c.shape_owner_get_owner(c.shape_find_owner(w["shape"]))
 	return s != null and s.get_meta("pen", false)
+
+func _thin(w: Dictionary) -> bool:
+	var n: Vector3 = w["normal"]
+	var p: Vector3 = w["position"]
+	var b := Phys.ray(self, p - n * 0.09, p - n * 0.002, Phys.SOLID)
+	return not b.is_empty() and not Phys.ray(self, p - n * 0.09, p - n * 0.4, Phys.SOLID).size() > 0
 
 # ------------------------------------------------------------------- the soldiers' senses
 func can_see(e: Enemy, dist: float) -> bool:
@@ -210,9 +260,9 @@ func can_see(e: Enemy, dist: float) -> bool:
 	if Fx.I and nades.smoke_blocks(a, b):
 		return false
 	# the dark and the rain hide him past the working floods' reach, unless he has just fired or it lightens
-	var lit := lamps.light_at(player.global_position)
-	var see := (24.0 + 28.0 * lit) * (1.0 - 0.18 * player.crouch) * (1.2 - 0.2 * storm)
-	if beam.shows() and lamps.on: # (a light of one's own at night)
+	var lit := lamps.light_at(player.global_position) if not site else clampf(site.light_at(b).get_luminance() * 0.6, 0.0, 1.0)
+	var see := ((9.0 if site else 24.0) + 28.0 * lit) * (1.0 - 0.18 * player.crouch) * (1.2 - 0.2 * storm if not site else 1.0)
+	if beam.shows() and (lamps.on or site): # (a light of one's own at night)
 		see = maxf(see, 62.0)
 	if dist > see and time - _last_shot > 1.2 and flash < 0.25:
 		return false
@@ -248,22 +298,30 @@ func find_cover(e: Enemy, away: bool) -> Dictionary:
 	for k in 44:
 		var a := randf() * TAU
 		var r := 1.5 + randf() * (16.0 if away else 11.0)
-		var c := _cell(me.x + cos(a) * r, me.z + sin(a) * r)
-		if blocked(c.x, c.y):
-			continue
-		if not (blocked(c.x + 1, c.y) or blocked(c.x - 1, c.y) or blocked(c.x, c.y + 1) or blocked(c.x, c.y - 1)):
-			continue
-		var p := _at(c)
-		var to := Vector2(pp.x, pp.z) - p
+		var p: Vector3
+		if site:
+			p = site.near(me + Vector3(cos(a) * r, 0, sin(a) * r))
+			if absf(p.y - me.y) > 1.5: # (another floor)
+				continue
+		else:
+			var c := _cell(me.x + cos(a) * r, me.z + sin(a) * r)
+			if blocked(c.x, c.y):
+				continue
+			if not (blocked(c.x + 1, c.y) or blocked(c.x - 1, c.y) or blocked(c.x, c.y + 1) or blocked(c.x, c.y - 1)):
+				continue
+			p = _at(c)
+		var to := Vector2(pp.x - p.x, pp.z - p.z)
 		var dp := to.length()
-		if dp < 9.0 or dp > 50.0 or (away and dp < de + 4.0):
+		if dp < (4.5 if site else 9.0) or dp > 50.0 or (away and dp < de + (2.0 if site else 4.0)):
 			continue
-		var sc := p.distance_to(Vector2(me.x, me.z)) + absf(dp - (de + 12.0 if away else minf(de, 24.0))) * 0.5
-		if sc >= bs or line_clear(p.x, p.y, pp.x, pp.z):
+		var sc := p.distance_to(me) + absf(dp - (de + 12.0 if away else minf(de, 24.0))) * 0.5
+		if sc >= bs or line_clear(p, pp):
+			continue
+		if site and line_clear(p, p + Vector3(to.x, 0, to.y) / dp * 1.7): # (what hides him is to be at hand)
 			continue
 		var taken := false
 		for o in enemies:
-			if o != e and o.alive and o.cover != null and p.distance_to(o.cover) < 2.5:
+			if o != e and o.alive and o.cover != null and p.distance_to(o.cover as Vector3) < 2.5:
 				taken = true
 		if taken:
 			continue
@@ -271,8 +329,8 @@ func find_cover(e: Enemy, away: bool) -> Dictionary:
 		var peek: Variant = null
 		for st in [1.0, 1.6]:
 			for s in [1.0, -1.0]:
-				var q := Vector2(p.x - u.y * s * st, p.y + u.x * s * st)
-				if free_at(Vector3(q.x, 0, q.y)) and line_clear(q.x, q.y, pp.x, pp.z) and line_clear(p.x, p.y, q.x, q.y):
+				var q := Vector3(p.x - u.y * s * st, p.y, p.z + u.x * s * st)
+				if free_at(q) and line_clear(q, pp) and line_clear(p, q):
 					peek = q
 					break
 			if peek != null:
@@ -283,29 +341,36 @@ func find_cover(e: Enemy, away: bool) -> Dictionary:
 	return best
 
 ## The way to somewhere out of the player's sight that does not run past him.
-func find_refuge(e: Enemy) -> PackedVector2Array:
-	var me := Vector2(e.global_position.x, e.global_position.z)
-	var pp := Vector2(player.global_position.x, player.global_position.z)
+func find_refuge(e: Enemy) -> PackedVector3Array:
+	var me := e.global_position
+	var pp := player.global_position
 	var near := maxf(3.0, me.distance_to(pp) * 0.6)
-	var best := PackedVector2Array()
+	var best := PackedVector3Array()
 	var bs := INF
 	var tried := 0
 	for k in 160:
 		var a := randf() * TAU
-		var c := _cell(me.x + cos(a) * randf_range(8.0, 45.0), me.y + sin(a) * randf_range(8.0, 45.0))
-		if c.x < 0 or c.y < 0 or blocked(c.x, c.y):
+		var p: Vector3
+		if site:
+			var all := site.places()
+			if all.is_empty():
+				break
+			p = all[randi() % all.size()]
+		else:
+			var c := _cell(me.x + cos(a) * randf_range(8.0, 45.0), me.z + sin(a) * randf_range(8.0, 45.0))
+			if c.x < 0 or c.y < 0 or blocked(c.x, c.y):
+				continue
+			p = _at(c)
+		if p.distance_to(pp) < me.distance_to(pp) or line_clear(p, pp):
 			continue
-		var p := _at(c)
-		if p.distance_to(pp) < me.distance_to(pp) or line_clear(p.x, p.y, pp.x, pp.y):
-			continue
-		var pth := find_path(e.global_position, Vector3(p.x, 0, p.y))
+		var pth := find_path(me, p)
 		tried += 1
 		if pth.size() > 1:
 			var far := 0.0
 			var ok := true
 			for i in range(1, pth.size()):
 				far += pth[i].distance_to(pth[i - 1])
-				ok = ok and Geometry2D.get_closest_point_to_segment(pp, pth[i - 1], pth[i]).distance_to(pp) > near
+				ok = ok and Geometry3D.get_closest_point_to_segment(pp, pth[i - 1], pth[i]).distance_to(pp) > near
 			if ok and far < bs:
 				bs = far
 				best = pth
@@ -347,13 +412,25 @@ func near_miss(p: Vector3, off: float) -> void:
 	player.shake(0.18 * k)
 
 func hit_player(r: Bullets.Round, _d: Vector3) -> void:
-	hurt_player(roundf(randf_range(6, 10) * (0.9 + wave * 0.06) * r.keep), r.owner.global_position if is_instance_valid(r.owner) else r.p)
+	hurt_player(roundf(randf_range(6, 10) * (0.9 + wave * 0.06 * float(Rules.now()["grow"])) * float(Rules.now()["dmg"]) * r.keep), r.owner.global_position if is_instance_valid(r.owner) else r.p)
 
 func hurt_player(dmg: float, from: Vector3) -> void:
 	if dead or dmg <= 0.0:
 		return
-	hp -= dmg
 	since_hit = 0.0
+	if plate > 0.0 and dmg < 900.0: # (the plate takes it, and whatever is left when it gives)
+		var took := minf(plate, dmg)
+		var had := ceili(plate / PLATE)
+		plate -= took
+		dmg -= took
+		Sfx.ui("plate_break" if ceili(plate / PLATE) < had else "plate_hit", 0.0, randf_range(0.94, 1.06))
+		if dmg <= 0.0:
+			Haptics.hurt(took * 0.5)
+			hud.armour(from, took)
+			player.jolt(randf_range(0.002, 0.012), randf_range(-0.02, 0.02), randf_range(-0.03, 0.03), 0.2)
+			player.shake(0.5)
+			return
+	hp -= dmg
 	Haptics.hurt(dmg)
 	hud.damage(from, dmg)
 	Sfx.ui("hurt", -2.0, randf_range(0.92, 1.08))
@@ -376,6 +453,87 @@ func _die() -> void:
 	Haptics.death()
 	Sfx.ui("body_fall", -2.0)
 
+# ------------------------------------------------------------------- his plates
+func plate_u() -> float:
+	return minf(1.0, plate_t / ViewModel.PLATE_T) if plate_t >= 0.0 else -1.0
+
+func give_plate(n := 1) -> void:
+	spare = mini(SPARE, spare + n)
+
+## A plate into the vest: and the next, till it is full or he is called to something else.
+func plate_up() -> void:
+	if plate_t >= 0.0:
+		stop_plate()
+		return
+	if dead or paused or throw_t >= 0.0 or hit_t >= 0.0 or switch_t > 0.0 or player.busy():
+		return
+	if plate > (WORN - 1) * PLATE + 1.0 and plate >= WORN * PLATE - 0.5:
+		hud.toast("BLINDAJE COMPLETO", 1.0)
+		return
+	if spare <= 0:
+		hud.toast("NO TE QUEDAN PLACAS", 1.2)
+		Sfx.ui("empty", -4.0, 0.8)
+		return
+	if reload_t >= 0.0:
+		vm.cancel_reload()
+		reload_t = -1.0
+	hud.aim_off()
+	plate_t = 0.0
+	_set_in = false
+	vm.plate_up()
+	Sfx.ui("gear", 0.0, 1.05)
+
+func stop_plate() -> void:
+	if plate_t < 0.0:
+		return
+	plate_t = -1.0
+	vm.stop_plate()
+
+func _plates(dt: float) -> void:
+	if plate_t >= 0.0:
+		plate_t += dt
+		if hud.aim and plate_t > 0.1 or player.busy() or dead:
+			stop_plate()
+		elif not _set_in and plate_t >= ViewModel.PLATE_AT:
+			_set_in = true
+			spare -= 1
+			plate = minf(WORN * PLATE, plate + PLATE)
+			Sfx.ui("plate_in", 0.0, randf_range(0.97, 1.03))
+			Haptics.reload()
+		elif plate_t >= ViewModel.PLATE_T:
+			plate_t = -1.0
+			if spare > 0 and plate < WORN * PLATE - 0.5:
+				plate_up()
+	# (those the fallen leave: taken by walking over them)
+	var pp := player.global_position
+	for i in range(_dropped.size() - 1, -1, -1):
+		var d: Array = _dropped[i]
+		var n: Node3D = d[0]
+		d[1] += dt
+		if d[1] > 60.0:
+			n.queue_free()
+			_dropped.remove_at(i)
+		elif not dead and spare < SPARE and d[1] > 0.4 and absf(n.global_position.y - pp.y) < 1.3 and Vector2(n.global_position.x - pp.x, n.global_position.z - pp.z).length() < 1.1:
+			give_plate()
+			hud.toast("PLACA RECOGIDA · %d" % spare, 1.2)
+			Sfx.ui("gear", 0.0, 1.1)
+			n.queue_free()
+			_dropped.remove_at(i)
+
+func drop_plate(at: Vector3) -> void:
+	var h := Phys.ray(self, at + Vector3(0, 1.0, 0), at - Vector3(0, 2.5, 0), Phys.WORLD)
+	if h.is_empty():
+		return
+	if _dropped.size() > 7:
+		(_dropped[0][0] as Node3D).queue_free()
+		_dropped.remove_at(0)
+	var n := Plate.model()
+	add_child(n)
+	var a := randf() * TAU
+	n.global_transform = Transform3D(Basis(Vector3.UP, a) * Basis(Vector3.RIGHT, -PI / 2), (h["position"] as Vector3) + Vector3(cos(a) * 0.45, 0.03, sin(a) * 0.45))
+	Floods.follow(n, 0.3, 0.3, true)
+	_dropped.append([n, 0.0])
+
 # ------------------------------------------------------------------- the player's guns
 func _full(id: String) -> Array:
 	var d: Dictionary = Weapons.def(id)
@@ -385,7 +543,7 @@ func _full(id: String) -> Array:
 func loadout() -> void:
 	var a: String = Settings.v["primary"] if Weapons.data.has(Settings.v["primary"]) else "ar15"
 	var b: String = Settings.v["secondary"] if Weapons.data.has(Settings.v["secondary"]) else "g18"
-	kit = [a, b]
+	kit = [b] if undead and not undead.free else [a, b] # (the dead are met with a pistol: the rest is on the walls)
 	slot = 0
 	for id in kit:
 		ammo[id] = _full(id)
@@ -402,20 +560,63 @@ func _take(instant := false) -> void:
 	_burst = 0
 	switch_t = vm.set_weapon(id, instant)
 	player.hero.set_weapon(id)
-	hud.set_weapon(gun, Weapons.def(kit[1 - slot]))
+	hud.set_weapon(gun, Weapons.def(kit[1 - slot]) if kit.size() > 1 else {})
 
 func switch_gun(to := -1) -> void:
 	if to < 0:
 		to = 1 - slot
-	if dead or to == slot or throw_t >= 0.0:
+	if dead or to == slot or to >= kit.size() or throw_t >= 0.0 or hit_t >= 0.0:
 		return
+	stop_plate()
 	ammo[kit[slot]] = [mag, reserve]
 	slot = to
 	_take()
 	Sfx.ui("reload_draw")
 
+## One more gun, or this in the place of the one in his hands.
+func take_gun(id: String) -> void:
+	ammo[kit[slot]] = [mag, reserve]
+	if kit.size() < 2:
+		kit.append(id)
+		slot = 1
+	else:
+		ammo.erase(kit[slot])
+		kit[slot] = id
+	ammo[id] = _full(id)
+	vm.prepare(kit)
+	_take()
+	Sfx.ui("reload_draw")
+
+## Has he all that he can carry (of that gun, or of all)?
+func full_ammo(id := "") -> bool:
+	ammo[kit[slot]] = [mag, reserve]
+	for k: String in kit:
+		var f := _full(k)
+		if (id == "" or id == k) and (int(ammo[k][0]) < int(f[0]) or int(ammo[k][1]) < int(f[1])):
+			return false
+	return true
+
+func fill_ammo(id := "") -> void:
+	ammo[kit[slot]] = [mag, reserve]
+	for k: String in kit:
+		if id == "" or id == k:
+			var f := _full(k)
+			ammo[k] = [maxi(ammo[k][0], f[0]) if reload_t < 0.0 or k != kit[slot] else ammo[k][0], f[1]]
+	mag = ammo[kit[slot]][0]
+	reserve = ammo[kit[slot]][1]
+	if reload_t < 0.0:
+		vm.refill()
+
+## (a round is over) two magazines more for each.
+func top_up() -> void:
+	ammo[kit[slot]] = [mag, reserve]
+	for k: String in kit:
+		var f := _full(k)
+		ammo[k][1] = mini(f[1], int(ammo[k][1]) + 2 * int(f[0]))
+	reserve = ammo[kit[slot]][1]
+
 func reload() -> void:
-	if dead or reload_t >= 0.0 or throw_t >= 0.0 or reserve <= 0 or vm.reloading() or switch_t > 0.0:
+	if dead or reload_t >= 0.0 or throw_t >= 0.0 or hit_t >= 0.0 or plate_t >= 0.0 or player.busy() or reserve <= 0 or vm.reloading() or switch_t > 0.0:
 		return
 	var dry := mag == 0
 	var full := Mounts.rounds(gun["id"])
@@ -471,10 +672,10 @@ func _eject() -> void:
 	Debris.I.casing(at, gun["caliber"], player.velocity, 0.6 if gun.get("action", "") == "pump" else 1.0)
 
 func throw_grenade(kind: String) -> void:
-	if dead or paused or throw_t >= 0.0 or reload_t >= 0.0 or switch_t > 0.0:
+	if dead or paused or throw_t >= 0.0 or reload_t >= 0.0 or hit_t >= 0.0 or player.busy() or switch_t > 0.0:
 		return
 	if (frag if kind == "frag" else smoke) <= 0:
-		hud.toast("SIN GRANADAS · llegan con la próxima oleada" if kind == "frag" else "SIN HUMO · llega con la próxima oleada", 1.4)
+		hud.toast("SIN GRANADAS · llegan con la próxima " + _turn() if kind == "frag" else "SIN HUMO · llega con la próxima " + _turn(), 1.4)
 		return
 	if kind == "frag":
 		frag -= 1
@@ -487,6 +688,103 @@ func throw_grenade(kind: String) -> void:
 	Sfx.ui("pin", -2.0)
 	player.aiming = false
 	hud.aim_off()
+
+func hit_u() -> float:
+	return minf(1.0, hit_t / float(ViewModel.HIT_T[hit_kind])) if hit_t >= 0.0 else -1.0
+
+## Who stands within an arm's reach, the nearest to the middle of the view first: [who, how far, way].
+func _reached(more := 0.0) -> Array:
+	var out := []
+	var o := player.eye()
+	var f := player.facing()
+	for e: Node3D in undead.zombies if undead else enemies:
+		if not (e.get("alive") as bool):
+			continue
+		var low: bool = e.get("downed") or (undead and String(e.get("state")) in ["down", "rise"])
+		var c := (e as Zombie).body_pos() if undead else e.global_position
+		c.y += (0.25 if low else 1.15) * (float(e.get("size")) if undead else 1.0)
+		var d := c - o
+		var flat := Vector3(d.x, 0, d.z)
+		var l := flat.length()
+		if l - 0.25 > HIT_REACH + more or absf(d.y) > 1.9 or (l > 0.35 and f.dot(flat / l) < (0.72 if l > 1.0 else 0.5)):
+			continue
+		if not Phys.ray(self, o, c, Phys.SOLID).is_empty():
+			continue
+		out.append([e, l, flat / maxf(l, 1e-3), c, low])
+	out.sort_custom(func(a: Array, b: Array) -> bool: return a[1] - 1.5 * f.dot(a[2]) < b[1] - 1.5 * f.dot(b[2]))
+	return out
+
+## Has he his back turned, and no thought of who is behind it?
+func _unaware(e: Node3D, way: Vector3) -> bool:
+	var y: float = e.get("yaw")
+	return Vector3(-sin(y), 0, -cos(y)).dot(way) > 0.45
+
+## A blow: with the butt, or with the knife for whoever is down or has his back turned (and always
+## with a pistol in hand: there is nothing to strike with).
+func strike() -> void:
+	if dead or paused or throw_t >= 0.0 or hit_t >= 0.0 or switch_t > 0.0 or player.busy():
+		return
+	if reload_t >= 0.0:
+		vm.cancel_reload()
+		reload_t = -1.0
+	stop_plate()
+	var near := _reached(0.6)
+	hit_kind = "stab" if gun["kind"] == "pistol" or (not near.is_empty() and (near[0][4] or _unaware(near[0][0], near[0][2]))) else "butt"
+	hit_t = 0.0
+	_landed = false
+	_burst = 0
+	vm.hit(hit_kind)
+	player.aiming = false
+	hud.aim_off()
+	Sfx.ui("whoosh", -3.0, randf_range(0.92, 1.08))
+	if not near.is_empty() and near[0][1] > 0.9: # (a step into it)
+		player.lunge(near[0][2], near[0][1] - 0.85)
+
+func _land() -> void:
+	_landed = true
+	var f := -player.cam.global_transform.basis.z
+	var near := _reached()
+	if near.is_empty(): # a wall, or a loose thing
+		var h := Phys.ray(self, player.eye(), player.eye() + f * 1.35, Phys.SOLID | Phys.PROP)
+		if not h.is_empty():
+			var metal := Site.made(h) == "metal" if site else true
+			Fx.I.impact(h["position"], h["normal"], "metal" if metal else "ground", f, 0.4, false)
+			Sfx.at("impact_metal" if metal else "impact_wood", h["position"], -3.0, randf_range(0.8, 0.95), 4.0, 50.0)
+			player.jolt(0.04, randf_range(-0.03, 0.03), 0.0, 0.0)
+			if h["collider"] is RigidBody3D:
+				(h["collider"] as RigidBody3D).apply_impulse(f * 22.0, h["position"] - (h["collider"] as Node3D).global_position)
+		return
+	Sfx.ui("butt" if hit_kind == "butt" else "stab", 2.0, randf_range(0.94, 1.06))
+	player.jolt(-0.05 if hit_kind == "butt" else -0.07, 0.07 if hit_kind == "butt" else -0.03, 0.05, 0.0)
+	for i in mini(near.size(), 3 if hit_kind == "butt" else 1):
+		var q: Array = near[i]
+		if undead:
+			undead.smite(q[0], q[3], q[2], hit_kind, i, q[4], _unaware(q[0], q[2]))
+		else:
+			_smite(q[0], q[3], q[2], i)
+
+func _smite(e: Enemy, p: Vector3, d: Vector3, i: int) -> void:
+	var sure := e.downed or (hit_kind == "stab" and (_unaware(e, d) or not e.sees))
+	e.hp -= 999.0 if sure else float(HIT_DMG[hit_kind]) * (1.0 if i == 0 else 0.4)
+	var down := e.hp <= 0.0
+	if hit_kind == "stab":
+		Fx.I.impact(p + Vector3(0, 0.25, 0) - d * 0.12, -d, "body", d)
+	hud.hit_marker(down, false, false)
+	Haptics.hit(down, false)
+	Sfx.ui("kill" if down else "hit", -4.0)
+	if down:
+		kill(e, p + Vector3(0, 0.3, 0), d * (30.0 if hit_kind == "butt" else 9.0), false)
+		return
+	var c := cos(e.yaw)
+	var s := sin(e.yaw)
+	e.stagger = maxf(e.stagger, maxf(0.75, e.body.react("chest", 0.0, Vector3(d.x * c - d.z * s, 0, d.x * s + d.z * c), 1.6)))
+	e.shove += d * 3.2
+	e.aim_t = 0.0
+	e.sees = true
+	e.last_seen = player.global_position
+
+func _turn() -> String:
+	return "ronda" if undead else "oleada"
 
 func _release() -> void:
 	_thrown = true
@@ -596,7 +894,11 @@ func _climb(rc: Dictionary, k: float) -> void:
 	_burst_n += 1
 
 # ------------------------------------------------------------------- hits
-func hit_soldier(e: Enemy, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
+func hit_soldier(who: Node3D, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
+	if undead:
+		undead.hit(who as Zombie, h, r, d)
+		return
+	var e := who as Enemy
 	if not e.alive:
 		return
 	stat["hits"] += 1
@@ -667,12 +969,14 @@ func hit_soldier(e: Enemy, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
 		e.sees = true
 		e.see_t = 0.5
 
-func kill(e: Enemy, point: Vector3, j: Vector3, _head: bool) -> void:
+func kill(e: Node3D, point: Vector3, j: Vector3, _head: bool) -> void:
 	if not e.alive:
 		return
 	if doors.inside(player.global_position):
 		stat["boxKills"] += 1
 	stat["kills"] += 1
+	if randf() < 0.3:
+		drop_plate(e.global_position)
 	e.die(point, j)
 
 func lamp_hit(head: Lamps.Head, p: Vector3) -> void:
@@ -681,7 +985,9 @@ func lamp_hit(head: Lamps.Head, p: Vector3) -> void:
 		hud.toast("REFLECTOR APAGADO · ZONA A OSCURAS", 1.6)
 
 func _blast(p: Vector3) -> void:
-	for e in enemies:
+	if undead:
+		undead.blast(p)
+	for e in enemies if not undead else []:
 		if not e.alive:
 			continue
 		var c: Vector3 = e.global_position + Vector3(0, 1.0, 0)
@@ -731,15 +1037,16 @@ func alive() -> int:
 
 func _start_wave() -> void:
 	wave += 1
-	queue = mini(18, 3 + 2 * (wave - 1))
+	queue = mini(24, roundi((3 + 2 * (wave - 1)) * float(Rules.now()["crowd"])))
 	between = -1.0
 	spawn_t = 0.0
 	hud.banner("OLEADA %d" % wave, "Elimina a todos los hostiles")
 
 func _cleared() -> void:
 	between = 8.0
-	hud.banner("OLEADA SUPERADA", "Vida y munición repuestas", 3.2)
-	hp = minf(HP, hp + 40.0)
+	hud.banner("OLEADA SUPERADA", "Vida y munición repuestas, dos placas más", 3.2)
+	hp = minf(full_hp, hp + 40.0 * full_hp / 100.0)
+	give_plate(2)
 	reserve = int(gun["reserve"])
 	for id in kit:
 		if id != kit[slot]:
@@ -769,13 +1076,21 @@ func _spawn() -> bool:
 	if e == null:
 		return false
 	var pp := player.global_position
+	if site:
+		var p := out_of_sight(e, pp)
+		if p == Vector3.INF:
+			return false
+		if e.dying:
+			e.bury()
+		e.activate(p + Vector3(0, 0.03, 0), atan2(-(pp.x - p.x), -(pp.z - p.z)), wave)
+		return true
 	for tries in 60:
 		var a := randf() * TAU
 		var d := randf_range(30, 75)
 		var p := Vector3(clampf(pp.x + cos(a) * d, X0 + 4, X1 - 4), 0.03, clampf(pp.z + sin(a) * d, Z0 + 2, Z1 - 2))
 		if not free_at(p) or p.distance_to(pp) < 26.0:
 			continue
-		if tries < 40 and line_clear(pp.x, pp.z, p.x, p.z):
+		if tries < 40 and line_clear(pp, p):
 			continue
 		var close := false
 		for o in enemies:
@@ -789,13 +1104,40 @@ func _spawn() -> bool:
 		return true
 	return false
 
+## Where one comes in on a migrated map: out of sight, some way off by the way he will walk.
+func out_of_sight(e: Node3D, pp: Vector3, far := 30.0) -> Vector3:
+	var all := site.places()
+	var best := Vector3.INF
+	var bs := INF
+	for tries in 40:
+		if all.is_empty():
+			break
+		var p := all[randi() % all.size()]
+		if p.distance_to(pp) < 9.0 or not Phys.ray(self, player.eye(), p + Vector3(0, 1.4, 0), Phys.SOLID).size() > 0:
+			continue
+		var close := false
+		for o in enemies:
+			close = close or (o != e and o.alive and o.global_position.distance_to(p) < 3.0)
+		if close:
+			continue
+		var w := find_path(p, pp)
+		if w.is_empty():
+			continue
+		var s := absf(Site.length(w) - far) + randf() * 8.0
+		if s < bs:
+			bs = s
+			best = p
+	return best
+
 ## (checks) a soldier at (x, z) now, the waves held back.
-func debug_spawn(x: float, z: float) -> Enemy:
+func debug_spawn(x: float, z: float, y := 0.0) -> Node3D:
 	held_back = true
+	if undead:
+		return undead.debug_spawn(Vector3(x, (site.floor_at(Vector3(x, y, z)).y if site else 0.0), z))
 	for e in enemies:
 		if not e.alive and not e.dying:
 			var pp := player.global_position
-			e.activate(Vector3(x, 0.03, z), atan2(-(pp.x - x), -(pp.z - z)), 1)
+			e.activate(Vector3(x, (site.floor_at(Vector3(x, y, z)).y if site else 0.0) + 0.03, z), atan2(-(pp.x - x), -(pp.z - z)), 1)
 			return e
 	return null
 
@@ -812,12 +1154,14 @@ func rehearse(frame: Callable) -> void:
 	var men := []
 	for i in 2:
 		var q := eye + f * (3.6 + i) + side * (i * 1.6 - 0.8)
-		var e := debug_spawn(q.x, q.z)
+		var e := debug_spawn(q.x, q.z, player.global_position.y)
 		if e:
 			e.frozen = true
 			men.append(e)
 	await frame.call()
-	if men.size() > 1: # (one of them already down, without his helmet)
+	if undead:
+		await undead.rehearse(frame, men, f)
+	elif men.size() > 1: # (one of them already down, without his helmet)
 		men[1].alive = false
 		men[1].body.knock_helmet(f)
 		men[1].body.die(f * 0.5, eye + f * 4.6, f * 5.0)
@@ -845,7 +1189,7 @@ func rehearse(frame: Callable) -> void:
 			vm.K["flash"].shot(true)
 			vm._flash_t = 0.05
 			player.hero.fire(true)
-			for e: Enemy in men:
+			for e: Enemy in men if not undead else []:
 				e.body.flash.shot(true)
 				e.body._s_flash = 0.05
 			Fx.I.streak(p + f * 4.0, f * 2.0 + side, 0.02, Vector3.ONE, 1.0)
@@ -860,6 +1204,9 @@ func rehearse(frame: Callable) -> void:
 	Debris.I.clear()
 	nades.clear()
 	Bullets.I.clear()
+	if undead:
+		undead.restart()
+		men.clear()
 	for e: Enemy in men:
 		e.frozen = false
 		e.alive = false
@@ -868,8 +1215,20 @@ func rehearse(frame: Callable) -> void:
 		e.bury()
 	await frame.call()
 
+## Life and armour as at the start.
+func _whole() -> void:
+	full_hp = Rules.life()
+	hp = full_hp
+	var p: Array = Rules.now()["plates"]
+	plate = PLATE * float(p[0])
+	spare = p[1]
+	plate_t = -1.0
+
 func restart() -> void:
-	hp = HP
+	_whole()
+	for d: Array in _dropped:
+		(d[0] as Node3D).queue_free()
+	_dropped.clear()
 	dead = false
 	dead_t = 0.0
 	_death_shown = false
@@ -888,6 +1247,7 @@ func restart() -> void:
 	Fx.I.clear()
 	cooldown = 0.0
 	throw_t = -1.0
+	hit_t = -1.0
 	wave = 0
 	queue = 0
 	between = 2.5
@@ -895,7 +1255,9 @@ func restart() -> void:
 	frag = 2
 	smoke = 2
 	started = time
-	for e in enemies:
+	if undead:
+		undead.restart()
+	for e in enemies if not undead else []:
 		e.alive = false
 		e.collision_layer = 0
 		e.set_physics_process(false)
@@ -911,7 +1273,7 @@ func _tell() -> void:
 			won += Progress.add(k, stat[k] - _told[k])
 			_told[k] = stat[k]
 	if wave > _told_wave:
-		won += Progress.best("wave", wave)
+		won += Progress.best("round" if undead else "wave", wave)
 		_told_wave = wave
 	for c in won:
 		_announce(c)
@@ -927,7 +1289,7 @@ func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
 	time += dt
 	if not dead:
-		player.aiming = hud.aim and reload_t < 0.0 and throw_t < 0.0
+		player.aiming = hud.aim and reload_t < 0.0 and throw_t < 0.0 and hit_t < 0.0 and plate_t < 0.0
 	cooldown = maxf(0.0, cooldown - dt)
 	spread = maxf(0.0, spread - dt * 1.6)
 	switch_t = maxf(0.0, switch_t - dt)
@@ -939,6 +1301,12 @@ func _process(dt: float) -> void:
 				mag += take
 				reserve -= take
 			reload_t = -1.0
+	if hit_t >= 0.0:
+		hit_t += dt
+		if not _landed and hit_t >= float(ViewModel.HIT_AT[hit_kind]) and not dead:
+			_land()
+		if hit_t >= float(ViewModel.HIT_T[hit_kind]) or dead:
+			hit_t = -1.0
 	if throw_t >= 0.0:
 		throw_t += dt
 		if not _thrown and throw_t >= ViewModel.RELEASE and not dead:
@@ -950,15 +1318,19 @@ func _process(dt: float) -> void:
 	vm.lowered = not dead and mag == 0 and reserve <= 0 and reload_t < 0.0 and throw_t < 0.0
 	# ---- the player
 	since_hit += dt
-	if not dead and since_hit > REGEN_AFTER and hp < HP:
-		hp = minf(HP, hp + REGEN_RATE * dt)
-	Sfx.I.heartbeat(dt, hp)
+	if not dead and since_hit > float(Rules.now()["rest"]) and hp < full_hp:
+		hp = minf(full_hp, hp + float(Rules.now()["heal"]) * full_hp / 100.0 * dt)
+	Sfx.I.heartbeat(dt, hp / full_hp * 100.0)
+	_plates(dt)
 	var pp := player.global_position
-	Sfx.I.openness = doors.openness(pp)
+	if site == null:
+		Sfx.I.openness = doors.openness(pp)
+	elif site.kind["sound"] == "out" and Engine.get_physics_frames() % 12 == 0:
+		Sfx.I.openness = 0.0 if site.roofed(player.eye()) else 1.0
 	var box := doors.inside(pp)
 	player.underfoot = "metal" if box else ""
-	var b := doors.nearest(pp) if not dead else null
-	hud.set_use(("CERRAR PUERTA" if doors.is_open(b) else "ABRIR PUERTA") if b else "")
+	var b := doors.nearest(pp, doors.reach, player.facing()) if not dead else null
+	hud.set_use(undead.near_use["say"] if undead and not undead.near_use.is_empty() else (("CERRAR PUERTA" if doors.is_open(b) else "ABRIR PUERTA") if b else ""))
 	if dead:
 		dead_t += dt
 		if dead_t > 1.4 and not _death_shown:
@@ -967,7 +1339,10 @@ func _process(dt: float) -> void:
 			if stat["kills"] >= 10 and stat["shots"] > 0 and float(stat["hits"]) / stat["shots"] >= 0.45:
 				for c in Progress.add("accGames"):
 					_announce(c)
-			hud.show_death(Progress.save_game({"wave": wave, "kills": stat["kills"], "headshots": stat["headshots"], "shots": stat["shots"], "hits": stat["hits"], "time": time - started}), stat["shots"])
+			hud.show_death(Progress.save_game({"round" if undead else "wave": wave, "kills": stat["kills"], "headshots": stat["headshots"], "shots": stat["shots"], "hits": stat["hits"], "time": time - started}), stat["shots"])
+	elif undead:
+		if not held_back:
+			undead.run(dt)
 	elif not held_back:
 		if between >= 0.0:
 			between -= dt
@@ -983,7 +1358,7 @@ func _process(dt: float) -> void:
 					spawn_t = 0.5
 			if queue == 0 and alive() == 0:
 				_cleared()
-	for e in enemies:
+	for e in enemies if not undead else []:
 		if e.dying and e.dead_t > CORPSE_T:
 			e.bury()
 	# ---- a thread of smoke off the muzzle after a string of shots, not in the middle of it
@@ -1005,7 +1380,9 @@ func _process(dt: float) -> void:
 	hud.frame(1.0 if dead else (0.0 if tp else vm.aim), gap, tp and vm.aim > 0.5)
 
 func use() -> bool:
-	var b := doors.nearest(player.global_position) if not dead else null
+	if undead and not dead and undead.use():
+		return true
+	var b := doors.nearest(player.global_position, doors.reach, player.facing()) if not dead else null
 	if b == null:
 		return false
 	doors.toggle(b)
@@ -1022,7 +1399,9 @@ func _trigger() -> void:
 		vm.cancel_reload()
 		reload_t = -1.0
 	var bursting: bool = gun["fire"] == "burst" and _burst > 0
-	if not dead and (on or bursting) and reload_t < 0.0 and cooldown <= 0.0 and throw_t < 0.0 and switch_t <= 0.0 and (not _semi or bursting):
+	if on and plate_t >= 0.0:
+		stop_plate()
+	if not dead and (on or bursting) and reload_t < 0.0 and plate_t < 0.0 and cooldown <= 0.0 and throw_t < 0.0 and hit_t < 0.0 and not player.busy() and switch_t <= 0.0 and (not _semi or bursting):
 		if gun["fire"] != "auto":
 			_semi = true
 		if gun["fire"] == "burst":
@@ -1037,7 +1416,7 @@ func _trigger() -> void:
 				vm.dry_click()
 				if time - _dry_told > 2.5:
 					_dry_told = time
-					hud.toast("SIN MUNICIÓN · llega con la próxima oleada", 1.6)
+					hud.toast("SIN MUNICIÓN · cómprala en la pared o en el cofre" if undead else "SIN MUNICIÓN · llega con la próxima oleada", 1.6)
 			reload()
 	if not dead and mag == 0 and reload_t < 0.0 and reserve > 0 and not hud.firing and switch_t <= 0.0:
 		reload()

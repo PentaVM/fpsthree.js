@@ -19,4 +19,5 @@ float lands(float h, float vy, float k) {
 	}
 	return t;
 }
-float ground_at(float z) { return z < -70.0 ? -3.0 : 0.0; }
+// (low: the floor under it in a migrated map; 0 is the yard, with its quay's edge)
+float ground_at(float z, float low) { return low != 0.0 ? low : z < -70.0 ? -3.0 : 0.0; }

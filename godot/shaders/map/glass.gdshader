@@ -1,0 +1,18 @@
+shader_type spatial;
+render_mode cull_disabled, depth_draw_never;
+#include "res://shaders/map/map.gdshaderinc"
+uniform vec4 color : source_color = vec4(0.6, 0.65, 0.66, 1.0);
+uniform float alpha = 0.3;
+uniform float rough = 0.05;
+uniform sampler2D t_crack : filter_linear_mipmap_anisotropic, repeat_enable, hint_default_black;
+uniform sampler2D t_dirt : filter_linear_mipmap, repeat_enable, hint_default_black;
+void fragment() {
+	float crack = texture(t_crack, UV).r;
+	float dirt = texture(t_dirt, UV).r;
+	float edge = pow(1.0 - abs(dot(NORMAL, VIEW)), 4.0);
+	ALBEDO = mix(color.rgb * 0.25, vec3(0.55), max(crack, dirt * 0.6));
+	ALPHA = clamp(mix(alpha * 0.35, 0.85, max(max(crack, dirt * 0.5), edge * 0.6)), 0.0, 1.0);
+	ROUGHNESS = mix(rough, 0.6, max(crack, dirt));
+	SPECULAR = 0.6;
+	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL);
+}

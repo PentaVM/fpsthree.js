@@ -48,6 +48,39 @@ static var THROW_KEYS := [
 	[0.8, Rig.hand_frame(Vector3(-0.35, -0.6, -0.75), Vector3(-0.55, -0.15, 0.45), Vector3(-0.03, -0.27, -0.36))]]
 static var BALL := Rig.pose([[1.0, 1.15, 0.8], [1.05, 1.2, 0.85], [1.1, 1.2, 0.85], [1.15, 1.2, 0.8]], [0.55, 0.5, 0.4], 0.55)
 
+# ---- the butt and the knife: what is added to how the gun is held [t, x, y, z, pitch, yaw, roll]
+const HIT_T := {"butt": 0.62, "stab": 0.74}
+const HIT_AT := {"butt": 0.21, "stab": 0.28}
+const BUTT := [[0.0, 0, 0, 0, 0, 0, 0], [0.12, 0.02, -0.02, 0.1, 0.3, 0.95, -0.2], [0.21, -0.27, 0.04, -0.17, 0.12, 2.1, 0.3], [0.31, -0.33, 0.03, -0.12, 0.1, 2.35, 0.35], [0.62, 0, 0, 0, 0, 0, 0]]
+const ASIDE := [[0.0, 0, 0, 0, 0, 0, 0], [0.16, 0.07, -0.07, 0.05, 0.35, -0.25, -0.45], [0.42, 0.07, -0.08, 0.05, 0.35, -0.25, -0.45], [0.74, 0, 0, 0, 0, 0, 0]]
+# the left hand with the blade out under its little finger: drawn off the chest, up, and down into him
+static var BALL_L := Rig.pose([[1.25, 1.45, 0.9], [1.3, 1.5, 0.9], [1.3, 1.5, 0.9], [1.3, 1.45, 0.85]], [0.75, 0.7, 0.5], 0.75)
+static func _stab_at(f: Vector3, b: Vector3, at: Vector3) -> Transform3D: # fingers' way, blade's way
+	return Rig.hand_frame(f, b.cross(f), at)
+static var STAB := [
+	[0.09, _stab_at(Vector3(0.7, 0.35, -0.5), Vector3(-0.3, -0.85, -0.3), Vector3(-0.16, -0.32, -0.16))],
+	[0.18, _stab_at(Vector3(0.25, 0.8, -0.55), Vector3(0.1, -0.45, -0.85), Vector3(-0.17, 0.03, -0.3))],
+	[0.28, _stab_at(Vector3(0.3, -0.25, -0.9), Vector3(0.12, -0.82, -0.55), Vector3(-0.02, -0.09, -0.56))],
+	[0.38, _stab_at(Vector3(0.35, -0.3, -0.88), Vector3(0.1, -0.86, -0.5), Vector3(-0.01, -0.13, -0.55))],
+	[0.54, _stab_at(Vector3(0.6, 0.1, -0.7), Vector3(-0.1, -0.9, -0.35), Vector3(-0.17, -0.34, -0.2))]]
+
+# ---- a plate into the vest: the gun aside in the right hand, the left down for it, up with it, and home
+const PLATE_T := 1.45
+const PLATE_AT := 1.02 # it is in
+const HELD_ASIDE := [[0.0, 0, 0, 0, 0, 0, 0], [0.22, 0.05, -0.05, 0.07, 0.62, -0.5, -0.5], [1.1, 0.05, -0.06, 0.07, 0.6, -0.5, -0.52], [1.45, 0, 0, 0, 0, 0, 0]]
+static func _plate_at(at: Vector3, tip: float, turn := 0.0) -> Transform3D: # where the plate is, seen from the eye: its face from him, its top up
+	return Transform3D(Basis(Vector3.UP, PI + turn) * Basis(Vector3.RIGHT, tip), at)
+static var PLATE := [
+	[0.26, _plate_at(Vector3(-0.3, -0.62, -0.2), 0.5, 0.5)],
+	[0.55, _plate_at(Vector3(-0.075, -0.17, -0.47), -0.1, 0.35)],
+	[0.7, _plate_at(Vector3(-0.055, -0.15, -0.44), -0.12, 0.1)],
+	[0.88, _plate_at(Vector3(-0.02, -0.25, -0.24), 0.1, 0.0)],
+	[1.02, _plate_at(Vector3(-0.01, -0.46, -0.2), 0.12, 0.0)],
+	[1.12, _plate_at(Vector3(-0.01, -0.47, -0.2), 0.12, 0.0)]]
+# (the hand holds it by its edge, the thumb on its face)
+static var ON_PLATE := Rig.hand_frame(Vector3(0.93, 0.35, 0.0), Vector3(0.0, 0.0, 1.0), Vector3(0.0, 0.0, 0.0))
+static var HOLD_PLATE := Rig.pose([[0.35, 0.3, 0.2], [0.35, 0.3, 0.2], [0.35, 0.3, 0.2], [0.35, 0.3, 0.2]], [0.5, 0.3, 0.2], 0.6)
+
 static func _carry_at(pos: Vector3, yaw: float, pitch: float, roll: float) -> Dictionary:
 	var sh := pos - Vector3(0.075, -0.11, -0.235) + Vector3(0.0, -0.1, 0.12)
 	sh.y = minf(sh.y, -0.1)
@@ -126,6 +159,14 @@ var _ipv := Vector3.ZERO
 var _ir := Vector3.ZERO
 var _irv := Vector3.ZERO
 var _drop_t := -1.0
+var _hit := -1.0 # a blow with the butt or the knife: how long since it began
+var _hit_kind := "butt"
+var _knife: Node3D
+var _plating := -1.0
+var _plate: Node3D
+var over := 0.0 # climbing over something: 0..1..0
+var ledge := Vector3.ZERO # and where its edge is (world)
+var _over := 0.0
 var _drop_v := Vector3.ZERO
 var _drop_w := Vector3.ZERO
 
@@ -566,6 +607,49 @@ func throw_grenade(kind: String) -> void:
 	_throw_kind = kind
 	_inspect = -1.0
 
+func hit(kind: String) -> void:
+	_hit = 0.0
+	_hit_kind = kind
+	_inspect = -1.0
+	if kind == "stab" and _knife == null:
+		_knife = Knife.model()
+		add_child(_knife)
+		_held(_knife)
+		Looks.hold(_knife)
+
+func plate_up() -> void:
+	_plating = 0.0
+	_inspect = -1.0
+	if _plate == null:
+		_plate = Plate.model()
+		add_child(_plate)
+		_held(_plate)
+		Looks.hold(_plate)
+
+func stop_plate() -> void:
+	if _plating >= 0.0:
+		_plating = -1.0
+		_draw = minf(_draw, 0.55) # (back to the gun as one who takes it up again)
+
+static func _keys(k: Array, t: float) -> PackedFloat32Array:
+	var i := 1
+	while i < k.size() - 1 and k[i][0] < t:
+		i += 1
+	var u := _ease(_seg(t, k[i - 1][0], k[i][0]))
+	var v := PackedFloat32Array()
+	for j in range(1, 7):
+		v.append(lerpf(k[i - 1][j], k[i][j], u))
+	return v
+
+func _knife_hand(t: float, from: Transform3D) -> Transform3D:
+	var keys := [[0.0, from]] + STAB + [[HIT_T["stab"], from]]
+	var i := 0
+	while i < keys.size() - 2 and t > keys[i + 1][0]:
+		i += 1
+	var u := clampf((t - keys[i][0]) / (keys[i + 1][0] - keys[i][0]), 0.0, 1.0)
+	u = u * u if keys[i + 1][0] == HIT_AT["stab"] else _ease(u)
+	return Rig.mix_x(keys[i][1], keys[i + 1][1], u)
+
 func dry_click() -> void:
 	_trigger = 1.0
 	_dry = 1.0
@@ -777,10 +861,10 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		if was < 0.5 and _swap >= 0.5:
 			_dress(K)
 	var swap := sin(_swap * PI) if _swap < 1.0 else 0.0
-	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 and swap < 0.3 else 0.0
+	var want := 1.0 if o["aiming"] and _reload < 0.0 and _sprint < 0.3 and swap < 0.3 and _hit < 0.0 and _plating < 0.0 and over < 0.5 else 0.0
 	aim = move_toward(aim, want, dt / (0.21 if want > 0.0 else 0.17))
 	var a := _ease(aim)
-	var run := 1.0 if o["running"] and speed > 3.0 and _reload < 0.0 else 0.0
+	var run := 1.0 if o["running"] and speed > 3.0 and _reload < 0.0 and _hit < 0.0 and _plating < 0.0 and over < 0.5 else 0.0
 	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
 	fov = lerpf(FOV_HIP, K["line"]["fov"], a)
 	for g: Array in parts["glass"].get("own" if parts["fit"]["sight"] == "own" else "sight", []):
@@ -980,6 +1064,34 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 			pitch -= 0.38 * thw
 			yaw += 0.2 * thw
 			roll += 0.35 * thw
+	# ---- a blow: the gun swung round butt first, or held aside while the other hand has the knife
+	if _hit >= 0.0:
+		_hit += dt
+		if _hit >= HIT_T[_hit_kind]:
+			_hit = -1.0
+		else:
+			var v := _keys(BUTT if _hit_kind == "butt" else ASIDE, _hit)
+			pos += Vector3(v[0], v[1], v[2])
+			pitch += v[3]
+			yaw += v[4]
+			roll += v[5]
+	if _plating >= 0.0:
+		_plating += dt
+		if _plating >= PLATE_T:
+			_plating = -1.0
+		else:
+			var v := _keys(HELD_ASIDE, _plating)
+			pos += Vector3(v[0], v[1], v[2])
+			pitch += v[3]
+			yaw += v[4]
+			roll += v[5]
+	# ---- over a wall: the gun up and out of the way in the right, the left on the edge
+	_over = move_toward(_over, over, dt / 0.13)
+	var ov := _ease(_over)
+	pos += Vector3(0.05, -0.05, 0.08) * ov
+	pitch += 0.55 * ov
+	yaw -= 0.15 * ov
+	roll -= 0.5 * ov
 	# ---- a pump gun worked after the shot
 	_pump = 0.0
 	if _pump_t >= 0.0:
@@ -1072,11 +1184,44 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		if spare_show:
 			K["spare"].transform = rm * r[1]
 			K["spare"].scale = Vector3.ONE * K["scale"]
+	elif _hit >= 0.0 and _hit_kind == "stab":
+		var t := _hit
+		var kh := _knife_hand(t, rm * (K["grip"]["L"] as Transform3D))
+		var shut := _ease(_seg(t, 0.03, 0.09)) * (1.0 - _ease(_seg(t, 0.54, 0.7)))
+		_solve("L", kh, POLE_L.lerp(Vector3(-0.9, -0.5, 0.1), shut), Rig.mix_pose(KP["L"], BALL_L, shut), shut)
+		_knife.visible = t > 0.07 and t < 0.56
+		var s: float = K["scale"]
+		_knife.transform = kh * Transform3D(Basis.IDENTITY, Vector3(0.0, 0.086, 0.03) * s)
+		_knife.scale = Vector3.ONE * s
+	elif _plating >= 0.0:
+		var t := _plating
+		var on_gun := rm * (K["grip"]["L"] as Transform3D)
+		var s: float = K["scale"]
+		var i := 0
+		while i < PLATE.size() - 2 and t > PLATE[i + 1][0]:
+			i += 1
+		var x := Rig.mix_x(PLATE[i][1], PLATE[i + 1][1], _ease(clampf((t - PLATE[i][0]) / (PLATE[i + 1][0] - PLATE[i][0]), 0.0, 1.0)))
+		var edge := x * Transform3D(ON_PLATE.basis, Vector3(0.155, -0.035, -0.022))
+		var k := _ease(_seg(t, 0.0, PLATE[0][0])) * (1.0 - _ease(_seg(t, PLATE[5][0], PLATE_T)))
+		_solve("L", Rig.mix_x(on_gun, edge, k), POLE_L.lerp(Vector3(-0.9, -0.6, 0.15), k), Rig.mix_pose(KP["L"], HOLD_PLATE, k), k)
+		_plate.visible = t > PLATE[0][0] and t < PLATE_AT + 0.03
+		_plate.transform = x
+	elif _over > 0.0:
+		# (flat on the edge, fingers over it)
+		var inv_c := cam.global_transform.affine_inverse()
+		var fw := cam.global_transform.basis.z
+		fw = -Vector3(fw.x, 0, fw.z).normalized()
+		var on := Rig.hand_frame(inv_c.basis * (fw + Vector3(0, -0.1, 0)), inv_c.basis * Vector3(0, -1, -0.05), inv_c * (ledge - fw * 0.07 + Vector3(0, 0.035, 0)))
+		_solve("L", Rig.mix_x(rm * (K["grip"]["L"] as Transform3D), on, ov), POLE_L.lerp(Vector3(-1, -0.3, 0.2), ov), Rig.mix_pose(KP["L"], Rig.CURL_OPEN, ov), ov)
 	elif _cancel >= 0.0:
 		_holds = 0.0
 		_solve("L", rm * Rig.mix_x(_out_from, K["grip"]["L"], _ease(_seg(_cancel, 0.0, 0.22))), POLE_L, KP["L"], ls)
 	else:
 		_solve("L", rm * (K["grip"]["L"] as Transform3D).translated(Vector3(0, 0, K["travel"] * K["scale"] * _pump)), POLE_L, KP["L"], ls)
+	if _plate and _plating < 0.0:
+		_plate.visible = false
+	if _knife and (_hit < 0.0 or _hit_kind != "stab"):
+		_knife.visible = false
 	if parts["mag"]:
 		parts["mag"].visible = mag_show
 	K["spare"].visible = spare_show

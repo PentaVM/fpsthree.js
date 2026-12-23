@@ -32,6 +32,9 @@ var _heart_t := 0.0
 
 func _ready() -> void:
 	I = self
+	for i in AudioServer.bus_count: # (another map: none of the last one's echoes)
+		while AudioServer.get_bus_effect_count(i) > 0:
+			AudioServer.remove_bus_effect(i, 0)
 	for b in ["Storm", "World", "Hands"]:
 		if AudioServer.get_bus_index(b) < 0:
 			AudioServer.add_bus()
@@ -75,6 +78,34 @@ func _ready() -> void:
 	add_child(_bed)
 	_bed.play()
 
+## In a migrated map: its own air in place of the storm, and as much echo as there is roof overhead.
+var site: Site
+var _echo: Array[AudioEffectReverb] = []
+func walls(in_site: Site) -> void:
+	site = in_site
+	_bed.stream = _streams["woods" if site.kind["sound"] == "out" else "hollow"][0]
+	_bed.play()
+	for b in ["World", "Hands"]:
+		var r := AudioEffectReverb.new()
+		r.room_size = 0.42
+		r.damping = 0.55
+		r.spread = 0.9
+		r.hipass = 0.12
+		r.predelay_msec = 18.0
+		r.predelay_feedback = 0.12
+		r.wet = 0.24 if b == "World" else 0.15
+		_echo.append(r)
+		AudioServer.add_bus_effect(AudioServer.get_bus_index(b), r)
+
+func _in_site(dt: float) -> void:
+	var out: bool = site.kind["sound"] == "out"
+	var open := clampf(openness, 0.0, 1.0) if out else 0.0
+	_bed_lp.cutoff_hz = lerpf(_bed_lp.cutoff_hz, 600.0 + 19900.0 * open * open if out else 20500.0, minf(1.0, dt * 4.0))
+	_bed.volume_db = lerpf(_bed.volume_db, (-12.0 - (1.0 - open) * 7.0 if out else -13.0) - minf(_duck, 1.0) * 5.0, minf(1.0, dt * 4.0))
+	for i in _echo.size():
+		_echo[i].wet = lerpf(_echo[i].wet, (0.24 if i == 0 else 0.15) * (1.0 - open * 0.72), minf(1.0, dt * 4.0))
+		_echo[i].room_size = lerpf(0.42 if not out else 0.26, 0.85, open)
+
 static func volume(k: float) -> void:
 	AudioServer.set_bus_volume_db(0, linear_to_db(maxf(k, 0.0001)))
 
@@ -113,7 +144,7 @@ static func at(name: String, pos: Vector3, db := 0.0, pitch := 1.0, ref := 6.0, 
 	if vol < -52.0:
 		return
 	# a wall between takes the edge off it
-	var hidden := d > 3.0 and not Phys.ray(cam, cam.global_position, pos + (cam.global_position - pos).normalized() * 0.4, Phys.SOLID).is_empty()
+	var hidden := d > 3.0 and not Phys.ray(cam, cam.global_position, pos + (cam.global_position - pos).normalized() * 0.4, Phys.walls).is_empty()
 	var go := func() -> void:
 		var p: AudioStreamPlayer3D = null
 		for k in VOICES: # a free voice, or the oldest
@@ -145,7 +176,7 @@ static func own_shot(id: String, quiet := false) -> void:
 		ui("own_shot", -2.0 if id == "ar15" else lerpf(-4.5, 0.5, big), randf_range(0.97, 1.03) * (1.0 if id == "ar15" else lerpf(1.16, 0.82, big)))
 		return
 	ui("shot_" + ("m4a1" if id == "ar15" else id), 2.0, randf_range(0.97, 1.03))
-	ui("tail_yard", -13.0, randf_range(0.92, 1.05))
+	ui("tail_yard", -13.0 if not Fx.site else -21.0, randf_range(0.92, 1.05))
 	I._duck = 1.0
 
 ## A soldier's shot: the recording for about that far, and quieter on.
@@ -175,12 +206,18 @@ static func thunder(dist: float) -> void:
 
 static func step(pos: Vector3, running: bool, loud := 1.0, own := false) -> void:
 	var n := "run_step" if running else "step"
+	if I and I.site: # (dry, each floor by its own sound)
+		n = {"wood": "step_wood", "earth": "step_earth"}.get(I.site.under(pos), "step_dry")
+		loud *= 1.5 if running else 1.0
 	at(n, pos, linear_to_db(maxf(0.05, loud)) - (7.0 if own else 3.0), randf_range(0.92, 1.1), 2.2, 30.0)
 	if own and randf() < 0.45:
 		ui("rattle", -20.0 + (6.0 if running else 0.0), randf_range(0.9, 1.1))
 
 func _process(dt: float) -> void:
 	_duck = maxf(0.0, _duck - dt * 1.6)
+	if site:
+		_in_site(dt)
+		return
 	var open := clampf(openness, 0.0, 1.0)
 	_bed_lp.cutoff_hz = lerpf(_bed_lp.cutoff_hz, 700.0 + 19800.0 * open * open if rain else 420.0, minf(1.0, dt * 5.0))
 	_bed.volume_db = lerpf(_bed.volume_db, (-3.0 if rain else -15.0) - (1.0 - open) * 5.0 + swell * 4.0 - minf(_duck, 1.0) * 5.0, minf(1.0, dt * 6.0))

@@ -29,6 +29,10 @@ static func add(l: Light3D, from := FROM) -> void:
 	if l is OmniLight3D: # (not the maps made for the floods and the sun: tools/shade.gd)
 		l.shadow_caster_mask = Weather.CASTERS
 
+static func drop() -> void:
+	_all.clear()
+	k = 1.0
+
 static func own(l: Light3D) -> Color:
 	for e: Array in _all:
 		if is_same(e[0], l):

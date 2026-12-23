@@ -75,7 +75,8 @@ static func reward_name(c: Dictionary) -> String:
 ## The end of a game: { game, best, beat, games }.
 static func save_game(g: Dictionary) -> Dictionary:
 	var b: Dictionary = P["best"]
-	var now := {"wave": g["wave"], "kills": g["kills"], "headshots": g["headshots"], "time": roundi(g["time"])}
+	var way: String = "round" if g.has("round") else "wave"
+	var now := {way: g[way], "kills": g["kills"], "headshots": g["headshots"], "time": roundi(g["time"])}
 	if g["shots"] >= 30:
 		now["acc"] = roundi(float(g["hits"]) / g["shots"] * 100.0)
 	var first := not b.has("games")

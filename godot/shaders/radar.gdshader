@@ -7,13 +7,13 @@ uniform vec2 at = vec2(0.0);
 uniform float turn = 0.0;
 uniform float look = 0.0;
 uniform float px = 150.0;
-const float RANGE = 42.0;
+uniform float range = 42.0;
 
 void fragment() {
 	vec2 q = UV * 2.0 - 1.0;
 	float r = length(q);
 	float aa = 2.0 / px;
-	vec2 m = q * RANGE;
+	vec2 m = q * range;
 	float c = cos(turn), s = sin(turn);
 	vec2 w = at + vec2(m.x * c + m.y * s, -m.x * s + m.y * c);
 	vec4 wall = texture(walls, (w - area.xy) / area.zw);

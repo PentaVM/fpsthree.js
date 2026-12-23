@@ -1,0 +1,436 @@
+class_name Site
+extends Node3D
+## A migrated map (tools/bake_map.gd), as the game asks things of the ground it is on. What stands still
+## has its light baked on it; what moves takes it from the air (its LightmapGI) and from the lamps; and
+## whoever walks goes by its mesh of ways, floors and stairs and all.
+
+## least: the light there is where none was baked, so that the dark is dark and not a hole
+## ev: its middle, how far it may open and close from there, the light (log2) at which it does neither, how
+## much of a difference it follows, and (the lighter renderer) how far above it the light is written
+## rooms, dim: boxes lit by lamps (x z, half sizes, top) and how many stops less they are shown at
+const KINDS := {
+	"hospital": {"name": "Hospital Old Wenderley", "what": "Un psiquiátrico abandonado de dos plantas, casi a oscuras", "file": "res://maps/hospital/map.scn", "ev": [-1.6, 0.8, 1.6, -4.2], "sky": Color(0, 0, 0), "least": Color(0.07, 0.085, 0.095), "sound": "in"},
+	"forest": {"name": "Casa del bosque", "what": "Una casa de dos plantas entre abetos, de noche, con luz en las ventanas", "file": "res://maps/forest/map.scn", "ev": [-5.0, 0.8, 2.2, -1.0, 0.35, 1.6], "dim": 3.6,
+		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.02, 0.026, 0.032), "sound": "out", "night": true, "fog": [Color(0.017, 0.024, 0.032), 0.012]},
+}
+
+static func file_of(place: String) -> String:
+	return KINDS[place]["file"] if KINDS.has(place) else "res://world/world.scn"
+
+static func called(place: String) -> String:
+	return KINDS[place]["name"] if KINDS.has(place) else "Puerto de contenedores"
+
+var kind := {}
+var spawn := {"pos": Vector3.ZERO, "yaw": 0.0}
+var solids: Array = []
+var loose: Array = []
+var lamp_list: Array = []
+var box := AABB()
+var foes: Array = []
+var spots := PackedVector3Array() # places one can stand at and walk to
+var _map: RID
+var _ax: Array = [] # the places along each way at which the air's light is known
+var _air := PackedVector3Array()
+var _lamps: Array[Light3D] = []
+
+## (shaders/map/rooms.gdshaderinc, the same)
+func dim_at(p: Vector3) -> float:
+	var d := 1e5
+	for b: Array in kind["rooms"]:
+		d = minf(d, maxf(maxf(absf(p.x - b[0]) - b[2], absf(p.z - b[1]) - b[3]), p.y - b[4]))
+	return pow(2.0, -float(kind["dim"]) * (1.0 if d < 0.0 else 0.4 * (1.0 - smoothstep(0.0, 4.0, d))))
+
+func prepare() -> void:
+	kind = KINDS[get_meta("id")]
+	get_tree().node_added.connect(_joins) # (whatever comes to be here takes its light from the air)
+	box = get_meta("box")
+	for f in get_meta("foes"):
+		foes.append(Vector3(f[0], f[1], f[2]))
+	var a: Dictionary = get_meta("air")
+	_ax = a["ax"]
+	_air = a["l"]
+	var dim: Color = kind["least"]
+	if kind.has("dim"):
+		var X: PackedFloat32Array = _ax[0]
+		var Y: PackedFloat32Array = _ax[1]
+		var Z: PackedFloat32Array = _ax[2]
+		var by := PackedFloat32Array()
+		by.resize(_air.size())
+		var i := 0
+		for x in X:
+			for y in Y:
+				for z in Z:
+					by[i] = dim_at(Vector3(x, y, z))
+					i += 1
+		for k in _air.size():
+			_air[k] *= by[k]
+		_sh(func(sh: PackedColorArray) -> void:
+			for k in sh.size():
+				sh[k] *= by[k / 9])
+	_sh(func(sh: PackedColorArray) -> void:
+		for i in range(0, sh.size(), 9):
+			sh[i] += dim / 0.282095)
+	_map = get_world_3d().navigation_map
+	print("map: air ", Time.get_ticks_msec())
+	NavigationServer3D.map_set_cell_size(_map, 0.1)
+	NavigationServer3D.map_set_cell_height(_map, 0.05)
+	var s: Array = get_meta("start")[0]
+	spawn = {"pos": floor_at(Vector3(s[0], s[1], s[2])), "yaw": float(s[3])}
+	var maps := {}
+	for k: String in get_meta("light"):
+		var im: Array[Image] = []
+		im.assign(get_meta("light")[k])
+		if not im.is_empty():
+			maps[k] = Texture2DArray.new()
+			(maps[k] as Texture2DArray).create_from_images(im)
+	set_meta("light", {})
+	var done := {}
+	for g: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		var mi := g as MeshInstance3D
+		var me: Mesh = mi.mesh if mi else (g as MultiMeshInstance3D).multimesh.mesh
+		for i in me.get_surface_count():
+			var m := (mi.get_active_material(i) if mi else me.surface_get_material(i)) as ShaderMaterial
+			if m and not done.has(m):
+				done[m] = true
+				m.set_shader_parameter("l_least", Vector3(dim.r, dim.g, dim.b))
+				if kind.has("dim"):
+					m.set_shader_parameter("l_dim", kind["dim"])
+					m.set_shader_parameter("l_box", kind["rooms"].map(func(b: Array) -> Vector4: return Vector4(b[0], b[1], b[2], b[3])))
+					m.set_shader_parameter("l_top", Vector3(kind["rooms"][0][4], kind["rooms"][1][4], kind["rooms"][2][4]))
+				for k: String in maps:
+					m.set_shader_parameter("l_" + k, maps[k])
+	for l: Light3D in find_children("*", "Light3D", false, false):
+		if kind.has("dim"):
+			l.light_energy *= dim_at(l.global_position)
+		Weigh.add(l)
+		_lamps.append(l)
+	_mirrors()
+
+## The rooms as polished things see them, each drawn once.
+func _mirrors() -> void:
+	if OS.get_cmdline_user_args().has("--noprobes"):
+		return
+	for m in get_meta("mirrors"):
+		var p := ReflectionProbe.new()
+		var at := Vector3(m["at"][0], m["at"][1], m["at"][2])
+		p.size = Vector3(9, 4.4, 9)
+		p.max_distance = 30.0
+		p.interior = true
+		p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		p.box_projection = true
+		p.update_mode = ReflectionProbe.UPDATE_ONCE
+		p.cull_mask = 1
+		p.blend_distance = 1.0
+		# (as wide as its room, as far as the walls let one see from there)
+		var lo := at
+		var hi := at
+		for w: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.UP, Vector3.DOWN, Vector3.BACK, Vector3.FORWARD]:
+			var h := Phys.ray(self, at, at + w * 9.0, Phys.WORLD)
+			var e: Vector3 = h["position"] if not h.is_empty() else at + w * 9.0
+			lo = lo.min(e)
+			hi = hi.max(e)
+		p.size = (hi - lo).max(Vector3.ONE) + Vector3.ONE * 0.3
+		p.position = (lo + hi) * 0.5
+		p.origin_offset = at - p.position
+		add_child(p)
+
+func _joins(n: Node) -> void:
+	if n is MeshInstance3D:
+		n.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+
+## The light in the air by the lighter renderer's weight (main.gd _expose), as its lamps have it.
+func weigh(k: float) -> void:
+	_sh(func(sh: PackedColorArray) -> void:
+		for i in sh.size():
+			sh[i] *= k)
+
+func _sh(what: Callable) -> void:
+	var g: LightmapGIData = (get_node("Air") as LightmapGI).light_data
+	var d: Dictionary = g.get("probe_data")
+	var sh: PackedColorArray = d["sh"]
+	what.call(sh)
+	d["sh"] = sh
+	g.set("probe_data", d)
+
+func floor_at(p: Vector3) -> Vector3:
+	var h := Phys.ray(self, p + Vector3(0, 0.4, 0), p - Vector3(0, 4, 0), Phys.HULL)
+	return (h["position"] as Vector3) + Vector3(0, 0.02, 0) if not h.is_empty() else p
+
+## What the floor at p is made of.
+func under(p: Vector3) -> String:
+	return made(Phys.ray(self, p + Vector3(0, 0.3, 0), p - Vector3(0, 0.6, 0), Phys.WORLD))
+
+## What a ray met is made of ("" if nothing says).
+static func made(h: Dictionary) -> String:
+	var b := h.get("collider") as CollisionObject3D
+	if b == null or not h.has("shape") or h["shape"] < 0:
+		return ""
+	var o: Object = b.shape_owner_get_owner(b.shape_find_owner(h["shape"]))
+	return String(o.get_meta("of", "")) if o else ""
+
+## Is there a roof over p?
+func roofed(p: Vector3) -> bool:
+	return not Phys.ray(self, p, p + Vector3(0, 9, 0), Phys.WORLD).is_empty()
+
+var _ready_ways := false
+func ready_ways() -> bool: # (they are put together on another thread)
+	if not _ready_ways and NavigationServer3D.map_get_iteration_id(_map) > 0:
+		_ready_ways = near(spawn["pos"]).distance_to(spawn["pos"]) < 4.0
+	return _ready_ways
+
+func near(p: Vector3) -> Vector3:
+	return NavigationServer3D.map_get_closest_point(_map, p)
+
+func free_at(p: Vector3) -> bool:
+	var q := near(p)
+	return Vector2(q.x - p.x, q.z - p.z).length() < 0.35 and absf(q.y - p.y) < 1.2
+
+## A way from one place to another, or empty if there is none.
+var _ask := NavigationPathQueryParameters3D.new()
+var _told := NavigationPathQueryResult3D.new()
+func path(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var end := near(to)
+	_ask.map = _map
+	_ask.start_position = near(from)
+	_ask.target_position = end
+	_ask.path_search_max_polygons = 0 # (a long way through a wood goes over thousands of them)
+	NavigationServer3D.query_path(_ask, _told)
+	var w := _told.path
+	if w.size() < 2 or w[w.size() - 1].distance_to(end) > 0.8:
+		return PackedVector3Array()
+	return w
+
+## Doorways that can be shut to whoever goes by the ways: each a strip cut out of them, a region of its own that is
+## there or not. gates: [middle of its foot, the way through it, half its width]
+func gates(list: Array) -> Array[NavigationRegion3D]:
+	var ways := get_node("Ways") as NavigationRegion3D
+	var nm := ways.navigation_mesh
+	var v := Array(nm.vertices)
+	var at := {}
+	for i in v.size():
+		at[Vector3i((v[i] as Vector3) * 1000.0)] = i
+	var add := func(p: Vector3) -> int:
+		var k := Vector3i(p * 1000.0)
+		if not at.has(k):
+			at[k] = v.size()
+			v.append(p)
+		return at[k]
+	var polys := []
+	for i in nm.get_polygon_count():
+		polys.append(Array(nm.get_polygon(i)))
+	const H := 0.13
+	var strips := []
+	for g: Array in list:
+		var o: Vector3 = ways.global_transform.affine_inverse() * (g[0] as Vector3)
+		var n: Vector3 = g[1]
+		var sd := Vector3(-n.z, 0, n.x)
+		for off: float in [-H, H]:
+			var out := []
+			for q: Array in polys:
+				# where its outline goes over the line
+				var a := []
+				var b := []
+				var cross := []
+				for i in q.size():
+					var p: Vector3 = v[q[i]]
+					var r: Vector3 = v[q[(i + 1) % q.size()]]
+					var sp := (p - o).dot(n) - off
+					var sr := (r - o).dot(n) - off
+					if absf(sp) < 1e-4:
+						a.append(q[i])
+						b.append(q[i])
+						cross.append(p)
+						continue
+					(a if sp < 0.0 else b).append(q[i])
+					if sp * sr < 0.0 and absf(sr) >= 1e-4:
+						# (the same point from either side of the edge)
+						var x: Vector3 = p.lerp(r, sp / (sp - sr)) if q[i] < q[(i + 1) % q.size()] else r.lerp(p, sr / (sr - sp))
+						var k: int = add.call(x)
+						a.append(k)
+						b.append(k)
+						cross.append(x)
+				if cross.size() < 2 or a.size() < 3 or b.size() < 3 or cross.all(func(c: Vector3) -> bool: return absf((c - o).dot(sd)) > float(g[2]) + 0.15) or absf((cross[0] as Vector3).y - o.y) > 1.2:
+					out.append(q)
+				else:
+					out.append(a)
+					out.append(b)
+			polys = out
+		var strip := []
+		polys = polys.filter(func(q: Array) -> bool:
+			var c := Vector3.ZERO
+			for i: int in q:
+				c += v[i] / q.size()
+			if absf((c - o).dot(n)) < H and absf((c - o).dot(sd)) < float(g[2]) + 0.15 and absf(c.y - o.y) < 1.2:
+				strip.append(q)
+				return false
+			return true)
+		strips.append(strip)
+	var make := func(ps: Array) -> NavigationMesh:
+		var m := NavigationMesh.new()
+		m.cell_size = nm.cell_size
+		m.cell_height = nm.cell_height
+		m.vertices = PackedVector3Array(v)
+		for q: Array in ps:
+			m.add_polygon(PackedInt32Array(q))
+		return m
+	set_meta("ways", nm) # (the radar's plan is drawn from the whole)
+	ways.navigation_mesh = make.call(polys)
+	var o: Array[NavigationRegion3D] = []
+	for s: Array in strips:
+		var r := NavigationRegion3D.new()
+		r.navigation_mesh = make.call(s)
+		add_child(r)
+		r.global_transform = ways.global_transform
+		o.append(r)
+	return o
+
+## A window broken in: the glass, the bars and the blinds that stand within `b` are taken out, of what is seen and of what
+## stops anything. (Walls, their mouldings and the curtains stay.)
+func open_up(b: AABB) -> void:
+	var out := func(t: Transform3D, p: Vector3, q: Vector3, r: Vector3) -> bool:
+		return b.has_point(t * ((p + q + r) / 3.0))
+	for n: MeshInstance3D in get_node("Still").find_children("*", "MeshInstance3D", true, false):
+		var of := String(n.name)
+		var plain := of.begins_with("@") # (what only casts a shadow, or is of glass, put together)
+		if not (plain or of.begins_with("MI_Window")) or n.mesh == null or not (n.global_transform * n.mesh.get_aabb()).intersects(b):
+			continue
+		var m := ArrayMesh.new()
+		var cut := false
+		for s in n.mesh.get_surface_count():
+			var a := n.mesh.surface_get_arrays(s)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var i: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+			var keep := PackedInt32Array()
+			for k in range(0, i.size(), 3):
+				if not out.call(n.global_transform, v[i[k]], v[i[k + 1]], v[i[k + 2]]):
+					keep.append_array([i[k], i[k + 1], i[k + 2]])
+			cut = cut or keep.size() < i.size()
+			if keep.is_empty():
+				continue
+			a[Mesh.ARRAY_INDEX] = keep
+			var f := (n.mesh as ArrayMesh).surface_get_format(s) if n.mesh is ArrayMesh else 0
+			m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, f & ~((1 << Mesh.ARRAY_FORMAT_CUSTOM_BASE) - 1) | (f & Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES))
+			m.surface_set_material(m.get_surface_count() - 1, n.mesh.surface_get_material(s))
+		if cut:
+			m.lightmap_size_hint = n.mesh.lightmap_size_hint
+			n.mesh = m
+	for cs: CollisionShape3D in find_children("*", "CollisionShape3D", true, false):
+		if cs.shape is ConcavePolygonShape3D:
+			var of := String(cs.get_meta("of", ""))
+			if of != "" and of != "glass" and of != "wood" and of != "plastic" and of != "metal":
+				continue
+			var f := (cs.shape as ConcavePolygonShape3D).get_faces()
+			var keep := PackedVector3Array()
+			for k in range(0, f.size(), 3):
+				if not out.call(cs.global_transform, f[k], f[k + 1], f[k + 2]):
+					keep.append_array([f[k], f[k + 1], f[k + 2]])
+			if keep.size() < f.size():
+				var c := ConcavePolygonShape3D.new()
+				c.backface_collision = (cs.shape as ConcavePolygonShape3D).backface_collision
+				c.set_faces(keep)
+				cs.shape = c
+		elif cs.shape is ConvexPolygonShape3D:
+			var pts := (cs.shape as ConvexPolygonShape3D).points
+			if pts.is_empty():
+				continue
+			var box := AABB(cs.global_transform * pts[0], Vector3.ZERO)
+			for p in pts:
+				box = box.expand(cs.global_transform * p)
+			if b.has_point(box.get_center()) and b.grow(0.12).encloses(box):
+				cs.disabled = true
+
+static func length(w: PackedVector3Array) -> float:
+	var s := 0.0
+	for i in range(1, w.size()):
+		s += w[i].distance_to(w[i - 1])
+	return s
+
+## Somewhere one can walk to: found once, all through the map.
+func places() -> PackedVector3Array:
+	if spots.is_empty() and ready_ways():
+		var tries := 0
+		while spots.size() < 260 and tries < 1600:
+			tries += 1
+			var p := NavigationServer3D.map_get_random_point(_map, 1, true)
+			var far := true
+			for q in spots:
+				if q.distance_squared_to(p) < 1.7:
+					far = false
+					break
+			if far and not path(spawn["pos"], p).is_empty():
+				spots.append(p)
+	return spots
+
+## The light in the air at p (linear, before the camera's weight).
+func light_at(p: Vector3) -> Color:
+	var i := Vector3i.ZERO
+	var f := Vector3.ZERO
+	for w in 3:
+		var g: PackedFloat32Array = _ax[w]
+		i[w] = clampi(g.bsearch(p[w], false) - 1, 0, g.size() - 2)
+		f[w] = clampf((p[w] - g[i[w]]) / (g[i[w] + 1] - g[i[w]]), 0.0, 1.0)
+	var n := Vector3i(_ax[0].size(), _ax[1].size(), _ax[2].size())
+	var s := Vector3.ZERO
+	for c in 8:
+		var o := Vector3i(c & 1, c >> 1 & 1, c >> 2)
+		var j := i + o
+		var w := (f.x if o.x else 1.0 - f.x) * (f.y if o.y else 1.0 - f.y) * (f.z if o.z else 1.0 - f.z)
+		s += _air[(j.x * n.y + j.y) * n.z + j.z] * w
+	return Color(s.x, s.y, s.z) + (kind["least"] as Color)
+
+## The plan of the floor at height y, for the radar: [picture, x0 z0 width depth]. Drawn once from the ways.
+const PX := 0.2
+var _plans := {}
+func plan(y: float) -> Array:
+	var k := roundi(y / 1.5)
+	if _plans.has(k):
+		return _plans[k]
+	var nm: NavigationMesh = get_meta("ways", (get_node("Ways") as NavigationRegion3D).navigation_mesh)
+	var v := nm.vertices
+	var w := ceili(box.size.x / PX)
+	var h := ceili(box.size.z / PX)
+	var on := PackedByteArray()
+	on.resize(w * h)
+	for i in nm.get_polygon_count():
+		var q := nm.get_polygon(i)
+		for t in range(1, q.size() - 1):
+			var a := v[q[0]]
+			var b := v[q[t]]
+			var c := v[q[t + 1]]
+			if absf(minf(a.y, minf(b.y, c.y)) - y) > 1.6 and absf(maxf(a.y, maxf(b.y, c.y)) - y) > 1.6:
+				continue
+			var A := Vector2(a.x - box.position.x, a.z - box.position.z) / PX
+			var B := Vector2(b.x - box.position.x, b.z - box.position.z) / PX
+			var C := Vector2(c.x - box.position.x, c.z - box.position.z) / PX
+			for j in range(maxi(0, floori(minf(A.y, minf(B.y, C.y)))), mini(h - 1, ceili(maxf(A.y, maxf(B.y, C.y)))) + 1):
+				var x0 := INF
+				var x1 := -INF
+				for e: Array in [[A, B], [B, C], [C, A]]:
+					var p: Vector2 = e[0]
+					var r: Vector2 = e[1]
+					if absf(r.y - p.y) < 1e-6:
+						continue
+					var f := (j + 0.5 - p.y) / (r.y - p.y)
+					if f >= 0.0 and f <= 1.0:
+						x0 = minf(x0, lerpf(p.x, r.x, f))
+						x1 = maxf(x1, lerpf(p.x, r.x, f))
+				for x in range(maxi(0, floori(x0)) if x0 < INF else 1, (mini(w - 1, floori(x1)) + 1) if x0 < INF else 1):
+					on[j * w + x] = 1
+	var img := Image.create(w, h, true, Image.FORMAT_RGBA8)
+	img.fill(Color8(120, 128, 124, 0))
+	for j in range(1, h - 1): # (what cannot be walked on, near what can: the walls)
+		for i in range(1, w - 1):
+			if on[j * w + i]:
+				continue
+			var by := false
+			var close := false
+			for d in range(1, 4):
+				var got := on[maxi(j - d, 0) * w + i] + on[mini(j + d, h - 1) * w + i] + on[j * w + maxi(i - d, 0)] + on[j * w + mini(i + d, w - 1)] > 0
+				close = close or got
+				if d == 1:
+					by = got
+			if close:
+				img.set_pixel(i, j, Color8(196, 204, 196, 235) if by else Color8(120, 128, 124, 150))
+	img.generate_mipmaps()
+	_plans[k] = [ImageTexture.create_from_image(img), Vector4(box.position.x, box.position.z, w * PX, h * PX)]
+	return _plans[k]

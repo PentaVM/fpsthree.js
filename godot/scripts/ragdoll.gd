@@ -138,21 +138,25 @@ func _init(rig: Rig, arm_l: Rig.Arm, arm_r: Rig.Arm, host: Node, vel := Vector3.
 		_join(up[s], fo[s], el[s], rd.call(arms[s].E, arms[s].H), JOINTS["elbow"], 7.0)
 
 func _join(p: Part, c: Part, w: Vector3, t: Vector3, spec: Dictionary, tone: float, side_off := 0.0) -> void:
+	var j := tie(p.rb, Transform3D(Basis(p.q), p.pos), c.rb, Transform3D(Basis(c.q), c.pos), w, t, spec, tone, side_off)
+	_joints.append(j)
+	_tone.append([j, tone])
+
+## Two bodies, each turned from its rest pose as its transform says, joined at w: t the way the limb points at rest.
+static func tie(p: RigidBody3D, px: Transform3D, c: RigidBody3D, cx: Transform3D, w: Vector3, t: Vector3, spec: Dictionary, tone: float, side_off := 0.0) -> RID:
 	var fl: Array = spec["flex"]
 	var sd: Array = spec["side"]
 	var a := t.cross(fl[0]).normalized() # the hinge: turns t toward flex
 	var tw := (t - a * a.dot(t)).normalized()
-	var b := a.cross(tw).normalized() # (x = tw, y = a, z = tw x a = -b)
 	var z := tw.cross(a)
 	var frame := Basis(tw, a, z)
 	var side_sign := signf(z.cross(tw).dot(sd[0]))
 	if side_sign == 0.0:
 		side_sign = 1.0
-	var _b := b
 	var j := PhysicsServer3D.joint_create()
-	var la := Transform3D(frame, p.q.inverse() * (w - p.pos))
-	var lb := Transform3D(frame, c.q.inverse() * (w - c.pos))
-	PhysicsServer3D.joint_make_generic_6dof(j, p.rb.get_rid(), la, c.rb.get_rid(), lb)
+	var la := Transform3D(frame, px.affine_inverse() * w)
+	var lb := Transform3D(frame, cx.affine_inverse() * w)
+	PhysicsServer3D.joint_make_generic_6dof(j, p.get_rid(), la, c.get_rid(), lb)
 	PhysicsServer3D.joint_disable_collisions_between_bodies(j, true)
 	var lim := func(ax: int, lo: float, hi: float) -> void:
 		# (Godot measures the first body against the second: the range is mirrored)
@@ -173,8 +177,7 @@ func _join(p: Part, c: Part, w: Vector3, t: Vector3, spec: Dictionary, tone: flo
 		lim.call(Vector3.AXIS_Z, s0, s1)
 	else:
 		lim.call(Vector3.AXIS_Z, -s1, -s0)
-	_joints.append(j)
-	_tone.append([j, tone])
+	return j
 
 ## The muscles letting go: call every physics step or frame.
 func relax(dt: float) -> void:

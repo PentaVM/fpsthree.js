@@ -4,14 +4,14 @@ extends CanvasLayer
 ## time. All of them together, on the first frame, was minutes of a dead screen on a phone, and
 ## nothing to tell it from a game that has hung.
 
-const FILES := ["res://world/world.scn", "res://assets/character.glb", "res://assets/soldier.glb", "res://assets/fp_arms.glb", "res://assets/shades.res",
+var FILES := [Site.file_of(Settings.place()), "res://assets/character.glb", "res://assets/soldier.glb", "res://assets/fp_arms.glb", "res://assets/shades.res",
 	"res://assets/guns/ar15.glb", "res://assets/guns/g18.glb", "res://assets/frag.glb", "res://assets/smoke.glb", "res://main.tscn"]
 const BACK := Color(0.02, 0.016, 0.012)
 
 var _view: Control
 var _far := 0.0 # 0..1
 var _shown := 0.0
-var _what := "Cargando el puerto"
+var _what := "Cargando: " + Site.called(Settings.place())
 var _held := [] # (what is loaded stays loaded until the game holds it)
 var _t0 := Time.get_ticks_msec()
 var _still := 0 # frames since the last step
@@ -26,7 +26,7 @@ func _ready() -> void:
 	var a := OS.get_cmdline_user_args()
 	for x in a:
 		_told = _told or x.begins_with("--boot")
-		if (x.begins_with("--shot") or x.begins_with("--test")) and not a.has("--boot"): # (checks: straight in)
+		if (x.begins_with("--shot") or x.begins_with("--test")) and not a.has("--boot") and not Settings.again: # (checks: straight in)
 			get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 			return
 	_font = Hud._font("inter", 500)
@@ -86,8 +86,8 @@ func _run() -> void:
 			_far = (i + (part[0] if part.size() > 0 else 0.0)) / FILES.size() * 0.4
 			await get_tree().process_frame
 		_held.append(ResourceLoader.load_threaded_get(FILES[i]))
-		_say("Cargando el puerto", (i + 1.0) / FILES.size() * 0.4)
-	_say("Montando el puerto", 0.42)
+		_say("Cargando: " + Site.called(Settings.place()), (i + 1.0) / FILES.size() * 0.4)
+	_say("Montando el escenario", 0.42)
 	await _frame()
 	var vp := get_viewport()
 	vp.disable_3d = true
@@ -113,8 +113,9 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 	var was := get_tree().paused
 	get_tree().paused = true
 	var mirror: SubViewport = main.mirror
-	var mm := mirror.render_target_update_mode
-	mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var mm := mirror.render_target_update_mode if mirror else 0
+	if mirror:
+		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var steps := {} # what a drawing needs that no other did -> the things that need it
 	var lights := []
 	for n in main.find_children("*", "VisualInstance3D", true, false):
@@ -147,7 +148,8 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 		for l: Variant in lights:
 			if is_instance_valid(l):
 				l.visible = true
-		mirror.render_target_update_mode = mm
+		if mirror:
+			mirror.render_target_update_mode = mm
 		vp.disable_3d = false
 		get_tree().paused = was
 	_say("Preparando la imagen", 0.44)
@@ -159,7 +161,8 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 		await _frame()
 	# (the wet ground's mirror from here on: every material is another program there, and all of
 	# them on one frame at the end was the longest stop of the start)
-	mirror.render_target_update_mode = mm
+	if mirror:
+		mirror.render_target_update_mode = mm
 	await _frame()
 	var i := 0
 	var at_once := 1
@@ -180,12 +183,12 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 					vp.get_texture().get_image().save_png(x.trim_prefix("--boot=").get_basename() + "_half.png")
 		t = Time.get_ticks_msec() - t
 		at_once = clampi(at_once * 2 if t < 60 else at_once / 2, 1, 16)
-	_say("Encendiendo las farolas", 0.88)
+	_say("Encendiendo las luces", 0.88)
 	for l: Variant in lights:
 		if is_instance_valid(l):
 			l.visible = true
 	await _frame()
-	_say("Mojando el suelo", 0.94)
+	_say("Mojando el suelo" if main.site == null else "Asentando el polvo", 0.94)
 	await _frame()
 	# behind the curtain still: what a fight shows; then the fog fills in, and the eye takes in the light that is really there
 	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)

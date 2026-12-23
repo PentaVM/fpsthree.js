@@ -27,6 +27,10 @@ const GUNS_2 := [["g18", "Glock 18 · 9 mm automática"], ["m9", "Beretta M9 · 
 
 # key: [default, section, label, choices | [min, max, step, format]]
 static var SPEC := {
+	"map": ["puerto", "Escenario", "Mapa", [["puerto", "Puerto de contenedores"], ["hospital", "Hospital Old Wenderley"], ["forest", "Casa del bosque"]]],
+	"mode": ["combate", "Escenario", "Modo de juego", [["combate", "Combate · oleadas de soldados"], ["zombies", "Zombis · dinero, puertas y armas en las paredes"], ["abierto", "Zombis libre · todo el mapa y todo tu arsenal"]]],
+	"level": ["regular", "Escenario", "Dificultad", [["recluta", "Recluta · fallan más y hacen menos daño"], ["regular", "Regular · equilibrada"], ["veterano", "Veterano · precisos y rápidos"], ["realista", "Realista · pocos impactos te tumban"]]],
+	"life": [100, "Escenario", "Tu vida", [[100, "100 · normal"], [200, "200 · resistente"], [300, "300 · duro"], [500, "500 · acorazado"]]],
 	"hour": ["noche", "Escenario", "Hora", [["noche", "Noche"], ["dia", "Día"]]],
 	"weather": ["lluvia", "Escenario", "Clima", [["lluvia", "Tormenta · con lluvia"], ["seco", "Despejado · sin lluvia"]]],
 	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
@@ -74,7 +78,22 @@ static var SPEC := {
 }
 const SECTIONS := ["Escenario", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
 
+static var again := false # (this is not the first ground of this run: what was chosen in the menu counts, not the command line)
+
+## The map to play on: as the command line says, or as it was chosen.
+static func place() -> String:
+	if not again:
+		for a in OS.get_cmdline_user_args():
+			if a.begins_with("--map="):
+				return a.trim_prefix("--map=")
+	if v.has("map"):
+		return v["map"]
+	var d: Variant = read_json(PATH)
+	return d["map"] if d is Dictionary and d.get("map") is String else SPEC["map"][0]
+
 static func boot(mobile: bool) -> void:
+	SPEC["camo"][3].clear()
+	SPEC["reticle"][3].clear()
 	for k in Progress.CAMOS:
 		SPEC["camo"][3].append([k, Progress.CAMOS[k]["name"]])
 	for k in Progress.RETICLES:

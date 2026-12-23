@@ -340,7 +340,7 @@ func _aim_at(p: Vector3) -> void:
 func combat() -> void:
 	Settings.put("view", 0)
 	P.third = 0.0
-	var e := G.debug_spawn(30, -4.6)
+	var e: Enemy = G.debug_spawn(30, -4.6)
 	e.frozen = true
 	await frames(30)
 	say("soldier", e.global_position, "alive", e.alive, e.hp)
@@ -363,14 +363,36 @@ func combat() -> void:
 		say("falls", e.dying, e.body.body_pos(), "bodies %s" % [get_tree().get_nodes_in_group("x").size()])
 	say("result", G.stat)
 
-## A whole fight with the player standing: do they come, see, shoot, take cover?
+## A whole fight with the player standing: do they come, see, shoot, take cover, and by what means?
 func waves() -> void:
 	G.held_back = false
 	G.between = 0.1
 	var modes := {}
-	for t in 40:
-		await frames(60)
+	var did := {"over": 0, "slide": 0, "reload": 0, "butt": 0, "run": 0, "kneel": 0, "lean": 0}
+	var was := {}
+	var far := 0.0
+	for t in int(main.args.get("n", "40")):
+		for f in 60:
+			await frames(1)
+			for e in G.enemies:
+				var now := [e.alive and e.over_t >= 0.0, e.alive and e.slid >= 0.0, e.alive and e.reload_t >= 0.0, e.alive and e.hit_t >= 0.0, e.alive and e.running, e.alive and e.kneels and e.crouch > 0.5, e.alive and absf(e.lean) > 0.5]
+				var last: Array = was.get(e, [false, false, false, false, false, false, false])
+				var k := 0
+				for q: String in did:
+					if now[k] and not last[k]:
+						did[q] += 1
+						if q == "over":
+							say("over", e.over["from"], "to %s tall %.2f" % [e.over["to"], e.over["tall"]])
+					k += 1
+				was[e] = now
+				if e.alive and G.site:
+					var c: Vector3 = G.site.near(e.global_position)
+					far = maxf(far, Vector2(c.x - e.global_position.x, c.z - e.global_position.z).length())
 		G.hp = 100.0 if G.hp > 0 else G.hp
+		if main.args.has("cull") and t % 6 == 5: # (some of them fall, so the waves go on)
+			for e in G.enemies:
+				if e.alive and randf() < 0.22:
+					G.kill(e, Vector3.INF, Vector3.ZERO, false)
 		for e in G.enemies:
 			if e.alive:
 				modes[e.mode] = modes.get(e.mode, 0) + 1
@@ -378,12 +400,12 @@ func waves() -> void:
 			var l := []
 			for e in G.enemies:
 				if e.alive:
-					l.append("%s d%.0f v%.1f%s" % [e.mode, e.global_position.distance_to(P.global_position), e.speed, " SEES" if e.sees else ""])
+					l.append("%s d%.0f v%.1f%s" % [e.mode, e.global_position.distance_to(P.global_position), Vector2(e.velocity.x, e.velocity.z).length(), " SEES" if e.sees else ""])
 			say("t%d wave %d queue %d" % [t + 1, G.wave, G.queue], l, "hurt %.0f ago" % G.since_hit)
-	say("modes", modes)
+	say("modes", modes, "did %s" % did, "farthest off the ways %.2f" % far)
 
 func nades() -> void:
-	var e := G.debug_spawn(31, -5.5)
+	var e: Enemy = G.debug_spawn(31, -5.5)
 	e.frozen = true
 	await frames(20)
 	P.pitch = 0.05
@@ -549,7 +571,7 @@ func rehearsal() -> void:
 		say("%-7s %s" % [k, "the same" if str(a[k]) == str(b[k]) else "CHANGED %s -> %s" % [a[k], b[k]]])
 
 func nades2() -> void:
-	var e := G.debug_spawn(33, -4.6)
+	var e: Enemy = G.debug_spawn(33, -4.6)
 	e.frozen = true
 	await frames(20)
 	P.pitch = -0.35
@@ -637,7 +659,7 @@ func cpu() -> void:
 		await frames(4)
 		var t0 := Time.get_ticks_usec()
 		for i in 60:
-			G.hp = Game.HP
+			G.hp = G.full_hp
 			await get_tree().process_frame
 			p += Performance.get_monitor(Performance.TIME_PROCESS)
 			f += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
@@ -663,7 +685,7 @@ func strain() -> void:
 		var left := [0, 0, 0]
 		print("== ", what)
 		for i in each:
-			G.hp = Game.HP
+			G.hp = G.full_hp
 			G.mag = maxi(G.mag, 20)
 			var t0 := Time.get_ticks_usec()
 			await get_tree().process_frame
@@ -709,7 +731,7 @@ func strain() -> void:
 		return
 	for i in int(main.args.get("dead", "5")):
 		var q: Vector3 = at.call(3.2 + 1.5 * i, -1.3 if i % 2 else 1.1, 0.0)
-		var e := G.debug_spawn(q.x, q.z)
+		var e: Enemy = G.debug_spawn(q.x, q.z)
 		e.frozen = true
 		foes.append(e)
 	await frames(4)
@@ -1038,7 +1060,7 @@ func fxlook() -> void:
 					await snap("%s%d" % [d, i])
 				main.get_node("Storm").still = true
 			"enemy":
-				var e := G.debug_spawn(P.global_position.x - 7.0, P.global_position.z - 1.0)
+				var e: Enemy = G.debug_spawn(P.global_position.x - 7.0, P.global_position.z - 1.0)
 				e.frozen = true
 				await frames(6)
 				await snap(d)
@@ -1061,7 +1083,7 @@ func looksoldier() -> void:
 		fl.position = Vector3(30, 0, -4.6)
 		main.add_child(fl)
 	for d in String(main.args.get("do", "frozen")).split(","):
-		var e := G.debug_spawn(30, -4.6)
+		var e: Enemy = G.debug_spawn(30, -4.6)
 		e.frozen = d != "hunt"
 		var n := 3
 		if d == "die":
@@ -1118,7 +1140,7 @@ func lookui() -> void:
 				U.toast("Granada de humo")
 				U.damage(P.global_position + Vector3(4, 0, 2), 30.0)
 				U.hit_marker(false, true)
-				var e := G.debug_spawn(P.global_position.x - 12, P.global_position.z + 1)
+				var e: Enemy = G.debug_spawn(P.global_position.x - 12, P.global_position.z + 1)
 				e.frozen = true
 				await frames(6)
 			"pause":
@@ -1144,7 +1166,7 @@ func lookui() -> void:
 ## Rounds into each part of a soldier that is let act: what they do to him after.
 func hurtai() -> void:
 	for part in [["thigh", 1.0], ["forearm", -1.0], ["arm", 1.0]]:
-		var e := G.debug_spawn(20, -4.6)
+		var e: Enemy = G.debug_spawn(20, -4.6)
 		await frames(20)
 		for i in 3:
 			e.wound(part[0], part[1], 18.0)
@@ -1217,7 +1239,12 @@ func robot() -> void:
 			U.firing = false
 			var path := G.find_path(P.global_position, best.global_position if best else Vector3(randf_range(-40, 40), 0, -4))
 			if path.size() > 1:
-				var d := path[mini(2, path.size() - 1)] - Vector2(P.global_position.x, P.global_position.z)
+				var k := mini(2, path.size() - 1)
+				if G.site:
+					k = 1
+					while k < path.size() - 1 and Enemy.flat(path[k] - P.global_position).length() < 0.4:
+						k += 1
+				var d := Enemy.flat(path[k] - P.global_position)
 				P.yaw = atan2(-d.x, -d.y)
 				P.pitch = 0.0
 			P.force_move = Vector2(0, 1)
@@ -1229,6 +1256,10 @@ func robot() -> void:
 			G.switch_gun()
 		if t % 35 == 5:
 			G.use()
+		if t % 60 == 59 and G.site:
+			for e in G.enemies:
+				if e.alive:
+					say("   foe", e.mode, "at %s, %.1f m, sees %s" % [e.global_position.snapped(Vector3.ONE * 0.1), e.global_position.distance_to(P.global_position), e.sees], "bursts %d" % e.bursts)
 		if t % 60 == 59:
 			say("t%d wave %d" % [(t + 1) / 6, G.wave], "kills %d hits %d/%d" % [G.stat["kills"], G.stat["hits"], G.stat["shots"]], "hp %.0f" % G.hp, "at %s" % P.global_position, "nodes %d obj %d" % [get_tree().get_node_count(), Performance.get_monitor(Performance.OBJECT_COUNT)])
 
@@ -1238,7 +1269,7 @@ func tpaim() -> void:
 	P.third = 1.0
 	for aim in [false, true]:
 		for x in [35.0, 28.0, 10.0, -15.0]:
-			var e := G.debug_spawn(x, -4.6)
+			var e: Enemy = G.debug_spawn(x, -4.6)
 			e.frozen = true
 			main.hud.aim = aim
 			await frames(50)
@@ -1485,7 +1516,7 @@ func foeshot() -> void:
 	RenderingServer.render_loop_enabled = false
 	var f := Vector3(-sin(P.yaw), 0, -cos(P.yaw))
 	var at := P.global_position + f * far
-	var e := G.debug_spawn(at.x, at.z)
+	var e: Enemy = G.debug_spawn(at.x, at.z)
 	var st := {"shots": 0, "was": false, "due": false}
 	var w := Last.new()
 	w.process_priority = 1000
@@ -1511,3 +1542,768 @@ func foeshot() -> void:
 			if n == 3:
 				break
 	w.queue_free()
+
+## A migrated map, walked: from its start to places all through it by the ways, as a body, not as a
+## point. Says what could not be reached, and where he stood stuck. (--places=n, --shots: pictures)
+func tour() -> void:
+	G.held_back = true
+	var w: Site = main.site
+	while not w.ready_ways():
+		await get_tree().physics_frame
+	await frames(20)
+	say("start", w.spawn["pos"], "nearest way", w.near(w.spawn["pos"]), NavigationServer3D.map_get_random_point(w._map, 1, true))
+	var t0 := Time.get_ticks_msec()
+	var all := w.places()
+	say("places", all.size(), "found in", Time.get_ticks_msec() - t0, "ms")
+	var floors := {}
+	for p in all:
+		var k := roundi(p.y * 2.0) / 2.0
+		floors[k] = floors.get(k, 0) + 1
+	say("heights", floors)
+	var ok := 0
+	var n := int(main.args.get("places", "12"))
+	seed(5)
+	for i in n:
+		var to := all[randi() % all.size()]
+		if i % 2:
+			for k in 30: # (and to other floors)
+				if absf(to.y - P.global_position.y) > 2.0:
+					break
+				to = all[randi() % all.size()]
+		var t1 := Time.get_ticks_usec()
+		var way := G.find_path(P.global_position, to)
+		t1 = Time.get_ticks_usec() - t1
+		if way.is_empty():
+			say("walk %d" % i, to.snapped(Vector3.ONE * 0.1), "NO WAY from", P.global_position, "%d us" % t1)
+			P.respawn(w.floor_at(to), P.yaw)
+			continue
+		var j := 1
+		var still := 0.0
+		var last := P.global_position
+		var time := 0.0
+		var worst := 0.0
+		while j < way.size() and time < 90.0:
+			var d := Enemy.flat(way[j] - P.global_position)
+			if d.length() < 0.35:
+				j += 1
+				continue
+			P.yaw = atan2(-d.x, -d.y)
+			P.pitch = 0.0
+			P.force_move = Vector2(0, 1)
+			P.run_latched = true
+			await get_tree().physics_frame
+			time += get_physics_process_delta_time()
+			if P.global_position.distance_to(last) > 0.25:
+				last = P.global_position
+				still = 0.0
+			still += get_physics_process_delta_time()
+			worst = maxf(worst, still)
+			if still > 0.6 and G.doors and int(still * 60.0) % 45 == 0: # (a door in the way)
+				G.use()
+			if still > 4.0:
+				break
+		P.force_move = Vector2.ZERO
+		var got := P.global_position.distance_to(to) < 1.0
+		ok += int(got)
+		say("walk %d" % i, "%.1f m in %.1f s, found in %d us" % [Site.length(way), time, t1], to.snapped(Vector3.ONE * 0.1), "ARRIVED" if got else "STUCK at %s before %s" % [P.global_position.snapped(Vector3.ONE * 0.01), way[mini(j, way.size() - 1)].snapped(Vector3.ONE * 0.01)], "still %.1f" % worst)
+		if main.args.has("shots"):
+			P.run_latched = false
+			await frames(int(main.args["shots"]))
+			await snap("%d" % i)
+		if not got:
+			for k in P.get_slide_collision_count():
+				var c := P.get_slide_collision(k)
+				say("   hits", (c.get_collider() as Node).name, c.get_collider_shape_index(), "n %s at %s" % [c.get_normal().snapped(Vector3.ONE * 0.01), c.get_position().snapped(Vector3.ONE * 0.01)])
+			P.respawn(w.floor_at(to), P.yaw)
+	say("arrived", ok, "of", n)
+
+## What stops a walker at one place: --at=x,z,yaw,y --to=x,y,z
+func snag() -> void:
+	G.held_back = true
+	var w: Site = main.site
+	while not w.ready_ways():
+		await get_tree().physics_frame
+	var to := _v3(main.args["to"])
+	say("way", w.path(P.global_position, to))
+	P.floor_block_on_wall = not main.args.has("slip")
+	for i in 90:
+		var d := Enemy.flat(to - P.global_position)
+		P.yaw = atan2(-d.x, -d.y)
+		P.force_move = Vector2(0, 1)
+		P.run_latched = main.args.has("run")
+		await get_tree().physics_frame
+		if i % 15 == 14:
+			say(i, P.global_position, "v %s floor %s wall %s" % [P.velocity.snapped(Vector3.ONE * 0.01), P.is_on_floor(), P.is_on_wall()])
+			for k in P.get_slide_collision_count():
+				var c := P.get_slide_collision(k)
+				say("   hits", (c.get_collider() as Node).name, c.get_collider_shape_index(), "n %s at %s" % [c.get_normal().snapped(Vector3.ONE * 0.01), c.get_position().snapped(Vector3.ONE * 0.01)])
+	var o := P.global_position
+	var f := Enemy.flat(to - o).normalized()
+	for h in [0.05, 0.15, 0.25, 0.35, 0.45, 0.6, 0.9, 1.3, 1.7]:
+		var r := Phys.ray(P, o + Vector3(0, h, 0), o + Vector3(f.x * 1.2, h, f.y * 1.2), Phys.WORLD | Phys.HULL)
+		say("ahead at", h, "%.2f %s" % [(r["position"] as Vector3).distance_to(o + Vector3(0, h, 0)), r["normal"]] if not r.is_empty() else "clear")
+	for a in range(0, 9):
+		var q := o + Vector3(f.x, 0, f.y) * a * 0.12
+		say("floor +%.2f" % (a * 0.12), Phys.ray(P, q + Vector3(0, 1.0, 0), q - Vector3(0, 1.5, 0), Phys.WORLD | Phys.HULL).get("position"))
+
+static func _v3(s: String) -> Vector3:
+	var a := s.split_floats(",")
+	return Vector3(a[0], a[1], a[2])
+
+## Places to take a picture from: on each floor, those from which one sees the farthest without seeing a wall at once.
+func views() -> void:
+	G.held_back = true
+	var w: Site = main.site
+	while not w.ready_ways():
+		await get_tree().physics_frame
+	await frames(10)
+	var got := []
+	var bx := PackedFloat64Array([-1e9, -1e9, 1e9, 1e9])
+	if main.args.has("box"): # --box=x0,z0,x1,z1
+		bx = (main.args["box"] as String).split_floats(",")
+	var all := Array(w.places())
+	if main.args.has("box"):
+		for i in 400:
+			all.append(w.near(Vector3(randf_range(bx[0], bx[2]), randf_range(w.box.position.y, w.box.end.y), randf_range(bx[1], bx[3]))))
+	for p: Vector3 in all:
+		if p.x < bx[0] or p.z < bx[1] or p.x > bx[2] or p.z > bx[3]:
+			continue
+		var e := p + Vector3(0, 1.6, 0)
+		var best := 0.0
+		var way := 0.0
+		for a in 24:
+			var yaw := TAU * a / 24.0
+			var sum := 0.0
+			var least := 99.0
+			for k in 9:
+				var y2 := yaw + (k - 4) * 0.17
+				var r := Phys.ray(P, e, e + Vector3(sin(y2) * 12.0, -0.6, cos(y2) * 12.0), Phys.WORLD)
+				var d: float = (r["position"] as Vector3).distance_to(e) if not r.is_empty() else 12.0
+				sum += d
+				least = minf(least, d)
+			if least > (0.7 if main.args.has("box") else 1.3) and sum / 9.0 > best:
+				best = sum / 9.0
+				way = yaw
+		if best > 0.0:
+			got.append([w.roofed(e), roundi(p.y), best, e, e + Vector3(sin(way) * 4.0, -0.35, cos(way) * 4.0)])
+	got.sort_custom(func(a: Array, b: Array) -> bool: return a[2] > b[2])
+	var seen := {}
+	for g: Array in got:
+		var k := "%s %d" % [g[0], g[1]]
+		var near := false
+		for q: Vector3 in seen.get(k, []):
+			near = near or q.distance_to(g[3]) < (2.5 if main.args.has("box") else 5.0)
+		if near or seen.get(k, []).size() >= (40 if main.args.has("box") else 3):
+			continue
+		seen[k] = seen.get(k, []) + [g[3]]
+		say("view", "in" if g[0] else "out", "floor %d, sees %.1f" % [g[1], g[2]], "%.1f,%.1f,%.1f,%.1f,%.1f,%.1f" % [g[3].x, g[3].y, g[3].z, g[4].x, g[4].y, g[4].z])
+
+## The floor's heights in a box, seen from y1 down to y0: --box=x0,z0,x1,z1 --y=y1,y0 --step=0.2
+func heights() -> void:
+	G.held_back = true
+	await frames(3)
+	var b := (main.args["box"] as String).split_floats(",")
+	var y := (main.args["y"] as String).split_floats(",")
+	var st := float(main.args.get("step", "0.2"))
+	var head := "        "
+	var x := b[0]
+	while x <= b[2]:
+		head += "%6.1f" % x
+		x += st
+	print(">> ", head)
+	var z := b[1]
+	while z <= b[3]:
+		var l := "%7.1f " % z
+		x = b[0]
+		while x <= b[2]:
+			var r := Phys.ray(P, Vector3(x, y[0], z), Vector3(x, y[1], z), Phys.HULL)
+			l += "%6.2f" % (r["position"] as Vector3).y if not r.is_empty() else "   .  "
+			x += st
+		print(">> ", l)
+		z += st
+
+## The rounds of the dead played by themselves: --n=seconds --god (nothing kills him) --head=0..1 (how often he aims there) --rich
+func undead() -> void:
+	var o := G.undead
+	if o == null:
+		say("no such mode here", Settings.place())
+		return
+	say("built", "boards %d gates %d racks %d of %d" % [o.boards.size(), o.gates.size(), o.racks.size(), o.plan["guns"].size()], "at %s" % P.global_position, "kit %s" % [G.kit])
+	for r: Barrier.Rack in o.racks:
+		say("  rack", r.id, "at %s" % r.at.snapped(Vector3.ONE * 0.1), "%d" % r.cost)
+	var ways := []
+	for b: Barrier.Boards in o.boards:
+		var p := b.at + b.out * 2.0
+		ways.append("%d/%d:%d" % [b.inner, b.outer, G.find_path(p, P.global_position).size()])
+	say("ways in", " ".join(ways))
+	G.held_back = false
+	o.between = 0.5
+	if main.args.has("rich"):
+		o.money = 50000
+	if main.args.has("round"):
+		o.level = int(main.args["round"]) - 1
+	var U: Hud = main.hud
+	Settings.put("view", int(main.args.get("view", "0")))
+	P.third = float(Settings.v["view"])
+	var secs := int(main.args.get("n", "120"))
+	var god: bool = main.args.has("god")
+	var heads := float(main.args.get("head", "0.6"))
+	var goal: Barrier = null
+	var aim_head := true
+	var seen := {}
+	var most := 0
+	var worst := 0.0
+	for t in secs * 10:
+		await frames(6)
+		if god:
+			G.hp = 100.0
+			if G.mag + G.reserve < 10:
+				G.fill_ammo()
+		if G.dead:
+			say("died in round", o.level, "at %d s" % (t / 10), "kills %d" % G.stat["kills"])
+			await frames(150)
+			G.restart()
+			continue
+		var best: Zombie = null
+		var bd := INF
+		for z: Zombie in o.zombies:
+			if z.row >= 0:
+				seen[z.state + ("+" if z.downed else "")] = int(seen.get(z.state + ("+" if z.downed else ""), 0)) + 1
+			if z.alive and z.state != "down":
+				var d := z.global_position.distance_to(P.global_position)
+				if d < bd and Phys.ray(P, P.eye(), z.eye(), Phys.SOLID).is_empty():
+					bd = d
+					best = z
+		if G.site:
+			var c := G.site.near(P.global_position)
+			if Vector2(c.x - P.global_position.x, c.z - P.global_position.z).length() > 1.0:
+				say("  OUT", P.global_position, "way", c)
+		most = maxi(most, o.alive())
+		worst = maxf(worst, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0)
+		U.firing = false
+		if best and bd < 30.0:
+			if main.args.has("near") and bd < 2.0 and t % 10 == 0:
+				say("   near", "%s%s %.2f" % [best.state, "+" if best.downed else "", bd], "hp %.0f hits %d/%d" % [best.hp, G.stat["hits"], G.stat["shots"]], "mag %d+%d pitch %.2f" % [G.mag, G.reserve, P.pitch], "head %s" % (best.global_transform * (best.bones()[Horde.HEAD] * best.kind.body.rest[Horde.HEAD]) - P.eye()))
+			if t % 8 == 0:
+				aim_head = randf() < heads
+			var B := best.bones()
+			_aim_at(best.global_transform * (B[Horde.HEAD if aim_head else Horde.CHEST] * (best.kind.body.rest[Horde.HEAD if aim_head else Horde.CHEST] + Vector3(0, 0.08, 0))))
+			U.aim = true
+			U.firing = t % 2 == 0
+			U.pulls += int(t % 2 == 0)
+		else:
+			U.aim = false
+		# ---- where he goes: to what he can pay
+		P.force_move = Vector2.ZERO
+		if goal == null or not is_instance_valid(goal) or (goal is Barrier.Gate and (goal as Barrier.Gate).open):
+			goal = null
+			var gd := INF
+			for q: Barrier in o.gates.filter(func(x: Barrier.Gate) -> bool: return not x.open and x.cost <= o.money and x.zones.any(func(k: int) -> bool: return o.zones.has(k))) + o.racks.filter(func(x: Barrier.Rack) -> bool: return not G.kit.has(x.id) and x.cost <= o.money and G.kit.size() < 2):
+				var w := G.find_path(P.global_position, q.position - Vector3(0, 1.4 if q is Barrier.Rack else 0.0, 0) + q.basis.z * (0.9 if q is Barrier.Rack else signf((P.global_position - q.position).dot(q.basis.z))))
+				var d := Site.length(w) if w.size() > 1 else INF
+				if d < gd:
+					gd = d
+					goal = q
+		if goal and (best == null or bd > 6.0 or god):
+			var w := G.find_path(P.global_position, goal.position - Vector3(0, 1.4 if goal is Barrier.Rack else 0.0, 0) + goal.basis.z * (0.9 if goal is Barrier.Rack else signf((P.global_position - goal.position).dot(goal.basis.z))))
+			var k := 1
+			while k < w.size() - 1 and Enemy.flat(w[k] - P.global_position).length() < 0.6:
+				k += 1
+			var d := Enemy.flat((w[k] if w.size() > 1 else goal.position) - P.global_position)
+			if best == null or bd > 12.0:
+				P.yaw = atan2(-d.x, -d.y)
+				P.pitch = 0.0
+			var a := P.yaw - atan2(-d.x, -d.y)
+			P.force_move = Vector2(sin(a), cos(a)) if not U.aim else Vector2(sin(a), cos(a)) * 0.6
+			if not o.near_use.is_empty() and o.near_use["it"] == goal and int(o.near_use["cost"]) <= o.money:
+				G.use()
+				say("  bought", goal.name if goal is Barrier.Gate else (goal as Barrier.Rack).id, "left %d" % o.money, "zones %s" % [o.zones.keys()], "kit %s" % [G.kit])
+				goal = null
+		elif t % 5 == 0 and not o.near_use.is_empty() and o.near_use["what"] == "boards":
+			G.use()
+		if t % 130 == 90 and best and bd > 7.0:
+			G.throw_grenade("frag")
+		if t % 60 == 30:
+			G.switch_gun()
+		if t % 100 == 99:
+			var st := {}
+			for z: Zombie in o.zombies:
+				if z.row >= 0:
+					st[z.type + ":" + z.state] = int(st.get(z.type + ":" + z.state, 0)) + 1
+			say("t%d round %d" % [(t + 1) / 10, o.level], "money %d kills %d heads %d hits %d/%d hp %.0f" % [o.money, G.stat["kills"], G.stat["headshots"], G.stat["hits"], G.stat["shots"], G.hp], "left %d alive %d" % [o.left, o.alive()], "%s" % st, "at %s nodes %d ms %.1f" % [P.global_position.snapped(Vector3.ONE * 0.1), get_tree().get_node_count(), worst])
+			worst = 0.0
+			if main.args.has("where"):
+				for z: Zombie in o.zombies:
+					if z.alive and o.alive() < 3:
+						say("     ", z.type, "%s at %s" % [z.state, z.global_position.snapped(Vector3.ONE * 0.1)], "way %d/%d to %s" % [z.way_i, z.way.size(), z.target.snapped(Vector3.ONE * 0.1)], "adrift %.0f" % z.adrift)
+				say("     ", "goal", goal.position if goal else "none", "use %s" % [o.near_use])
+	say("states seen", seen, "most at once %d" % most)
+
+## The mode in pictures: at the boards, a gate, a gun on its wall, a crowd that comes, what is left of them.
+func undeadshow() -> void:
+	var o := G.undead
+	Settings.put("view", 0)
+	P.third = 0.0
+	var want := String(main.args.get("only", "gate,rack,boards,crowd,close,gore,roof")).split(",")
+	var eye := func(at: Vector3, to: Vector3) -> void:
+		P.respawn(at, 0.0)
+		await frames(2)
+		_aim_at(to)
+		await frames(int(main.args.get("wait", "10")))
+	if "gate" in want:
+		var g: Barrier.Gate = o.gates[1]
+		await eye.call(g.at + Vector3(-3.4, 0, -1.2), g.at + Vector3(0, 1.1, -1.5))
+		await snap("gate")
+	if "rack" in want:
+		var r: Barrier.Rack = o.racks[1 if G.site else 0]
+		await eye.call(r.at - Vector3(0, 1.4, 0) + r.basis.z * 1.7, r.at)
+		await snap("rack")
+	var b: Barrier.Boards = o.boards[1]
+	if "boards" in want:
+		for i in 4:
+			var z := o.debug_spawn(b.at + b.out * (0.75 + 0.7 * (i / 2)) + b.side * (0.35 if i % 2 else -0.4), "walker", ["docker", "clerk", "girl", "fat"][i])
+			z.yaw = atan2(b.out.x, b.out.z)
+			z.repath = 9.0
+		b.tear(o.zombies[0])
+		b.tear(o.zombies[0])
+		await eye.call(b.at - b.out * 2.3 + b.side * 0.5, b.at + Vector3(0, 1.25, 0))
+		await frames(30)
+		await snap("boards")
+		o.restart()
+	if "crowd" in want:
+		var k := 0
+		for x in 6:
+			for y in 3:
+				var z := o.debug_spawn(Vector3(24.0 - x * 2.3 - y * 0.6, 0, -2.0 - y * 2.1), ["walker", "runner", "walker", "soldier", "walker"][k % 5], "soldier" if k % 5 == 3 else String(Horde.NAMES[k % 7]))
+				k += 1
+		await eye.call(Vector3(30, 0, -5), Vector3(20, 1.2, -4.5))
+		await frames(20)
+		await snap("crowd")
+		o.restart()
+	if "close" in want:
+		for i in 3:
+			o.debug_spawn(Vector3(27.6 - 0.5 * (i % 2), 0, -5.7 + i * 0.95), ["walker", "soldier", "walker"][i], ["jacket", "soldier", "office"][i])
+		await eye.call(Vector3(30, 0, -5), Vector3(27.5, 1.45, -4.8))
+		await snap("close")
+		o.restart()
+	if "gore" in want:
+		for i in 4:
+			var z := o.debug_spawn(Vector3(27.2 + 0.6 * (i % 2), 0, -6.6 + i * 1.1), "walker", ["shirt", "docker", "girl", "soldier"][i])
+			z.frozen = i < 2
+			if i == 0:
+				z.sever(2, Vector3(-1, 0, 0.4), 3.0)
+				z.wound(Vector3(0.05, 1.25, 0.12), 0.024)
+			elif i == 1:
+				z.wound(Vector3(0.03, 1.62, 0.1), 0.026)
+				z.wound(Vector3(-0.08, 1.15, 0.12), 0.026)
+				z.wound(Vector3(0.1, 1.0, 0.12), 0.024)
+			elif i == 2:
+				o.burst(z, Vector3.LEFT)
+				z.die(z.eye(), Vector3(-14, 0, 3))
+			else:
+				z.sever(10, Vector3(-1, 0.2, 0.5), 3.0)
+				z.sever(8, Vector3(-1, 0, 0), 3.0)
+		await eye.call(Vector3(30.2, 0, -5), Vector3(27.3, 0.9, -5.0))
+		await frames(40)
+		await snap("gore")
+	if "roof" in want:
+		o.restart()
+		o.level = 3
+		P.respawn(Vector3(30, 0, -5), 0.0)
+		await frames(4)
+		var z := o._idle()
+		for i in 30:
+			if o._off_a_roof(z, "walker", "docker", P.global_position):
+				break
+		_aim_at(z.global_position)
+		await frames(26)
+		_aim_at(z.global_position)
+		await frames(1)
+		await snap("roof")
+	if "ward" in want: # (a migrated map: whatever is there)
+		for b2: Barrier.Boards in [o.boards[0], o.boards[1]]:
+			for i in 3:
+				var z := o.debug_spawn(G.site.near(b2.at + b2.out * (0.8 + 0.6 * i) + b2.side * (0.3 if i % 2 else -0.3)), "walker", ["clerk", "docker", "office"][i])
+				z.yaw = atan2(b2.out.x, b2.out.z)
+			b2.tear(o.zombies[0])
+			await eye.call(G.site.floor_at(b2.at - b2.out * 2.2 + Vector3(0, 0.5, 0)), b2.at + Vector3(0, 1.3, 0))
+			await snap("ward%d" % o.boards.find(b2))
+			o.restart()
+		var g2: Barrier.Gate = o.gates[0]
+		for i in 7:
+			o.debug_spawn(G.site.near(g2.at - g2.basis.z * signf((P.global_position - g2.at).dot(g2.basis.z)) * -1.0 * (1.5 + i * 0.8) + g2.basis.x * (0.35 if i % 2 else -0.35)), ["walker", "runner", "soldier"][i % 3], ["shirt", "jacket", "soldier"][i % 3])
+		if G.site.kind["name"].begins_with("Casa"):
+			o.restart()
+			var win: Barrier.Boards = o.boards[1]
+			for q: Array in win.planks:
+				q[2] = 0.0
+				(q[0] as Node3D).visible = false
+			for i in 3:
+				var z := o.debug_spawn(G.site.near(win.at + win.out * (0.9 + 0.8 * i) + win.side * (0.5 if i % 2 else -0.45)), "runner", ["clerk", "docker", "girl"][i])
+				z.yaw = atan2(win.out.x, win.out.z)
+				z.entry = win
+			await eye.call(G.site.floor_at(win.at - win.out * 3.6 + win.side * 0.9 + Vector3(0, 0.4, 0)), win.at + Vector3(0, 1.3, 0))
+			await snap("window")
+			await frames(14)
+			await snap("window2")
+		await eye.call(G.site.floor_at(g2.at + Vector3(0, 0.6, 0) + g2.basis.z * signf((P.global_position - g2.at).dot(g2.basis.z)) * 0.3), g2.at + g2.basis.z * signf((P.global_position - g2.at).dot(g2.basis.z)) * 5.0 + Vector3(0, 1.4, 0))
+		await snap("hall")
+	if "boss" in want:
+		o.restart()
+		var z := o.debug_spawn(Vector3(26.0, 0, -5), "boss", "fat")
+		o.boss = z
+		o.money = 3240
+		o.debug_spawn(Vector3(24.5, 0, -3), "runner", "shirt")
+		await eye.call(Vector3(30.2, 0, -5), Vector3(26, 1.4, -5.0))
+		await snap("boss")
+
+## Are the ways in whole? From outside every board to where he starts, with all gates open; and who is stuck where.
+func undeadways() -> void:
+	var o := G.undead
+	await frames(20)
+	for g: Barrier.Gate in o.gates:
+		o.open(g)
+	for k in 40: # (they are put together anew on another thread)
+		await get_tree().create_timer(0.1, true, false, true).timeout
+	for b: Barrier.Boards in o.boards:
+		for off: float in [1.5]:
+			var p := b.at + b.out * off
+			var w := G.find_path(p, P.global_position)
+			var e := w[w.size() - 1].distance_to(P.global_position) if w.size() else -1.0
+			say("board %d/%d" % [b.inner, b.outer], "at %s off %.0f" % [b.at.snapped(Vector3.ONE * 0.1), off], "points %d ends %.1f m short" % [w.size(), e], "starts %.1f m away" % (w[0].distance_to(p) if w.size() else -1.0))
+	for g: Barrier.Gate in o.gates:
+		var w := G.find_path(g.at + g.basis.z * 1.0, g.at - g.basis.z * 1.0)
+		say("gate %s" % [g.zones], "%.1f m to cross open" % (Site.length(w) if w.size() > 1 else -1.0))
+
+## One dead man near a place where the player stands: does he get there, does he bite, can he be hit? --at=x,y,z --from=x,y,z --low
+func undeadone() -> void:
+	var o := G.undead
+	await frames(20)
+	var f := func(k: String, d: Vector3) -> Vector3:
+		if not main.args.has(k):
+			return d
+		var a: PackedFloat64Array = String(main.args[k]).split_floats(",")
+		return Vector3(a[0], a[1], a[2])
+	var at: Vector3 = f.call("at", P.global_position)
+	P.respawn(at, 0.0)
+	await frames(20)
+	say("player", P.global_position, "nearest way", G.site.near(P.global_position) if G.site else "")
+	for y: float in [0.2, 0.5, 0.8, 1.1, 1.4, 1.7]:
+		var row := ""
+		for k in 16:
+			var d := Vector3(cos(k * TAU / 16.0), 0, sin(k * TAU / 16.0))
+			var a := P.global_position + Vector3(0, y, 0)
+			var h := Phys.ray(P, a, a + d * 3.0, Phys.WORLD)
+			row += "%5.2f" % (a.distance_to(h["position"]) if not h.is_empty() else 9.0)
+		say("round him at %.1f" % y, row)
+	var hh := Phys.ray(P, P.global_position + Vector3(1.6, 1.5, 0), P.global_position + Vector3(0, 1.3, 0), Phys.SOLID)
+	if not hh.is_empty():
+		var cb := hh["collider"] as CollisionObject3D
+		var ow: Object = cb.shape_owner_get_owner(cb.shape_find_owner(hh["shape"]))
+		say("between", cb.name, ow, "layer %d" % cb.collision_layer, hh["position"])
+	var z := o.debug_spawn(f.call("from", at + Vector3(-3, 0, 0)), "walker", "docker")
+	if main.args.has("low"):
+		z.sever(6, Vector3.RIGHT, 1.0)
+		z.sever(8, Vector3.RIGHT, 1.0)
+	for i in int(main.args.get("n", "20")):
+		await frames(30)
+		G.hp = 100.0
+		var hp := z.hp
+		if main.args.has("shoot"):
+			_aim_at(z.global_transform * (z.bones()[Horde.HEAD] * z.kind.body.rest[Horde.HEAD]))
+			main.hud.aim = true
+			await frames(3)
+			main.hud.pulls += 1
+			main.hud.firing = true
+			await frames(2)
+			main.hud.firing = false
+		say("%s%s" % [z.state, "+" if z.downed else ""], "at %s" % z.global_position.snapped(Vector3.ONE * 0.01), "flat %.2f" % Vector2(z.global_position.x - P.global_position.x, z.global_position.z - P.global_position.z).length(), "way %d/%d to %s sees %s" % [z.way_i, z.way.size(), z.target.snapped(Vector3.ONE * 0.1), z.sees], "wall %s hp %.0f>%.0f eye %s head %s" % [z._wall_n, hp, z.hp, z.eye().snapped(Vector3.ONE * 0.01), (z.global_transform * (z.bones()[Horde.HEAD] * z.kind.body.rest[Horde.HEAD])).snapped(Vector3.ONE * 0.01)])
+
+## Can the walls be got through? From every place he is pushed each way for a while; whoever ends far from any way has leaked.
+## --box=x0,z0,x1,z1 only there, --run
+func leaks() -> void:
+	var w := G.site
+	while not w.ready_ways():
+		await frames(2)
+	var spots := Array(w.places())
+	if main.args.has("box"):
+		var b: PackedFloat64Array = String(main.args["box"]).split_floats(",")
+		spots = spots.filter(func(p: Vector3) -> bool: return p.x > b[0] and p.x < b[2] and p.z > b[1] and p.z < b[3])
+	var bad := {}
+	var n := 0
+	for p: Vector3 in spots:
+		for k in 8:
+			P.respawn(p, k * TAU / 8.0 + 0.3)
+			P.force_move = Vector2(0.35 if k % 2 else -0.35, 1)
+			P.in_run = main.args.has("run")
+			var last := p
+			for i in 24:
+				await frames(6)
+				if main.args.has("jump") and i % 3 == 1:
+					P.jump()
+				var q := P.global_position
+				var c := w.near(q)
+				var off := Vector2(c.x - q.x, c.z - q.z).length()
+				if absf(c.y - q.y) > 2.2 or off > 0.35 and not Phys.ray(P, q + Vector3(0, 1.3, 0), Vector3(c.x, q.y + 1.3, c.z), Phys.HULL).is_empty() and not Phys.ray(P, q + Vector3(0, 0.6, 0), Vector3(c.x, q.y + 0.6, c.z), Phys.HULL).is_empty():
+					var key := "%d,%d,%d" % [roundi(q.x), roundi(q.y), roundi(q.z)]
+					if not bad.has(key):
+						bad[key] = 0
+						var h := Phys.ray(P, last + Vector3(0, 0.9, 0), q + Vector3(0, 0.9, 0), Phys.WORLD)
+						say("out at %s" % q.snapped(Vector3.ONE * 0.01), "from %s" % last.snapped(Vector3.ONE * 0.01), "way %.2f off, %.2f under" % [Vector2(c.x - q.x, c.z - q.z).length(), c.y - q.y], "wall between %s" % (h.get("position", "none")), "started %s" % p.snapped(Vector3.ONE * 0.1))
+					bad[key] += 1
+					break
+				last = q
+			n += 1
+	P.force_move = Vector2.ZERO
+	say("places", spots.size(), "walks %d" % n, "leaks at %d spots" % bad.size())
+
+## The holes in a wall, by rays through it: --wall=x|z,where,from,to,floor
+func wallscan() -> void:
+	for w: String in String(main.args["wall"]).split(";"):
+		var a := w.split(",")
+		var along := Vector3(0, 0, 1) if a[0] == "x" else Vector3(1, 0, 0)
+		var n := Vector3(1, 0, 0) if a[0] == "x" else Vector3(0, 0, 1)
+		var c := n * float(a[1]) + Vector3(0, float(a[4]), 0)
+		say("WALL", w)
+		var y := 2.4
+		while y > 0.05:
+			var row := ""
+			var u := float(a[2])
+			while u < float(a[3]):
+				var p := c + along * u + Vector3(0, y, 0)
+				var h := Phys.ray(P, p + n * 0.45, p - n * 0.45, Phys.WORLD)
+				var h2 := Phys.ray(P, p + n * 0.45, p - n * 0.45, Phys.HULL)
+				row += ("." if h2.is_empty() else "h") if h.is_empty() else (("g" if h2.is_empty() else "G") if Site.made(h) == "glass" else "#")
+				u += 0.1
+			print(">> %.1f %s" % [y, row])
+			y -= 0.15
+
+## Free walls to hang a gun on: --y=floor heights,... ; each found: where one would stand, the way to the wall.
+func freewalls() -> void:
+	var w := G.site
+	while not w.ready_ways():
+		await frames(2)
+	var got := []
+	var stands := Array(w.places())
+	if main.args.has("box"): # x0,z0,x1,z1,floor;floor
+		var b := String(main.args["box"]).split(",")
+		stands = []
+		for y: String in b[4].split(";"):
+			var x := float(b[0])
+			while x < float(b[2]):
+				var z := float(b[1])
+				while z < float(b[3]):
+					var q := w.near(Vector3(x, float(y), z))
+					if Vector2(q.x - x, q.z - z).length() < 0.2 and absf(q.y - float(y)) < 0.6:
+						stands.append(q)
+					z += 0.4
+				x += 0.4
+	for p: Vector3 in stands:
+		var f := w.floor_at(p + Vector3(0, 0.3, 0))
+		for n: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
+			var sd := Vector3(-n.z, 0, n.x)
+			var d0 := -1.0
+			var ok := true
+			for y: float in [1.0, 1.25, 1.5, 1.75]:
+				for x0: float in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+					var x := x0 * float(main.args.get("half", "0.65"))
+					var a := f + Vector3(0, y, 0) + sd * x
+					var h := Phys.ray(P, a, a + n * 4.0, Phys.WORLD | Phys.DOOR)
+					if h.is_empty() or absf(h["normal"].dot(n)) < 0.9 or Site.made(h) == "glass" or (h["collider"] as CollisionObject3D).collision_layer & Phys.DOOR:
+						ok = false
+						break
+					var d: float = a.distance_to(h["position"])
+					if d0 < 0.0:
+						d0 = d
+					if absf(d - d0) > 0.05 or d < 0.5:
+						ok = false
+						break
+				if not ok:
+					break
+			if ok:
+				var at := f + n * d0
+				if not got.any(func(q: Vector3) -> bool: return q.distance_to(at) < 1.0):
+					got.append(at)
+					say("free", "stand %s" % f.snapped(Vector3.ONE * 0.1), "to %s" % n, "wall %s" % at.snapped(Vector3.ONE * 0.1))
+
+## The blow with the butt and the knife, a moment at a time. --ids=ar15,g18 --third
+func blow() -> void:
+	G.held_back = true
+	for id: String in String(main.args.get("ids", "ar15")).split(","):
+		G.take_gun(id)
+		G.switch_t = 0.0
+		G.vm._draw = 1.0
+		await frames(12)
+		for kind: String in String(main.args.get("kinds", "butt,stab")).split(","):
+			G.hit_kind = kind
+			G.vm.hit(kind)
+			for t: float in ([0.12, 0.21, 0.3] if kind == "butt" else [0.1, 0.18, 0.28, 0.45]):
+				G.vm._hit = t - 0.001
+				G.hit_t = t
+				G._landed = true
+				await get_tree().process_frame
+				G.vm._hit = t - 0.001
+				G.hit_t = t
+				await get_tree().process_frame
+				await snap("%s_%s_%02d" % [id, kind, roundi(t * 100.0)])
+			G.vm._hit = -1.0
+			G.hit_t = -1.0
+			await frames(3)
+
+func _slab(at: Vector3, size: Vector3) -> StaticBody3D:
+	var b := StaticBody3D.new()
+	var c := CollisionShape3D.new()
+	var q := BoxShape3D.new()
+	q.size = size
+	c.shape = q
+	b.add_child(c)
+	b.collision_layer = Phys.WORLD | (Phys.HULL if G.site else 0)
+	var m := MeshInstance3D.new()
+	var x := BoxMesh.new()
+	x.size = size
+	m.mesh = x
+	b.add_child(m)
+	main.add_child(b)
+	b.global_position = at + Vector3(0, size.y * 0.5, 0)
+	return b
+
+## Over walls, onto boxes, and not where nobody could. (dry)
+func vault() -> void:
+	G.held_back = true
+	await frames(20)
+	var p0 := P.global_position
+	var f := P.facing()
+	var r := Vector3(-f.z, 0, f.x)
+	var turn := Basis(Vector3.UP, P.yaw)
+	for q: Array in [[0.9, 0.3, "low wall", "over"], [0.6, 0.6, "crate", "over"], [1.2, 0.9, "deep wall", "over"], [1.0, 3.0, "table", "on"], [1.7, 0.3, "high wall", "on"], [1.9, 3.0, "stack", "on"], [2.2, 3.0, "too high", "no"], [0.3, 0.4, "kerb", "no"], [0.9, 0.3, "under a lid", "no"]]:
+		P.respawn(p0, P.yaw)
+		var b := _slab(p0 + f * (1.6 + q[1] * 0.5), Vector3(3, q[0], q[1]))
+		b.global_basis = turn
+		var lid: StaticBody3D = null
+		if q[2] == "under a lid":
+			lid = _slab(p0 + f * 1.75 + Vector3(0, 1.3, 0), Vector3(3, 0.3, 3))
+			lid.global_basis = turn
+		await frames(4)
+		P.force_move = Vector2(0, 1)
+		P.in_run = bool(main.args.has("run"))
+		await frames(26)
+		P.jump()
+		var did: Dictionary = P._over.duplicate() if P.busy() else {}
+		var most := 0.0
+		for i in 80:
+			await frames(1)
+			most = maxf(most, P.global_position.y - p0.y)
+		P.force_move = Vector2.ZERO
+		await frames(10)
+		var d := P.global_position - p0
+		say(q[2], "h %.1f deep %.1f want %s did %s" % [q[0], q[1], q[3], ("on" if did["on"] else "over") if not did.is_empty() else "no"], "went %.2f up at most %.2f, %.2f ahead, %.2f aside, ends at %.2f" % [did.get("T", 0.0), most, d.dot(f), d.dot(r), d.y])
+		b.queue_free()
+		if lid:
+			lid.queue_free()
+		await frames(3)
+
+## A blow against one before him: --back for one who looks the other way.
+func punch() -> void:
+	G.held_back = true
+	await frames(20)
+	for q: Array in [["ar15", 0.0, "walker"], ["ar15", PI, "walker"], ["g18", 0.0, "walker"], ["ar15", 0.0, "runner"], ["ar15", 0.0, "boss"]]:
+		G.take_gun(q[0])
+		await frames(40)
+		var at := P.global_position + P.facing() * 1.3
+		var e: Node3D = G.undead.debug_spawn(at, q[2]) if G.undead else G.debug_spawn(at.x, at.z, at.y)
+		await frames(2)
+		e.set("yaw", P.yaw + PI + float(q[1]))
+		e.set("sees", q[1] == 0.0)
+		var money: int = G.undead.money if G.undead else 0
+		for n in 6:
+			if not e.get("alive"):
+				break
+			G.strike()
+			var h0: float = e.get("hp")
+			await frames(48)
+			say(q, G.hit_kind, "hp %.0f -> %.0f state %s alive %s dist %.2f money %d" % [h0, e.get("hp"), e.get("state"), e.get("alive"), P.global_position.distance_to(e.global_position), G.undead.money - money if G.undead else 0])
+		if e.get("alive"):
+			e.call("die")
+		await frames(10)
+
+## How he carries himself, a soldier (and the player's own body, --hero) in each of his states, drawn alone.
+func drill() -> void:
+	G.held_back = true
+	var room := Node3D.new()
+	main.add_child(room)
+	room.global_position = Vector3(0, 60, 0)
+	var sun := DirectionalLight3D.new()
+	sun.light_energy = 0.12
+	sun.rotation = Vector3(-0.9, 0.6, 0)
+	room.add_child(sun)
+	var sun2 := DirectionalLight3D.new()
+	sun2.light_energy = 0.05
+	sun2.rotation = Vector3(-0.3, -2.2, 0)
+	room.add_child(sun2)
+	var men := []
+	var states := [["idle", 0, 0, 0, {}], ["walk", 2.4, 0, 0, {}], ["run a", 5, 0, 0, {"run": 1.0}], ["run b", 5, 0, 0, {"run": 1.0}], ["aim", 0, 0, 1, {}], ["aim walk", 1.8, 0, 1, {}], ["strafe", 0, 1.8, 1, {}],
+		["crouch", 0, 0, 1, {"crouch": 1.0}], ["crouch go", 1.6, 0, 0.0, {"crouch": 1.0}], ["lean r", 0, 0, 1, {"lean": 1.0}], ["lean l", 0, 0, 1, {"lean": -1.0}], ["slide", 4, 0, 0, {"slide": 1.0}], ["slide aim", 4, 0, 1, {"slide": 1.0}], ["tuck", 0, 0, 0, {"tuck": 1.0}], ["reload a", 0, 0, 0, {"reload": 0.17}], ["reload b", 0, 0, 0, {"reload": 0.45}], ["reload c", 0, 0, 0, {"reload": 0.74}]]
+	var hero: bool = main.args.has("hero")
+	for i in states.size():
+		var h: Node3D
+		if hero:
+			h = Hero.new()
+			room.add_child(h)
+		else:
+			h = Soldier.new()
+			room.add_child(h)
+			h.call("setup", i)
+		h.position = Vector3((i % 9) * 1.5 - 6.0, 0, 3.2 * (i / 9))
+		h.rotation.y = -PI / 2 if not main.args.has("front") else PI
+		men.append(h)
+	var cam := Camera3D.new()
+	cam.cull_mask = 0xFFFFF
+	room.add_child(cam)
+	cam.fov = 40
+	cam.position = Vector3(0, 6.5, 14.0)
+	cam.look_at(room.global_position + Vector3(0, 0.55, 1.2))
+	cam.make_current()
+	for n in 75:
+		for i in men.size():
+			var q: Array = states[i]
+			var dt := 0.02 if q[0] != "run b" else 0.0225
+			if hero:
+				var o: Dictionary = {"fwd": float(q[1]), "side": float(q[2]), "aim": float(q[3])}
+				o.merge(q[4])
+				men[i].update(dt, o)
+			else:
+				men[i].update(dt, q[1], q[2], q[3], 0.0, q[4])
+		cam.make_current()
+		await frames(1)
+	await snap()
+	if main.args.has("near"):
+		for k: String in String(main.args["near"]).split(","):
+			var m: Node3D = men[int(k)]
+			cam.position = m.position + Vector3(0.35, 1.5, 2.6)
+			cam.look_at(m.global_position + Vector3(0, 1.0, 0))
+			await frames(3)
+			await snap("near" + k)
+
+## A soldier made to go over a wall, then into a slide, then to strike whoever stands there.
+func hop() -> void:
+	G.held_back = true
+	await frames(10)
+	var f := P.facing()
+	var p0 := P.global_position
+	var e: Enemy = G.debug_spawn(p0.x + f.x * 6.0, p0.z + f.z * 6.0, p0.y)
+	e.role = "rush"
+	var b := _slab(p0 + f * 3.5, Vector3(3, 1.0, 0.3))
+	b.global_basis = Basis(Vector3.UP, P.yaw)
+	await frames(2)
+	e.goal = p0 + f * 1.2
+	e.hop = -f
+	e.path = PackedVector3Array([e.global_position, p0 + f * 4.25])
+	e.path_i = 1
+	e.cover = e.goal
+	e.peek = e.goal
+	e.mode = "toCover"
+	e.mode_t = 0.0
+	for i in 60:
+		await frames(5)
+		if i % 2 == 0 or e.over_t >= 0.0:
+			say("t %.2f" % (i / 12.0), "dist %.2f y %.2f" % [e.global_position.distance_to(p0), e.global_position.y - p0.y], "over %.2f hit %.2f" % [e.over_t, e.hit_t], "mode %s v %.1f run %s" % [e.mode, Vector2(e.velocity.x, e.velocity.z).length(), e.running], "hp %.0f" % G.hp)

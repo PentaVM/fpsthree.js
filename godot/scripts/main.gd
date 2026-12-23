@@ -9,6 +9,7 @@ extends Node3D
 ##   --test=<name>            a scripted check (scripts/checks.gd)
 
 var world: Node3D
+var site: Site # the world, if it is one of the migrated maps and not the yard
 var env: Environment
 var mirror_env: Environment
 var mobile := false
@@ -47,13 +48,21 @@ func _ready() -> void:
 	var fell_back := Quality.begin()
 	if args.has("scale3d"): # (checks only)
 		Settings.v["resolution"] = float(args["scale3d"])
+	var place := Settings.place()
 	setup_environment()
 	var t0 := Time.get_ticks_msec()
-	world = load("res://world/world.scn").instantiate()
+	world = load(Site.file_of(place)).instantiate()
+	site = world as Site
+	Fx.site = site
+	Phys.walls = Phys.HULL | Phys.DOOR if site else Phys.SOLID
 	add_child(world)
-	world.adopt_baked()
-	world.prepare()
-	_sky_lights()
+	if site:
+		site.prepare()
+		_indoors()
+	else:
+		world.adopt_baked()
+		world.prepare()
+		_sky_lights()
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
 	# ---- what lives in the yard
 	var fx := _add(Fx.new(), "Fx") as Fx
@@ -62,27 +71,39 @@ func _ready() -> void:
 	_add(Bullets.new(), "Bullets")
 	var nades := _add(Grenades.new(), "Grenades") as Grenades
 	var lamps := _add(Lamps.new(), "Lamps") as Lamps
-	lamps.setup(world)
-	for l in world.find_children("*", "Light3D", true, false):
-		Weigh.add(l)
-	(_add(Floods.new(), "Floods") as Floods).setup(world)
-	if not (args.has("nofog") or args.has("bare")):
-		air = _add(Air.new(), "Air") as Air
-		air.setup(world, lamps)
-	var doors := _add(Doors.new(), "Doors") as Doors
-	doors.setup(world)
+	var floods := _add(Floods.new(), "Floods") as Floods
+	var doors := Hinged.new() if site and site.has_node("Doors") else Doors.new()
 	var props := _add(Props.new(), "Props") as Props
-	props.setup(world.loose)
-	print("props in ", Time.get_ticks_msec() - t0, " ms")
-	(_add(Lit.new(), "Lit") as Lit).setup(world)
-	if not args.has("norain"):
-		(_add(Rain.new(), "Rain") as Rain).setup(world)
-	mirror = preload("res://scripts/mirror.gd").new()
-	mirror.name = "Mirror"
-	add_child(mirror)
-	mirror.setup(world.ground_mat, 1.0, mirror_env) # the wet ground's reflection at full resolution
-	if args.has("nomirror"):
-		world.ground_mat.set_shader_parameter("mirror_on", 0.0)
+	var lit := _add(Lit.new(), "Lit") as Lit
+	_add(doors, "Doors")
+	if site: # (none of the yard's own: its lamps, its rain and sea air, its containers' doors, its wet ground)
+		Floods.I = null
+		lit.bare()
+		if doors is Hinged:
+			doors.setup(site)
+		else:
+			doors.process_mode = Node.PROCESS_MODE_DISABLED
+		Sfx.I.walls(site)
+	else:
+		lamps.setup(world)
+		for l in world.find_children("*", "Light3D", true, false):
+			Weigh.add(l)
+		floods.setup(world)
+		if not (args.has("nofog") or args.has("bare")):
+			air = _add(Air.new(), "Air") as Air
+			air.setup(world, lamps)
+		doors.setup(world)
+		props.setup(world.loose)
+		lit.setup(world)
+		if not args.has("norain"):
+			(_add(Rain.new(), "Rain") as Rain).setup(world)
+		mirror = preload("res://scripts/mirror.gd").new()
+		mirror.name = "Mirror"
+		add_child(mirror)
+		mirror.setup(world.ground_mat, 1.0, mirror_env) # the wet ground's reflection at full resolution
+		if args.has("nomirror"):
+			world.ground_mat.set_shader_parameter("mirror_on", 0.0)
+	print("world ready in ", Time.get_ticks_msec() - t0, " ms")
 	# ---- the player, his screen and the fight
 	_post()
 	player = _add(Player.new(), "Player") as Player
@@ -93,11 +114,15 @@ func _ready() -> void:
 	get_viewport().msaa_3d = Viewport.MSAA_4X
 	if RenderingServer.get_rendering_device():
 		if RenderingServer.get_current_rendering_method() == "mobile" or args.has("pre"):
-			pre = 32.0
-			mirror.use_debanding = true
+			if not site:
+				pre = 32.0
+			if mirror:
+				mirror.use_debanding = true
 			get_viewport().use_debanding = true
 			env.glow_hdr_threshold = 0.65
 		meter = Meter.new()
+		if site:
+			meter.pre = _weight()
 		var comp := Compositor.new()
 		comp.compositor_effects = [meter]
 		player.cam.compositor = comp
@@ -132,7 +157,7 @@ func _ready() -> void:
 	storm = _add(Storm.new(), "Storm") as Storm
 	storm.setup(game, env)
 	storm.others = [mirror_env]
-	storm.still = args.has("shot") and not args.has("strike")
+	storm.still = site != null or (args.has("shot") and not args.has("strike"))
 	weather = _add(Weather.new(), "Weather") as Weather
 	weather.setup(self)
 	var s: Dictionary = world.spawn
@@ -159,7 +184,8 @@ func _add(n: Node, called: String) -> Node:
 func _options() -> void:
 	if args.has("at"):
 		var p := _nums(args["at"])
-		player.respawn(Vector3(p[0], 0.0, p[1]), p[2] if p.size() > 2 else player.yaw)
+		var q := Vector3(p[0], p[3] if p.size() > 3 else 0.0, p[1])
+		player.respawn(site.floor_at(q) if site else q, p[2] if p.size() > 2 else player.yaw)
 	player.pitch = float(args.get("pitch", player.pitch))
 	if args.has("cam"):
 		cam = Camera3D.new()
@@ -175,7 +201,7 @@ func _options() -> void:
 	if args.has("enemyat"):
 		for q in String(args["enemyat"]).split(";"):
 			var ea := _nums(q)
-			var e := game.debug_spawn(ea[0], ea[1])
+			var e := game.debug_spawn(ea[0], ea[1], ea[2] if ea.size() > 2 else 0.0)
 			if args.has("freeze"):
 				e.frozen = true
 	if args.has("noenemies"):
@@ -200,7 +226,8 @@ func _options() -> void:
 	if args.has("fast"): # (a quick look at what the hands hold: no fog, no mirror)
 		env.ssr_enabled = false
 		env.ssao_enabled = false
-		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if mirror:
+			mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		env.ambient_light_energy = 6.0
 		env.tonemap_exposure = 2.0
 	if args.has("bare"): # (lookdev: no yard, a plain grey room)
@@ -208,7 +235,8 @@ func _options() -> void:
 		get_node("Rain").visible = false
 		get_node("Doors").visible = false
 		get_node("Props").visible = args.has("props")
-		mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		if mirror:
+			mirror.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		env.ssr_enabled = false
 		env.ssao_enabled = false
 		env.fog_enabled = false
@@ -227,6 +255,11 @@ func _options() -> void:
 		get_node("Floods").process_mode = Node.PROCESS_MODE_DISABLED
 		for l in world.find_children("*", "SpotLight3D", false, false):
 			l.light_cull_mask = 0xFFFFFFFF
+	if site and (args.has("hide") or args.has("within")): # (what software can draw at all of a wood)
+		var from := cam.global_position if cam else player.global_position
+		for g: GeometryInstance3D in site.find_children("*", "GeometryInstance3D", true, false):
+			var far := (g.global_transform * g.get_aabb()).grow(float(args.get("within", "1e9"))).has_point(from)
+			g.visible = far and not Array(String(args.get("hide", "-")).split(",")).any(func(x: String) -> bool: return String(g.name).begins_with(x))
 	if args.has("ssr"):
 		env.ssr_enabled = true
 	if args.has("ssao"):
@@ -244,11 +277,21 @@ func shot(path: String) -> void:
 			print("frame ", i, " ", Time.get_ticks_msec())
 	await RenderingServer.frame_post_draw
 	get_viewport().get_texture().get_image().save_png(path)
+	for k in String(args.get("cams", "")).split(";", false).size(): # (more of them from other places, in the same run)
+		var c := _nums(String(args["cams"]).split(";")[k])
+		cam.look_at_from_position(Vector3(c[0], c[1], c[2]), Vector3(c[3], c[4], c[5]), Vector3.UP)
+		for i in 3:
+			await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(path.replace(".png", "_%d.png" % (k + 1)))
+		print("SHOT %d at %d ms, meter %.2f exposure %.4f" % [k + 1, Time.get_ticks_msec(), meter.value, env.tonemap_exposure])
 	if args.has("mirrorshot"):
 		var mi: Image = mirror.get_texture().get_image()
 		mi.convert(Image.FORMAT_RGBF) # (light, not a picture: as it is, in floats)
 		FileAccess.open(path.replace(".png", "_mirror.raw"), FileAccess.WRITE).store_buffer(mi.get_data())
 	print(">> meter ", meter.value if meter else INF, " exposure ", env.tonemap_exposure)
+	var mb := func(k: int) -> int: return int(RenderingServer.get_rendering_info(k) / 1048576.0)
+	print("MEMORY textures ", mb.call(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED), " buffers ", mb.call(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED), " all video ", mb.call(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED), " static ", int(OS.get_static_memory_usage() / 1048576.0), " MB")
 	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method())
 	get_tree().quit()
 	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
@@ -269,6 +312,9 @@ func _expose(dt: float) -> void:
 		_lum = seen
 	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
 	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(float(weather.now["grey"])) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
+	if site:
+		_expose_in(seen, dt)
+		return
 	var gain := pow(2.0, ev) * Air.UNIT * 1.6 * 0.34 * float(args.get("exposure", "1.0"))
 	# the lighter renderer keeps the picture in ten bits up to twice white, far too coarse for a
 	# night's light as it is: there every light is weighed by the exposure before it is written
@@ -291,6 +337,66 @@ func _expose(dt: float) -> void:
 		if storm:
 			storm.from_sky()
 	env.tonemap_exposure = gain / pre
+
+## In a migrated map the light it was made in is what it is seen by: the camera leaves its middle by
+## no more than a stop or so, for a torch on a near wall or a blast.
+var _in := 0.0
+func _expose_in(seen: float, dt: float) -> void:
+	var ev: Array = site.kind["ev"]
+	var want := clampf((float(ev[3]) - seen) * (float(ev[4]) if ev.size() > 4 else 0.5), -float(ev[2]), float(ev[1])) if seen != INF else 0.0
+	_in += (want - _in) * (1.0 - exp(-dt / (1.4 if want > _in else 0.4))) if not args.has("shot") else want - _in
+	var gain := pow(2.0, float(ev[0]) + _in + float(Settings.v["brightness"])) * float(args.get("exposure", "1.0"))
+	env.tonemap_exposure = gain / _weight()
+	RenderingServer.global_shader_parameter_set("g_full", 0.8 / gain)
+	# (what floats about the player and has no light baked for it takes that of the air where he is)
+	var a := site.light_at(player.eye())
+	var most := maxf(maxf(a.r, a.g), maxf(a.b, 1e-6))
+	env.ambient_light_color = Color(a.r / most, a.g / most, a.b / most).linear_to_srgb()
+	env.ambient_light_energy = most * _weight()
+
+## What the light is weighed by before it is written (one where the renderer needs none of that).
+func _weight() -> float:
+	return pre if pre > 0.0 else 1.0
+
+## The surroundings of a map with walls and a roof: no sky, no sea haze.
+func _indoors() -> void:
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = site.kind["sky"]
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_energy = 1.0
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	env.fog_enabled = false
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.tonemap_white = 6.0
+	env.glow_hdr_threshold = 1.0
+	env.glow_hdr_luminance_cap = 12.0
+	if RenderingServer.get_current_rendering_method() == "mobile":
+		pre = pow(2.0, float(site.kind["ev"][0])) * (float(site.kind["ev"][5]) if site.kind["ev"].size() > 5 else 2.5) # (once: here the camera hardly moves)
+		Weigh.by(pre)
+		site.weigh(pre)
+	RenderingServer.global_shader_parameter_set("g_pre", _weight())
+	RenderingServer.global_shader_parameter_set("g_day", Vector4.ZERO)
+	if site.kind.has("night"): # (open to the sky)
+		var m := ShaderMaterial.new()
+		m.shader = load("res://shaders/map/night.gdshader")
+		m.set_shader_parameter("gain", 80.0)
+		m.set_shader_parameter("moon_to", site.get_meta("moon", Vector3.UP))
+		env.sky = Sky.new()
+		env.sky.sky_material = m
+		env.sky.radiance_size = Sky.RADIANCE_SIZE_32
+		env.background_mode = Environment.BG_SKY
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+		env.fog_light_color = (site.kind["fog"][0] as Color).linear_to_srgb()
+		env.fog_light_energy = 80.0 * _weight()
+		env.fog_density = site.kind["fog"][1]
+		env.fog_sun_scatter = 0.0
+		env.fog_sky_affect = 0.0
+	if RenderingServer.get_current_rendering_method() == "forward_plus":
+		env.ssao_enabled = true
+		env.ssao_radius = 0.8
+		env.ssao_intensity = 1.2
+	_plain = false
 
 ## «Resolución dinámica» (main.js govern): off unless the player asks for it. A step down when
 ## the frames come late, a step up after a calm spell; the picture's own size is never touched.
@@ -346,6 +452,19 @@ func _process(dt: float) -> void:
 
 func _exit_tree() -> void:
 	Mounts.drop()
+	Weigh.drop()
+	Lit.sparks.clear()
+	Phys.walls = Phys.SOLID
+	Fx.site = null
+	Air.I = null
+
+## From the start again, on the map now chosen.
+static func go_to(tree: SceneTree) -> void:
+	Settings.again = true
+	tree.paused = false
+	Engine.time_scale = 1.0
+	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+	tree.change_scene_to_file("res://boot.tscn")
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
@@ -384,7 +503,10 @@ func apply(k: String) -> void:
 		player.vm.refit(all or game.paused)
 		player.hero.refit()
 	player.vm.carry = v["carry"]
-	if k in ["primary", "secondary"]:
+	if k == "life" and game.full_hp != Rules.life() and not game.dead:
+		game.hp *= Rules.life() / game.full_hp
+		game.full_hp = Rules.life()
+	if k in ["primary", "secondary"] and not (game.undead and not game.undead.free and (game.undead.level > 0 or game.kit.size() > 1)): # (what was bought stays)
 		game.loadout()
 	if all or k in ["camo", "camo"]:
 		var c: Dictionary = Progress.CAMOS.get(v["camo"] if Progress.unlocked("camo", v["camo"]) else "none", {})

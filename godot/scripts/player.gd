@@ -11,6 +11,9 @@ const EYE := 1.42
 const CROUCH_DROP := 0.36
 const SLIDE_T := 0.85
 const ACCEL_G := 9.81
+const JUMP := 3.35 # m/s: some 0.57 m, what a man gets off the ground in all his kit
+const STEP := 0.38 # m a foot goes up by itself
+const REACH := 1.95 # m the hands pull him up to
 
 var game: Node
 var hud: Node
@@ -80,11 +83,17 @@ var _step_i := 0
 var _fell := 0.0
 var _drop := 0.0 # the view's dip as the feet land
 var _was_floor := true
-var _floor_y := 0.0
+var _jump := false
+var _air := 0.0 # s off the ground
+var _air_v := Vector3.ZERO
+var _push := Vector3.ZERO # a step into a blow
+var _over := {} # what he climbs: from, to, its top, how long, on or over
+var _over_t := -1.0
+var _rise := 0.0 # what the eye still has to go up, or down, after a step
 
 func _ready() -> void:
 	collision_layer = Phys.PLAYER
-	collision_mask = Phys.SOLID | Phys.PROP | Phys.SOLDIER | Phys.LIMIT
+	collision_mask = Phys.walls | Phys.PROP | Phys.SOLDIER | Phys.LIMIT
 	floor_snap_length = 0.3
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	_shape = CollisionShape3D.new()
@@ -123,7 +132,7 @@ func rigs(host: Node3D) -> void:
 	own_body.setup(hero)
 
 func eye_h() -> float:
-	return EYE - CROUCH_DROP * crouch - slide_k() * 0.38
+	return EYE - CROUCH_DROP * crouch - slide_k() * 0.38 - (tuck() * 0.3 if busy() else 0.0)
 
 func at() -> Vector3:
 	return get_global_transform_interpolated().origin if is_inside_tree() else global_position
@@ -162,7 +171,78 @@ func try_slide() -> bool:
 	Sfx.ui("slide", -3.0, randf_range(0.95, 1.05))
 	return true
 
+## Climbing: both hands are taken.
+func busy() -> bool:
+	return _over_t >= 0.0
+
+func lunge(d: Vector3, far: float) -> void:
+	if is_on_floor() and far > 0.0:
+		_push = d * minf(far, 0.75) / 0.09
+
+## Off the ground; or over what is before him, or up onto it, if there is something to get over.
+func jump() -> void:
+	if dead or busy() or game.hit_t >= 0.0:
+		return
+	var w := _wall()
+	if not w.is_empty():
+		_over = w
+		_over_t = 0.0
+		_slide_t = 0.0
+		if game.reload_t >= 0.0:
+			vm.cancel_reload()
+			game.reload_t = -1.0
+		vm.ledge = w["edge"]
+		Sfx.ui("gear", -3.0, 0.9)
+		Sfx.step(global_position, true, 0.8, true)
+		return
+	if _air > 0.12 or _jump:
+		return
+	if crouching(): # (up first)
+		crouch_on = false
+		crouch_held = false
+		return
+	_jump = true
+
+func _fits(at: Vector3, tall: float, way := Vector3.ZERO, wide := 0.27) -> bool:
+	return Vault.fits(self, at, tall, way, wide)
+
+## What there is to climb where he looks: nothing, or how it is done.
+func _wall() -> Dictionary:
+	var w := Vault.probe(self, facing(), STEP, REACH if is_on_floor() else REACH - 0.3, 1.15, Phys.PLAYER, Phys.LIMIT | Phys.SOLDIER)
+	if not w.is_empty():
+		w["v"] = 1.2 if w["on"] else clampf(speed, 2.2, RUN)
+	return w
+
+## The climb itself: up on the hands, the knees after them, and across.
+func _climb(dt: float) -> void:
+	_over_t += dt
+	var u := minf(1.0, _over_t / float(_over["T"]))
+	global_position = Vault.at(_over, u)
+	vm.over = 1.0 if u > 0.04 and u < (0.72 if _over["on"] else 0.66) else 0.0
+	velocity = Vector3.ZERO
+	if u < 1.0:
+		return
+	_over_t = -1.0
+	vm.over = 0.0
+	_fell = 0.0
+	speed = float(_over["v"])
+	_air_v = (_over["f"] as Vector3) * speed
+	velocity = _air_v - Vector3(0, 0.6, 0)
+	if _over["on"]:
+		Sfx.step(global_position, true, 0.9, true)
+		if not _fits(global_position + Vector3(0, 0.03, 0), 1.75, Vector3.ZERO, 0.3): # (no room to stand)
+			crouch_on = true
+			crouch = 1.0
+
+## How far his knees are up, for the body others see.
+func tuck() -> float:
+	if busy():
+		return sin(PI * clampf(_over_t / float(_over["T"]), 0.0, 1.0))
+	return minf(1.0, _air / 0.15) * 0.45 if _air > 0.08 else 0.0
+
 func toggle_crouch() -> void:
+	if busy():
+		return
 	if try_slide():
 		return
 	crouch_on = not (crouch_on or crouch_held)
@@ -183,6 +263,9 @@ func jolt(p: float, y := 0.0, r := 0.0, keep := 0.35) -> void:
 func shake(a: float) -> void:
 	shake_k = minf(1.0, shake_k + a)
 
+func facing() -> Vector3:
+	return Vector3(-sin(yaw), 0, -cos(yaw))
+
 func respawn(p: Vector3, heading: float) -> void:
 	global_position = p
 	velocity = Vector3.ZERO
@@ -199,6 +282,10 @@ func respawn(p: Vector3, heading: float) -> void:
 	run_latched = false
 	lean_want = 0.0
 	_slide_t = 0.0
+	_over_t = -1.0
+	vm.over = 0.0
+	_jump = false
+	_push = Vector3.ZERO
 	_kick = Vector3.ZERO
 	_kick_v = Vector3.ZERO
 	_pivot = Vector3.INF
@@ -275,6 +362,9 @@ func _ask(dt: float) -> void:
 func _physics_process(dt: float) -> void:
 	if game == null:
 		return
+	if busy():
+		_climb(dt)
+		return
 	var len := _want.length()
 	var want_c := 1.0 if crouching() and not dead else 0.0
 	if want_c < 0.5 and crouch > 0.3 and test_move(global_transform, Vector3(0, 0.5, 0)):
@@ -301,7 +391,7 @@ func _physics_process(dt: float) -> void:
 		v = _slide_dir * _slide_v
 		if _slide_t == 0.0:
 			speed = minf(speed, CROUCH_WALK)
-		if randf() < dt * 26.0: # the water he throws up
+		if game.site == null and randf() < dt * 26.0: # the water he throws up
 			Fx.I.bit(global_position + Vector3(randf_range(-0.2, 0.2), 0.05, randf_range(-0.2, 0.2)) + _slide_dir * 0.6, _slide_dir * randf_range(1.5, 4.0) + Vector3(randf_range(-1, 1), randf_range(0.8, 2.2), randf_range(-1, 1)), 0.02, Vector3(0.6, 0.65, 0.7), 0.5, 0.5, 1.0)
 	elif len > 0.01:
 		var f := Vector3(-sin(yaw), 0, -cos(yaw))
@@ -310,10 +400,30 @@ func _physics_process(dt: float) -> void:
 	elif speed > 0.05:
 		v = Vector3(velocity.x, 0, velocity.z).normalized() * speed
 	# the wind pushes him inland in the open, a little
-	v.z += 0.12 * gust * (1.0 if global_position.z < -36.0 else 0.2)
+	if not game.site:
+		v.z += 0.12 * gust * (1.0 if global_position.z < -36.0 else 0.2)
+	if game.undead:
+		v = game.undead.hold(global_position, v)
+	_push *= exp(-dt / 0.09)
+	v += _push
+	if is_on_floor():
+		_air_v = v
+		_air = 0.0
+	else: # (in the air he goes on as he went, and steers it a little)
+		_air += dt
+		if _air > 0.1:
+			_air_v = _air_v.lerp(v, 1.0 - exp(-dt / 0.5))
+			v = _air_v
 	velocity.x = v.x
 	velocity.z = v.z
-	if is_on_floor():
+	if _jump:
+		_jump = false
+		velocity.y = JUMP
+		_fell = 0.0
+		_air = 0.13
+		Sfx.ui("gear", -5.0, randf_range(0.95, 1.1))
+		Sfx.step(global_position, true, 0.7, true)
+	elif is_on_floor():
 		if not _was_floor and _fell > 1.5:
 			_drop = minf(0.25, _fell * 0.03)
 			Sfx.step(global_position, true, 1.2, true)
@@ -324,12 +434,22 @@ func _physics_process(dt: float) -> void:
 		_fell = maxf(_fell, -velocity.y)
 	_was_floor = is_on_floor()
 	var p0 := global_position
+	if game.site:
+		var rise := Phys.climb(self, dt)
+		if rise > 0.0: # (the eye goes up after the feet, not with them)
+			_rise -= rise
+			reset_physics_interpolation()
 	move_and_slide()
+	if game.site and global_position != p0: # (a map's walls are thin sheets: nothing that presses on him is to put him through one)
+		var c := Vector3(0, 0.6, 0)
+		if not Phys.ray(self, p0 + c, global_position + c, Phys.HULL).is_empty():
+			global_position = p0
 	Enemy.shove_bodies(self, 140.0, dt)
-	if global_position.y < -7.0 and not dead: # off the quay, into the sea
+	if global_position.y < game.abyss - 1.0 and not dead: # off the quay, into the sea
 		game.hurt_player(999.0, global_position - Vector3(0, 0, 1))
-	global_position.x = clampf(global_position.x, -190.0, 190.0)
-	global_position.z = minf(global_position.z, 70.0)
+	if not game.site:
+		global_position.x = clampf(global_position.x, -190.0, 190.0)
+		global_position.z = minf(global_position.z, 70.0)
 	# what truly moved (walls stop it), in the body's frame
 	var mv := (global_position - p0) / dt
 	var fw := -sin(yaw) * mv.x - cos(yaw) * mv.z
@@ -389,6 +509,8 @@ func _process(dt: float) -> void:
 	# leaning out round a corner: not running, not into a wall
 	var right := right_v()
 	var body_at := at()
+	_rise = clampf(_rise * exp(-dt / 0.07), -0.5, 0.5)
+	body_at.y += _rise
 	var want_l := 0.0 if dead or speed > 3.4 or _slide_t > 0.0 else lean_want
 	if want_l != 0.0:
 		var a := body_at + Vector3(0, eye_h(), 0)
@@ -398,9 +520,9 @@ func _process(dt: float) -> void:
 	lean += (want_l - lean) * (1.0 - exp(-dt / 0.11))
 	var sk := slide_k()
 	var e := Vector3(
-		_pitch_c + _kick.x + sin(phase) * 0.004 * amp - land * 0.006 + _nod + buffet * 0.7 + sin(_t * 91.0) * sh * 0.0035 - _drop * 0.4,
+		_pitch_c - tuck() * (0.1 if busy() else 0.0) + _kick.x + sin(phase) * 0.004 * amp - land * 0.006 + _nod + buffet * 0.7 + sin(_t * 91.0) * sh * 0.0035 - _drop * 0.4,
 		_yaw_c + _kick.y + sin(phase * 0.5) * 0.012 * amp + buffet + sin(_t * 77.0 + 1.3) * sh * 0.003,
-		_kick.z + sin(phase * 0.5) * 0.012 * amp + blow + buffet * 1.3 + _tilt + sin(_t * 63.0 + 2.1) * sh * 0.005 - lean * 0.16 * (0.35 if third > 0.5 else 1.0) + sk * 0.06)
+		_kick.z + sin(phase * 0.5) * 0.012 * amp + blow + buffet * 1.3 + _tilt - tuck() * (0.07 if busy() else 0.0) + sin(_t * 63.0 + 2.1) * sh * 0.005 - lean * 0.16 * (0.35 if third > 0.5 else 1.0) + sk * 0.06)
 	var o := body_at + Vector3(0, eye_h() - dip + bob - land * 0.006 - _drop, 0) + right * (sway + lean * 0.42)
 	if dead:
 		o.y = maxf(body_at.y + 0.35, o.y - game.dead_t * 1.6) if third < 0.5 else o.y
@@ -491,7 +613,7 @@ func _bodies(dt: float, body_at: Vector3) -> void:
 	var aimed := aim_point()
 	hero.update(dt, {"fwd": fwd, "side": side, "aim": vm.aim, "pitch": pitch, "crouch": crouch, "run": run, "aim_at": aimed,
 		"reload": game.reload_u(), "lean": lean, "slide": slide_k(), "throw": game.throw_u(), "throw_kind": game.throw_kind,
-		"lit": game.beam.shining()})
+		"lit": game.beam.shining(), "tuck": tuck(), "hit": game.hit_u(), "hit_kind": game.hit_kind, "plate": game.plate_u(), "climb": _over["edge"] if busy() else null})
 	var eyes := third < 0.35 and not dead
 	vm.visible = eyes
 	vm.update(dt, cam, {"aiming": aiming, "speed": moving_speed(), "phase": phase, "running": speed > 3.4, "crouch": crouch, "fwd": fwd, "side": side, "accel": accel,
@@ -515,5 +637,5 @@ func _steps() -> void:
 		Sfx.at("clunk", at(), -16.0 + loud * 4.0, randf_range(1.2, 1.5), 2.5, 25.0)
 	if running:
 		Sfx.ui("gear", -9.0, randf_range(0.92, 1.1))
-		for i in 5: # the puddle's spray off his boot
+		for i in 5 if game.site == null else 0: # the puddle's spray off his boot
 			Fx.I.bit(at() + Vector3(randf_range(-0.1, 0.1), 0.03, randf_range(-0.1, 0.1)), Vector3(randf_range(-0.9, 0.9), randf_range(0.6, 1.8), randf_range(-0.9, 0.9)) + velocity * 0.2, 0.012, Vector3(0.6, 0.65, 0.7), 0.45, 0.4, 1.0)

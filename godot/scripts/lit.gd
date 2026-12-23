@@ -25,6 +25,13 @@ func _tell(m: ShaderMaterial) -> void:
 		m.set_shader_parameter(k, _fixed[k])
 	_burn.clear() # (and what they burn now, with the next frame)
 
+## (a map with no floods: only what flares there)
+func bare() -> void:
+	_I = self
+	_fixed = {"lamp_count": 0}
+	for m in _mats:
+		_tell(m)
+
 ## The floods as the engine lights by them.
 func setup(world: Node3D) -> void:
 	_I = self

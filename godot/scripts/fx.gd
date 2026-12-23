@@ -53,7 +53,7 @@ class Thrown:
 		mat = mt
 		most = k
 		buf.resize(k * 20)
-	func put(p: Vector3, v: Vector3, a: float, b: float, life: float, c: Color, now: float) -> void:
+	func put(p: Vector3, v: Vector3, a: float, b: float, life: float, c: Color, now: float, low := 0.0) -> void:
 		var i := (n % most) * 20
 		n += 1
 		buf[i] = v.x
@@ -71,6 +71,7 @@ class Thrown:
 		buf[i + 15] = c.a
 		buf[i + 16] = now
 		buf[i + 17] = randf()
+		buf[i + 18] = low
 		till = maxf(till, now + life)
 		fresh = true
 	func step(now: float) -> void:
@@ -179,8 +180,23 @@ func _layer(n: int, mat: ShaderMaterial, prio: int, layers := 1) -> MultiMesh:
 static func rv(a: float, b: float) -> Vector3:
 	return Vector3(randf_range(a, b), randf_range(a, b), randf_range(a, b))
 
-static func ground_at(z: float) -> float:
-	return -3.0 if z < QUAY_Z else 0.0
+static var site: Site = null # (not the yard: it has floors)
+
+static func ground_at(p: Vector3) -> float:
+	if site:
+		return site.floor_at(p).y - 0.02
+	return -3.0 if p.z < QUAY_Z else 0.0
+
+## The floor under p in a migrated map (never quite 0, which is the yard's), looked for once for all that is thrown from there.
+var _under := Vector3.INF
+var _under_y := 0.0
+func _low(p: Vector3) -> float:
+	if not site:
+		return 0.0
+	if p.distance_squared_to(_under) > 0.04:
+		_under = p
+		_under_y = ground_at(p) + 0.0001
+	return _under_y
 
 # ---------------------------------------------------------------- the pieces
 func puff(p: Vector3, v: Vector3, s0: float, s1: float, c: Vector3, a: float, life: float, drag := 3.0, heat := 0.0) -> Puff:
@@ -204,7 +220,9 @@ func puff(p: Vector3, v: Vector3, s0: float, s1: float, c: Vector3, a: float, li
 
 ## blood: the stain it leaves where it lands (m).
 func bit(p: Vector3, v: Vector3, size: float, c: Vector3, a: float, life: float, water := 0.0, blood := 0.0) -> void:
-	bits.put(p, v, size, water, life, Color(c.x, c.y, c.z, a), _t)
+	var low := _low(p)
+	bits.put(p, v, size, water, life, Color(c.x, c.y, c.z, a), _t, low)
+	p.y -= low
 	if blood > 0.0 and p.y > 0.0:
 		# (as fly.gdshaderinc has it)
 		var k := 0.6
@@ -214,11 +232,12 @@ func bit(p: Vector3, v: Vector3, size: float, c: Vector3, a: float, life: float,
 			t = maxf(0.0, t - (p.y + (v.y + 9.81 / k) * (1.0 - e) / k - 9.81 * t / k) / minf((v.y + 9.81 / k) * e - 9.81 / k, -1e-3))
 		var far := (1.0 - exp(-k * t)) / k
 		var z := p.z + v.z * far
-		if t < life and ground_at(z) > -1.0:
-			_stains.append([_t + t, Vector3(p.x + v.x * far, 0, z), blood])
+		var q := Vector3(p.x + v.x * far, low, z)
+		if t < life and (absf(_low(q + Vector3(0, 0.3, 0)) - low) < 0.05 if site else ground_at(q) > -1.0):
+			_stains.append([_t + t, q, blood])
 
 func spark(p: Vector3, v: Vector3, life: float, hot := 1.0, size := 0.006) -> void:
-	sparks.put(p, v, size, hot, life, Color.WHITE, _t)
+	sparks.put(p, v, size, hot, life, Color.WHITE, _t, _low(p))
 
 func decal(kind: float, p: Vector3, n: Vector3, size: float) -> void:
 	var i := _decal_n % DECALS
@@ -267,7 +286,7 @@ func impact(p: Vector3, n: Vector3, kind: String, dir: Vector3, k := 1.0, mark :
 			puff(p + n * 0.03, n * randf_range(1.5, 2.5) + refl, 0.04, 0.22, Vector3(0.6, 0.5, 0.4), 0.7, 0.25, 3.0, 1.0)
 			for i in 6: # flakes of paint
 				bit(p, (rv(-1, 1) + Vector3(0, 0.75, 0) + n) * randf_range(1, 3), randf_range(0.003, 0.007), Vector3(0.3, 0.28, 0.25), 1.0, 1.2)
-			for i in 10: # the water on it, shaken off
+			for i in (0 if site else 10): # the water on it, shaken off
 				bit(p + n * 0.02, (rv(-1, 1) + n * 1.2) * randf_range(0.8, 2.6), randf_range(0.003, 0.008), Vector3(0.6, 0.65, 0.7), 0.7, 0.9, 1.0)
 			if mark:
 				decal(K_METAL, p, n, randf_range(0.075, 0.11))
@@ -277,8 +296,25 @@ func impact(p: Vector3, n: Vector3, kind: String, dir: Vector3, k := 1.0, mark :
 			for i in int(randi_range(3, 6) * k):
 				spark(p, (rv(-0.7, 0.7) + refl * 0.6 + n * 0.6).normalized() * randf_range(3, 9), randf_range(0.06, 0.2), randf_range(1.0, 2.2), randf_range(0.002, 0.004))
 			puff(p + n * 0.04, n * randf_range(0.5, 1.0), 0.04, randf_range(0.2, 0.3), Vector3(0.42, 0.4, 0.36), 0.34, randf_range(0.25, 0.4), 4.0)
-			for i in 8:
+			for i in (0 if site else 8):
 				bit(p + n * 0.02, (rv(-1, 1) + n * 1.2) * randf_range(0.8, 2.6), randf_range(0.003, 0.007), Vector3(0.6, 0.65, 0.7), 0.7, 0.8, 1.0)
+		"glass":
+			for i in int(26 * k): # shards, that go on with the round and some back
+				var on := randf() < 0.65
+				bit(p, (rv(-0.6, 0.6) + (dir if on else -dir) * 1.2 + Vector3(0, 0.25, 0)) * randf_range(0.8, 4.5), randf_range(0.002, 0.008), Vector3(0.62, 0.74, 0.72), 0.75, 1.8, 0.8)
+			for i in 7:
+				spark(p, (rv(-0.7, 0.7) - dir).normalized() * randf_range(1.5, 5.0), randf_range(0.04, 0.1), 0.6, 0.002)
+			puff(p, dir * randf_range(0.5, 1.2), 0.04, randf_range(0.2, 0.35), Vector3(0.66, 0.7, 0.7), 0.4, randf_range(0.3, 0.5), 4.0)
+		"ground" when site != null: # plaster and brick, dry: it bursts out and hangs as dust
+			for i in 26:
+				bit(p + n * 0.01, (rv(-0.8, 0.8) + n * 1.1 + refl * 0.4) * randf_range(0.8, 5.0), randf_range(0.002, 0.009), Vector3(0.42, 0.4, 0.37) * randf_range(0.6, 1.2), 1.0, 1.7)
+			puff(p + n * 0.05, n * randf_range(1.2, 2.4), 0.06, randf_range(0.5, 0.8), Vector3(0.5, 0.48, 0.45), 0.6, randf_range(0.7, 1.2), 4.0)
+			puff(p + n * 0.1, n * 0.5 + rv(-0.3, 0.3), 0.12, randf_range(0.9, 1.4), Vector3(0.46, 0.44, 0.42), 0.3, randf_range(1.8, 3.0), 2.0)
+			if randf() < 0.35:
+				for i in 5:
+					spark(p, (refl + rv(-0.3, 0.3)).normalized() * randf_range(5, 12), randf_range(0.1, 0.3), 1.2, 0.003)
+			if mark:
+				decal(K_GROUND, p, n, randf_range(0.07, 0.12))
 		"ground":
 			for i in 34: # the soaked apron thrown up in a crown
 				var a := randf() * TAU
@@ -314,7 +350,7 @@ func impact(p: Vector3, n: Vector3, kind: String, dir: Vector3, k := 1.0, mark :
 
 ## A frag going off at p: the flash, the fireball, the fragments, the dust and the scorch.
 func explosion(p: Vector3) -> void:
-	var ground := p.y < 0.7
+	var ground := p.y - ground_at(p) < 0.7
 	_flash_light.position = p + Vector3(0, 0.7, 0)
 	_flash_k = 60.0
 	_flash_light.visible = true
@@ -345,7 +381,7 @@ func explosion(p: Vector3) -> void:
 		var wet := randf() < 0.6
 		bit(p, Vector3(cos(a) * out, randf_range(2, 11), sin(a) * out), randf_range(0.006, 0.02), Vector3(0.55, 0.6, 0.64) if wet else Vector3(0.2, 0.19, 0.18), 0.9, randf_range(1.2, 2.4), 1.0 if wet else 0.0)
 	if ground:
-		decal(K_SCORCH, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(2.2, 2.9))
+		decal(K_SCORCH, Vector3(p.x, ground_at(p + Vector3(0, 0.3, 0)), p.z), Vector3.UP, randf_range(2.2, 2.9))
 	# what hangs after it: a column that climbs, and lobes thrown out of it, each coming apart in its own time
 	fog(p + Vector3(0, 0.8, 0), randf_range(2.3, 2.9), 0.75, randf_range(6.5, 9.0), 0.3, 1.15, Vector3(0, 0.55, 0))
 	var a0 := randf() * TAU
@@ -381,7 +417,7 @@ func enemy_muzzle(p: Vector3, dir: Vector3) -> void:
 	puff(p, dir * 2.5 + Vector3(0, 0.2, 0), 0.06, 0.38, Vector3(0.55, 0.55, 0.56), 0.07, 0.5, 4.0).fade = 0.08
 
 func pool(p: Vector3) -> void:
-	decal(K_POOL, Vector3(p.x, ground_at(p.z), p.z), Vector3.UP, randf_range(0.9, 1.5))
+	decal(K_POOL, Vector3(p.x, ground_at(p + Vector3(0, 0.3, 0)), p.z), Vector3.UP, randf_range(0.9, 1.5))
 
 ## The streak of a round in flight (called every frame it flies).
 func streak(head: Vector3, tail: Vector3, width: float, c: Vector3, gain: float) -> void:

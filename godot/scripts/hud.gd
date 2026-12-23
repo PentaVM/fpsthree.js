@@ -18,6 +18,8 @@ const BTN := { # size, corner, offset from it, its name, square. In two arcs abo
 	"carry": [42, "br", Vector2(66, 208), "Posición del arma"], "beam": [42, "br", Vector2(20, 204), "Láser o linterna"],
 	"use": [58, "br", Vector2(238, 138), "Puerta"],
 	"pause": [38, "tr", Vector2(0, 0), "Pausa", true], "view": [38, "tr", Vector2(0, 46), "Cámara", true],
+	"hit": [48, "br", Vector2(248, 72), "Golpe o cuchillo"], "jump": [52, "br", Vector2(250, 10), "Saltar o trepar"],
+	"plate": [46, "br", Vector2(302, 60), "Poner placa"],
 	"lean_l": [44, "bl", Vector2(6, 214), "Asomarse a la izquierda"], "lean_r": [44, "bl", Vector2(58, 214), "Asomarse a la derecha"]}
 const STICK := 54.0
 const LAYOUT := "user://botones2.json"
@@ -35,6 +37,7 @@ var post: ShaderMaterial
 # what the hands ask of the gun
 var aim := false
 var firing := false
+var _plate_flash := 0.0
 var pulls := 0
 var U := 1.0 # pixels a unit
 var _dpi := 160 # (checks: --dpi=)
@@ -47,6 +50,7 @@ var _draw_c: Control
 var _radar: ColorRect
 var _radar_c: Control
 var _radar_m: ShaderMaterial
+var _plan: Texture2D = null
 var _aim_amt := 0.0
 var _gap := 8.0
 var _dot := false
@@ -134,6 +138,9 @@ static func _font(name: String, wght: int) -> Font:
 
 func boot(g: Game) -> void:
 	game = g
+	if g.site:
+		_radar_m.set_shader_parameter("range", 20.0)
+		return
 	# the yard's walls, a pixel a cell
 	var n := g.grid_size()
 	var img := Image.create(n.x, n.y, true, Image.FORMAT_RGBA8)
@@ -202,6 +209,12 @@ func damage(from: Vector3, amount: float) -> void:
 			return
 	_arcs.append([from, 2.2, minf(1.0, amount / 14.0), 1.0])
 
+## The same, stopped by a plate: he knows where it came from, and does not bleed.
+func armour(from: Vector3, amount: float) -> void:
+	_vig = minf(1.0, _vig + amount / 160.0)
+	_arcs.append([from, 1.4, minf(1.0, amount / 22.0), 1.0, true])
+	_plate_flash = 1.0
+
 func show_death(rec: Dictionary, shots: int) -> void:
 	menu.death(rec, shots)
 
@@ -245,6 +258,7 @@ func _process(dt: float) -> void:
 	_banner_t = maxf(-0.3, _banner_t - dt)
 	_toast_t = maxf(-0.3, _toast_t - dt)
 	_vig = maxf(0.0, _vig - dt * 0.7)
+	_plate_flash = maxf(0.0, _plate_flash - dt * 4.0)
 	_sup = maxf(0.0, _sup - dt * 1.4)
 	for i in range(_arcs.size() - 1, -1, -1):
 		_arcs[i][1] -= dt
@@ -257,7 +271,7 @@ func _process(dt: float) -> void:
 		_fps = _fps_n / _fps_t
 		_fps_n = 0
 		_fps_t = 0.0
-	var hp := game.hp / Game.HP
+	var hp := game.hp / game.full_hp
 	post.set_shader_parameter("hurt", minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0)))
 	post.set_shader_parameter("suppress", _sup)
 	_place_radar()
@@ -338,8 +352,8 @@ func _draw() -> void:
 func _draw_state(c: Control, mid: Vector2) -> void:
 	var k := _hud_k()
 	# ---- health and the wave
-	var o := Vector2(_pad.x, _pad.y)
-	var f := clampf(game.hp / Game.HP, 0.0, 1.0)
+	var o := Vector2(_pad.x, _pad.y + 6 * k)
+	var f := clampf(game.hp / game.full_hp, 0.0, 1.0)
 	if touch:
 		k *= 0.86
 	var bw := minf(W.x * 0.34, 220.0) * k
@@ -348,8 +362,22 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 	if f > 0.0:
 		_pill(c, Rect2(o + Vector2(0, 5) * k, Vector2(maxf(bw * f, 9 * k), 9 * k)), col)
 	text(c, FT, str(ceili(maxf(0.0, game.hp))), o + Vector2(bw + 10 * k, 17 * k), 20 * k, INK)
-	var w := text(c, FB, "OLEADA %d" % maxi(game.wave, 1), o + Vector2(0, 38 * k), 12 * k, INK)
-	text(c, FB, "Hostiles: %d" % (game.alive() + game.queue), o + Vector2(w + 12 * k, 38 * k), 12 * k, DIM)
+	# (over it his plates, one by one, and those he carries)
+	var pw := (bw - 2 * 4 * k) / Game.WORN
+	var steel := Color("9cc4e8").lerp(Color.WHITE, _plate_flash)
+	for i in Game.WORN:
+		var r := Rect2(o + Vector2(i * (pw + 4 * k), -5 * k), Vector2(pw, 6 * k))
+		c.draw_rect(r, Color(0, 0, 0, 0.5))
+		var g := clampf(game.plate / Game.PLATE - i, 0.0, 1.0)
+		if g > 0.0:
+			c.draw_rect(Rect2(r.position, Vector2(r.size.x * g, r.size.y)), steel)
+		c.draw_rect(r, Color(1, 1, 1, 0.18), false, 1.0)
+	if not touch:
+		text(c, FB, "+%d" % game.spare + ("  [4]" if game.plate < Game.WORN * Game.PLATE - 1.0 and game.spare > 0 else ""), o + Vector2(bw + 10 * k, 1 * k), 10 * k, steel if game.spare > 0 else DIM)
+	var w := text(c, FB, ("RONDA %d" if game.undead else "OLEADA %d") % maxi(game.wave, 1), o + Vector2(0, 38 * k), 12 * k, INK)
+	if game.undead:
+		_draw_undead(c, mid, o, k, w)
+	text(c, FB, "Hostiles: %d" % (game.alive() + game.queue + (game.undead.left + game.undead.boss_due if game.undead else 0)), o + Vector2(w + 12 * k, 38 * k), 12 * k, DIM)
 	# ---- the rounds
 	var low := maxi(1, roundi(float(_gun.get("mag", 30)) * 0.27))
 	var state := "RECARGANDO" if game.reload_t >= 0.0 else ("SIN BALAS · RECARGA" if game.mag == 0 else "")
@@ -413,7 +441,7 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 		var al2: float = clampf(a[1], 0.0, 1.0) * (0.55 + 0.45 * a[2])
 		for i in 6:
 			var half := 0.20 * (1.0 - i * 0.1)
-			c.draw_arc(mid, r - i * 3.2, ang - PI / 2 - half, ang - PI / 2 + half, 24, Color(1.0, 0.16, 0.08, al2 * (1.0 - i / 6.0) * 0.75), 3.4, true)
+			c.draw_arc(mid, r - i * 3.2, ang - PI / 2 - half, ang - PI / 2 + half, 24, Color(Color(0.6, 0.78, 0.95) if a.size() > 4 else Color(1.0, 0.16, 0.08), al2 * (1.0 - i / 6.0) * 0.75), 3.4, true)
 	# ---- the messages
 	if _banner_t > -0.3:
 		var a := clampf((_banner_t + 0.3) / 0.3, 0.0, 1.0)
@@ -428,7 +456,26 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 		c.draw_rect(kr, Color(1, 1, 1, 0.7), false, 1.0)
 		text(c, FB, "F", Vector2(kr.get_center().x, W.y * 0.63), 13, INK, 1)
 	if not touch and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED and Input.get_connected_joypads().is_empty():
-		text(c, F, "Clic para capturar el ratón · WASD mover · Mayús correr · C agacharse · botón derecho apuntar · Q/E asomarse · G granada · H humo · 1/2 arma · T cámara · F puerta", Vector2(mid.x, W.y - 14), 12, DIM, 1)
+		text(c, F, "Clic para capturar el ratón · WASD mover · Mayús correr · Espacio saltar o trepar · C agacharse · botón derecho apuntar · rueda (pulsar) o 3 golpe · 4 placa · Q/E asomarse · G granada · H humo · 1/2 arma · T cámara · F puerta", Vector2(mid.x, W.y - 14), 12, DIM, 1)
+
+## The rounds of the dead: the money, what came in and went out of it just now, and the big one's life.
+func _draw_undead(c: Control, mid: Vector2, o: Vector2, k: float, _w: float) -> void:
+	var u := game.undead
+	var gold := Color("f0c35a")
+	var mw := 0.0 if u.free else text(c, FT, str(u.money), o + Vector2(0, 68 * k), 25 * k, gold)
+	for e: Array in u.pops if not u.free else []:
+		var a := clampf(1.1 - float(e[1]), 0.0, 1.0)
+		var t := 1.0 - a * a
+		var q := o + Vector2(mw + (14.0 + 34.0 * t) * k, (66.0 + float(e[2]) * 13.0 * t) * k)
+		text(c, FT, "%+d" % int(e[0]), q, 15 * k, Color(gold if e[0] > 0 else Color("ff6b52"), minf(1.0, a * 2.0)))
+	if u.boss and is_instance_valid(u.boss) and u.boss.alive:
+		var bw := minf(W.x * 0.42, 420.0)
+		var r := Rect2(mid.x - bw * 0.5, _pad.y + 24 * k, bw, 7 * k)
+		text(c, FB, "EL ESTIBADOR" if u.boss.kind.body.title != "fat" else "EL CARNICERO", Vector2(mid.x, _pad.y + 18 * k), 12 * k, INK, 1)
+		_pill(c, r, Color(0, 0, 0, 0.55), Color(1, 1, 1, 0.16))
+		var f := clampf(u.boss.hp / u.boss.full, 0.0, 1.0)
+		if f > 0.0:
+			_pill(c, Rect2(r.position, Vector2(maxf(bw * f, r.size.y), r.size.y)), RED)
 
 func _grenades(c: Control, p: Vector2, k: float) -> void:
 	# two small drawings: a round frag and a smoke can, each with its count
@@ -505,6 +552,12 @@ func _place_radar() -> void:
 	var s := _radar_size()
 	_radar.size = Vector2(s, s)
 	_radar.position = Vector2(W.x - _pad.z - s, _pad.y if touch else _pad.y + 48)
+	if game.site: # (the floor he is on)
+		var plan: Array = game.site.plan(player.global_position.y)
+		if plan.size() > 0 and _plan != plan[0]:
+			_plan = plan[0]
+			_radar_m.set_shader_parameter("walls", plan[0])
+			_radar_m.set_shader_parameter("area", plan[1])
 	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
 	_radar_m.set_shader_parameter("at", Vector2(player.global_position.x, player.global_position.z))
 	_radar_m.set_shader_parameter("turn", turn)
@@ -517,7 +570,7 @@ func _draw_radar() -> void:
 	var s := _radar.size.x
 	var r := s * 0.5
 	var o := Vector2(r, r)
-	var ppm := r / 42.0
+	var ppm := r / (20.0 if game.site else 42.0)
 	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
 	var cs := cos(turn)
 	var sn := sin(turn)
@@ -525,6 +578,8 @@ func _draw_radar() -> void:
 		if not e.alive and not e.dying:
 			continue
 		var w: Vector3 = e.global_position if e.alive else e.body.body_pos()
+		if game.site and absf(w.y - player.global_position.y) > 2.2: # (on another floor)
+			continue
 		var dx := w.x - player.global_position.x
 		var dz := w.z - player.global_position.z
 		var p := Vector2(dx * cs - dz * sn, dx * sn + dz * cs) * ppm
@@ -679,6 +734,19 @@ func _icon(c: Control, name: String, m: Vector2, k: float, ink: Color) -> void:
 			else:
 				c.draw_rect(Rect2(at.call(-6.0, -8.0), Vector2(12.0, 19.0) * k), Color(ink, ink.a * 0.55))
 				c.draw_circle(at.call(3.2, 2.0), 1.5 * k, ink, true, -1, true)
+		"hit": # a knife
+			c.draw_set_transform(m, -PI * 0.25, Vector2.ONE * k)
+			c.draw_colored_polygon(PackedVector2Array([Vector2(-2.0, -3.0), Vector2(8.0, -3.0), Vector2(14.0, 0.5), Vector2(8.0, 3.2), Vector2(-2.0, 3.2)]), ink)
+			c.draw_rect(Rect2(-4.4, -5.0, 2.0, 10.0), ink)
+			c.draw_rect(Rect2(-13.0, -2.4, 8.0, 5.0), ink)
+			c.draw_set_transform(Vector2.ZERO)
+		"jump": # up and over a wall
+			line.call([-10.0, 9.0, -1.0, 9.0, -1.0, 1.0, 9.0, 1.0], 2.2)
+			line.call([-8.0, 2.0, -4.0, -6.0, 5.0, -7.0], 2.2)
+			full.call([4.0, -11.5, 10.5, -6.8, 4.0, -2.5])
+		"plate": # a plate, and how many he carries
+			full.call([-6.0, -11.0, 6.0, -11.0, 9.5, -5.0, 9.5, 10.0, -9.5, 10.0, -9.5, -5.0])
+			text(c, FT, str(game.spare), at.call(0.0, 6.0), 14.0 * k, Color(0.05, 0.05, 0.05, ink.a), 1, false)
 		"lean_l", "lean_r":
 			var d := -1.0 if name == "lean_l" else 1.0
 			line.call([-3.5 * d, -7.5, 4.0 * d, 0.0, -3.5 * d, 7.5], 2.4)
@@ -723,6 +791,12 @@ func _press(name: String) -> void:
 			Settings.put("view", 1 - int(Settings.v["view"]))
 		"frag", "smoke":
 			game.throw_grenade(name)
+		"hit":
+			game.strike()
+		"plate":
+			game.plate_up()
+		"jump":
+			player.jump()
 		"lean_l", "lean_r":
 			var s := -1 if name == "lean_l" else 1
 			_lean = 0 if _lean == s else s
@@ -874,6 +948,9 @@ func _mouse(e: InputEventMouseButton) -> void:
 			pulls += int(e.pressed)
 		MOUSE_BUTTON_RIGHT:
 			aim = e.pressed
+		MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_XBUTTON1, MOUSE_BUTTON_XBUTTON2:
+			if e.pressed:
+				game.strike()
 		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
 			if e.pressed and Time.get_ticks_msec() - _wheel > 250:
 				_wheel = Time.get_ticks_msec()
@@ -885,8 +962,6 @@ func _key(e: InputEventKey) -> void:
 	var k := e.physical_keycode
 	if not e.pressed:
 		match k:
-			KEY_SPACE:
-				firing = false
 			KEY_Q, KEY_E:
 				player.lean_want = 0.0
 			KEY_C, KEY_CTRL:
@@ -894,8 +969,11 @@ func _key(e: InputEventKey) -> void:
 		return
 	match k:
 		KEY_SPACE:
-			firing = true
-			pulls += 1
+			player.jump()
+		KEY_3, KEY_N:
+			game.strike()
+		KEY_4, KEY_J:
+			game.plate_up()
 		KEY_R:
 			game.reload()
 		KEY_Z:
@@ -946,11 +1024,14 @@ func _joy(e: InputEventJoypadButton) -> void:
 	match e.button_index:
 		JOY_BUTTON_A:
 			if not game.use():
-				player.toggle_run()
+				player.jump()
 		JOY_BUTTON_B:
 			player.toggle_crouch()
-		JOY_BUTTON_X:
-			game.reload()
+		JOY_BUTTON_X: # (with nothing to reload, a plate)
+			if game.mag >= Mounts.rounds(game.gun["id"]) or game.reserve <= 0 or game.plate_t >= 0.0:
+				game.plate_up()
+			else:
+				game.reload()
 		JOY_BUTTON_Y:
 			game.switch_gun()
 		JOY_BUTTON_LEFT_SHOULDER:
@@ -958,19 +1039,19 @@ func _joy(e: InputEventJoypadButton) -> void:
 		JOY_BUTTON_RIGHT_SHOULDER:
 			game.throw_grenade("frag")
 		JOY_BUTTON_RIGHT_STICK:
-			flip_sight()
+			game.strike()
 		JOY_BUTTON_LEFT_STICK:
-			game.beam.flip()
+			player.toggle_run()
 		JOY_BUTTON_DPAD_LEFT:
 			player.lean_want = -1.0
 		JOY_BUTTON_DPAD_RIGHT:
 			player.lean_want = 1.0
 		JOY_BUTTON_DPAD_UP:
-			_press("view")
+			flip_sight()
 		JOY_BUTTON_DPAD_DOWN:
-			player.vm.inspect()
+			game.beam.flip()
 		JOY_BUTTON_BACK:
-			Settings.put("minimap", not Settings.v["minimap"])
+			_press("view")
 
 var _trig := [false, false]
 func _axis(e: InputEventJoypadMotion) -> void:

@@ -1,0 +1,125 @@
+#include "res://shaders/map/map.gdshaderinc"
+#ifdef FLAT
+uniform float flat_rough = 0.8;
+uniform float flat_metal = 0.0;
+#endif
+#ifdef PAIR
+uniform vec4 tint2 : source_color = vec4(1.0);
+#endif
+#ifdef MOSS
+uniform sampler2D t_moss : source_color, filter_linear_mipmap_anisotropic, repeat_enable; // its height beside it
+uniform sampler2D t_moss_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 moss; // tiling, how much it looks up where it begins, where it is all of it; w 1 by the piece's own uv
+uniform float moss_painted = 0.0;
+#endif
+#ifdef GLOW
+uniform sampler2D t_e : source_color, filter_linear_mipmap, repeat_enable;
+uniform vec4 glow_tint : source_color = vec4(1.0);
+uniform float glow = 1.0;
+#endif
+#ifdef WALL
+uniform sampler2D t_mask : filter_linear_mipmap, repeat_enable;
+uniform vec4 tint2 : source_color = vec4(1.0);
+uniform sampler2D t_b1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_n1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_o1 : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_b2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_n2 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_o2 : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform vec4 blend1;
+uniform vec4 blend2;
+uniform vec4 orm1 = vec4(1.0);
+uniform vec4 orm2 = vec4(1.0);
+#endif
+#ifdef DIRT
+uniform vec4 dirt_c : source_color;
+uniform vec4 dirt_e : source_color;
+uniform vec4 dirt_k; // tiling, softness, opacity, roughness
+#endif
+#ifdef WET
+uniform vec4 wet_c;
+uniform vec2 wet_k; // roughness, opacity
+#endif
+
+void fragment() {
+#ifdef FLAT
+	vec4 b = vec4(1.0);
+	vec4 o = vec4(1.0, flat_rough, flat_metal, 0.5);
+#else
+	vec4 b = texture(t_b, UV);
+	vec4 o = texture(t_o, UV);
+#endif
+#ifdef CUT
+	ALPHA = thick(t_b, UV, b.a);
+	ALPHA_SCISSOR_THRESHOLD = 0.3333;
+#endif
+	vec3 c = own(b.rgb, adj);
+#ifdef FLAT
+	vec3 n = vec3(0.0, 0.0, 1.0);
+#else
+	vec3 n = relief(t_n, UV, orm.w);
+#endif
+	vec3 m = vec3(pow(o.r, orm.x), o.g * orm.y, o.b * orm.z);
+	float h = o.a;
+#ifdef WALL
+	c *= mix(tint2.rgb, tint.rgb, texture(t_mask, v_uv3).r);
+	// the paint come off to the plaster, and that to the bare concrete
+	float w1 = over((1.0 - COLOR.r) * blend1.z, 1.0 - h, blend1.y * 0.12);
+	vec4 o1 = texture(t_o1, UV);
+	c = mix(c, texture(t_b1, UV).rgb, w1);
+	n = mix(n, relief(t_n1, UV, orm1.w), w1);
+	m = mix(m, vec3(pow(o1.r, orm1.x), o1.g * orm1.y, o1.b * orm1.z), w1);
+	h = mix(h, o1.a, w1);
+	float w2 = over((1.0 - COLOR.g) * blend2.z, 1.0 - h, blend2.y * 0.12);
+	vec4 o2 = texture(t_o2, UV);
+	c = mix(c, texture(t_b2, UV).rgb, w2);
+	n = mix(n, relief(t_n2, UV, orm2.w), w2);
+	m = mix(m, vec3(pow(o2.r, orm2.x), o2.g * orm2.y, o2.b * orm2.z), w2);
+	h = mix(h, o2.a, w2);
+#elif defined(PAIR)
+	c *= mix(tint.rgb, tint2.rgb, h);
+#else
+	c *= tint.rgb;
+#endif
+#ifdef MOSS
+	{
+		vec2 u = (moss.w > 0.5 ? UV : v_at.xz) * moss.x;
+		float lie = (mat3(INV_VIEW_MATRIX) * normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z)).y;
+		float k = moss_painted > 0.5 ? 1.0 - COLOR.r : smoothstep(moss.y, moss.z, lie);
+		vec4 g = texture(t_moss, u);
+		k = clamp((k * 1.5 + g.a * 0.5 - 0.5 - (1.0 - k) * 0.3) * 2.0, 0.0, 1.0) * step(0.004, k);
+		c = mix(c, g.rgb, k);
+		n = normalize(mix(n, relief(t_moss_n, u, 1.0), k));
+		m = mix(m, vec3(1.0, 0.92, 0.0), k);
+	}
+#endif
+#ifdef DIRT
+	float laid = 1.0 - COLOR.b;
+	if (laid > 0.004) {
+		float g = texture(t_o, UV * dirt_k.x * 1.7 + 0.37).a;
+		float d = smoothstep(0.0, dirt_k.y, laid * 1.6 - (1.0 - laid) * g);
+		c = mix(c, c * mix(dirt_e.rgb, dirt_c.rgb, smoothstep(0.35, 1.0, d)), d * dirt_k.z);
+		m.y = mix(m.y, min(1.0, m.y * dirt_k.w), d * dirt_k.z);
+	}
+#endif
+#ifdef WET
+	float w = smoothstep(0.0, 0.15, (1.0 - COLOR.a) * 1.4 - h * 0.4);
+	c *= mix(vec3(1.0), wet_c.rgb, w * wet_k.y);
+	m.y = mix(m.y, 0.04 + wet_k.x, w * 0.92);
+	n = mix(n, vec3(0.0, 0.0, 1.0), w * 0.9);
+#endif
+	ALBEDO = clamp(c, 0.0, 1.0);
+	AO = m.x;
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = clamp(m.y, 0.04, 1.0);
+	METALLIC = clamp(m.z, 0.0, 1.0);
+	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
+	NORMAL = nv;
+	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * nv);
+#ifdef CLOTH
+	BACKLIGHT = ALBEDO * 0.55;
+#endif
+#ifdef GLOW
+	EMISSION = texture(t_e, UV).rgb * glow_tint.rgb * (glow * l_gain * rooms(v_at) * g_pre);
+#endif
+}

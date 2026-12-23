@@ -14,16 +14,23 @@ var only := "" # of one that has both: "" both, or which
 var wet := true # it rains (weather.gd)
 var spot := Vector3.ZERO # where the laser ends
 var _light: SpotLight3D
+var _back: SpotLight3D # what the thing it shines on gives back to the room, and to the gun
+var _full := CANDELA / 60.0 # (world.gd LIGHT_DIV)
+var _met := 4.0 # how far off what it shines on is
 var _dot: MeshInstance3D
 var _ray: MeshInstance3D
 var _mats: Array[ShaderMaterial] = []
 var _t := 0.0
+var _worn := Quaternion.IDENTITY
 
 func _ready() -> void:
 	process_priority = 50 # (after the gun and the eye have moved)
 	_light = SpotLight3D.new()
 	_light.light_color = Color(0.93, 0.97, 1.0)
-	_light.light_energy = CANDELA / 60.0 # (world.gd LIGHT_DIV)
+	var inside: Dictionary = Site.KINDS.get(Settings.place(), {})
+	if not inside.is_empty(): # (as strong as an eye used to that map's light can take)
+		_full = 20.0 / pow(2.0, float(inside["ev"][0]))
+	_light.light_energy = _full
 	_light.spot_angle = 27.0
 	_light.spot_angle_attenuation = 0.5
 	_light.spot_range = 55.0
@@ -47,6 +54,18 @@ func _ready() -> void:
 	_light.visible = false
 	add_child(_light)
 	Weigh.add(_light, 7.0)
+	_back = SpotLight3D.new()
+	_back.light_color = Color(0.96, 0.96, 0.93)
+	_back.light_energy = _full * 0.03
+	_back.spot_angle = 86.0
+	_back.spot_angle_attenuation = 1.0
+	_back.spot_range = 13.0
+	_back.spot_attenuation = 1.6
+	_back.light_specular = 0.25
+	_back.shadow_enabled = false
+	_back.visible = false
+	add_child(_back)
+	Weigh.add(_back, 3.0)
 	for thread in [false, true]:
 		var q := QuadMesh.new()
 		q.size = Vector2.ONE
@@ -67,9 +86,11 @@ func _ready() -> void:
 		else:
 			_dot = mi
 
-## Has the gun in the hands one of the two, and which.
+## Has the gun in the hands one of the two, and which. Within dark walls who has none lights a lamp
+## on his helmet.
 func kind() -> String:
-	return Mounts.shines(Mounts.build(game.gun["id"])) if not game.gun.is_empty() else ""
+	var k := Mounts.shines(Mounts.build(game.gun["id"])) if not game.gun.is_empty() else ""
+	return "light" if k == "" and game.site else k
 
 ## On and off; one that has both goes from both to its laser, its light and neither.
 func flip() -> void:
@@ -99,6 +120,33 @@ var trial := false
 
 func _process(dt: float) -> void:
 	_t += dt
+	_shine(dt)
+	_give_back(dt)
+
+func _give_back(dt: float) -> void:
+	_back.visible = _light.visible
+	if not _light.visible:
+		return
+	var o := _light.global_position
+	var d := -_light.global_basis.z
+	var h := Phys.ray(self, o, o + d * 24.0, Phys.WORLD | Phys.DOOR)
+	var far := 24.0 if h.is_empty() else o.distance_to(h["position"])
+	for e in game.enemies:
+		if e.alive:
+			var to: Vector3 = e.global_position + Vector3(0, 1.1, 0) - o
+			var a := to.dot(d)
+			if a > 0.3 and a < far and (to - d * a).length_squared() < 0.16:
+				far = a
+	_met += (far - _met) * (1.0 - exp(-dt * (9.0 if far < _met else 4.0)))
+	# (an eye closes before a near wall and opens to a far one: the camera's own does so only by a little)
+	_light.light_energy = _full * (clampf(_met / 4.0, 0.3, 2.0) if game.site else 1.0)
+	var n: Vector3 = h["normal"] if not h.is_empty() else -d
+	n = (n - d * 0.6).normalized()
+	_back.visible = not h.is_empty()
+	_back.light_energy = _light.light_energy * 0.05 / maxf(1.0, _met / 6.0)
+	_back.look_at_from_position(o + d * maxf(0.2, _met - 0.12), o + d * maxf(0.2, _met - 0.12) + n, Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT)
+
+func _shine(dt: float) -> void:
 	if trial:
 		var c := player.cam.global_transform
 		for n: Node3D in [_light, _dot, _ray]:
@@ -115,6 +163,22 @@ func _process(dt: float) -> void:
 	var vm := player.vm
 	var p: Dictionary = player.hero.gun["parts"] if third else vm.parts
 	var from: Node3D = p.get("lamp")
+	var worn := from == null and game.site != null
+	if worn and k == "light":
+		_light.visible = true
+		_dot.visible = false
+		_ray.visible = false
+		var h := player.cam.global_transform
+		if third:
+			var e := player.eye()
+			_light.global_transform = Transform3D(player.hero.rifle.global_basis.orthonormalized(), e + Vector3(0, 0.12, 0) - player.hero.rifle.global_basis.z.normalized() * 0.22)
+		else: # (it follows the head a little behind)
+			var at0 := h * Vector3(0.1, 0.1, 0.0)
+			_worn = _worn.slerp(h.basis.get_rotation_quaternion(), 1.0 - exp(-dt * 16.0)) if _light.light_cull_mask != 0xFFFFF else h.basis.get_rotation_quaternion()
+			_light.global_transform = Transform3D(Basis(_worn), at0)
+		_light.light_cull_mask = 0xFFFFF & ~ViewModel.VM_LAYERS # (not on his own gun and hands, right under it)
+		return
+	_light.light_cull_mask = 0xFFFFF
 	if from == null or not third and not vm.visible:
 		k = ""
 	_light.visible = k == "light" or k == "both"
@@ -146,9 +210,9 @@ func _process(dt: float) -> void:
 		return
 	var hit := Phys.ray(self, eye, eye + way * REACH, Phys.SOLID)
 	var far := REACH if hit.is_empty() else eye.distance_to(hit["position"])
-	for e: Enemy in game.enemies:
+	for e in game.enemies:
 		if e.alive or e.dying:
-			var to := e.global_position + Vector3(0, 1.0, 0) - eye
+			var to: Vector3 = e.global_position + Vector3(0, 1.0, 0) - eye
 			var d := to.dot(way)
 			if d > 0.3 and d < far + 1.0 and (to - way * d).length_squared() < 2.0:
 				var h: Dictionary = e.body.hit_test(eye, way, far)

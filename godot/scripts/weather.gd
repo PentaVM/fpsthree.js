@@ -47,6 +47,17 @@ func setup(m: Node3D) -> void:
 	_sun.look_at_from_position(Vector3.ZERO, -TO_SUN)
 
 func apply() -> void:
+	if main.site: # (it has its own light and no rain gets in)
+		now = {"grey": 0.03, "lum": -6.0}
+		day = false
+		wet = false
+		main.storm.wet = false
+		main.game.beam.wet = false
+		Sfx.I.rain = false
+		RenderingServer.global_shader_parameter_set("g_wet", 0.0)
+		RenderingServer.global_shader_parameter_set("g_sun", Vector4(0, 1, 0, 0))
+		main.wet_lens()
+		return
 	day = Settings.v["hour"] == "dia"
 	wet = Settings.v["weather"] == "lluvia"
 	now = KINDS["%s %s" % ["dia" if day else "noche", "lluvia" if wet else "seco"]]

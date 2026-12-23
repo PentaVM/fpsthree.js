@@ -12,9 +12,40 @@ const CASE := 128 # spent brass
 const NADE := 256
 const DOOR := 512 # the containers' leaves
 const LIMIT := 1024 # the yard's end, for those who walk
+const FENCE := 4096 # (zombies) wire and bars: they stop who walks, not what flies
+const HULL := 2048 # a migrated map's simple solids, for those who walk (its true faces are WORLD, for what flies)
 
 const SOLID := WORLD | DOOR
 const LOOSE := PROP | BODY | GUN | NADE
+static var walls := SOLID # what stops those who walk (a migrated map has simpler solids for them)
+
+## A step of up to `most` metres taken as one: called before the body moves, it lifts it onto what is
+## before its feet. How much it rose.
+static func climb(b: CharacterBody3D, dt: float, most := 0.36) -> float:
+	var go := Vector3(b.velocity.x, 0, b.velocity.z) * dt
+	if go.length_squared() < 1e-7 or not b.is_on_floor():
+		return 0.0
+	var ahead := go + go.normalized() * 0.06
+	var t := b.global_transform
+	var hit := KinematicCollision3D.new()
+	if not b.test_move(t, ahead, hit) or hit.get_normal().y > 0.7:
+		return 0.0
+	var up := Vector3(0, most, 0)
+	if b.test_move(t, up, hit):
+		up = hit.get_travel()
+		if up.y < 0.05:
+			return 0.0
+	t.origin += up
+	if b.test_move(t, ahead):
+		return 0.0
+	t.origin += ahead
+	if not b.test_move(t, -up, hit) or hit.get_normal().y < 0.6:
+		return 0.0
+	var rise := up.y + hit.get_travel().y
+	if rise < 0.02:
+		return 0.0
+	b.global_position.y += rise + 0.01
+	return rise
 
 ## A push from a point outward on everything loose within `radius`.
 static func blast(from: Node3D, p: Vector3, strength: float, radius: float, mask := LOOSE | CASE, per_kg := 5.0) -> void:

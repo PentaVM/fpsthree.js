@@ -13,6 +13,7 @@ const CAL := {"5.56": [900.0, 0.0040, 0.00105], "5.45": [900.0, 0.0034, 0.00100]
 const G := 9.81
 
 class Round:
+	var past := [] # (whom it has gone through)
 	var p: Vector3
 	var v: Vector3
 	var v0 := 900.0
@@ -133,7 +134,7 @@ func _first(r: Round, d: Vector3, L: float) -> Dictionary:
 			best = la[1]
 			out = {"t": best, "kind": "lamp", "head": la[0]}
 	for e in game.enemies:
-		if not e.alive or e == r.owner:
+		if not e.alive or e == r.owner or e in r.past:
 			continue
 		var c: Vector3 = e.global_position + Vector3(0, 0.95, 0) - r.p
 		var along := c.dot(d)
@@ -180,6 +181,13 @@ func _land(r: Round, d: Vector3, hit: Dictionary) -> void:
 		"soldier":
 			if r.owner == null:
 				game.hit_soldier(hit["e"], hit["h"], r, d)
+				# (the dead wear nothing that stops a rifle's round: it goes on, slower, into whoever is behind)
+				if game.undead and r.past.size() < 3 and r.pellet == 0 and 0.5 * r.mass * r.v.length_squared() > 1100.0 and (hit["e"] as Zombie).type != "boss":
+					r.past.append(hit["e"])
+					r.keep *= 0.62
+					r.v *= 0.78
+					r.p += d * 0.05
+					return
 			else:
 				Fx.I.impact(p, -d, "body", d)
 			r.far = 0.0
@@ -208,6 +216,8 @@ func _thing(r: Round, d: Vector3, w: Dictionary) -> void:
 		else:
 			push *= 0.08 + 0.04 * b.mass
 		b.apply_impulse(d * push, p - b.global_position)
+		if game.undead and r.owner == null and b.has_meta("zombie"):
+			game.undead.hit_body(b, r, d, p)
 		if close:
 			Fx.I.impact(p, n if kind != "body" else -d, kind, d, 1.0, false)
 		if _loud(r):
@@ -224,12 +234,19 @@ func _thing(r: Round, d: Vector3, w: Dictionary) -> void:
 		r.far = 0.0
 		return
 	var ground := n.y > 0.7 and p.y < 0.4
+	var of := "ground" if ground else "metal"
+	if game.site: # (each of its shapes knows what it is made of)
+		var hit := w["collider"] as CollisionObject3D
+		of = hit.shape_owner_get_owner(hit.shape_find_owner(w["shape"])).get_meta("of", "metal")
+		if of == "earth":
+			of = "ground"
+		ground = of == "ground"
 	var cosi := -d.dot(n)
 	# a glancing round whines away
-	if cosi < (0.1 if ground else 0.24) and r.hits < 3 and randf() < 0.75:
+	if of != "glass" and of != "plastic" and cosi < (0.1 if ground else 0.24) and r.hits < 3 and randf() < 0.75:
 		r.hits += 1
 		if close:
-			Fx.I.impact(p, n, "ground" if ground else "metal", d)
+			Fx.I.impact(p, n, of, d)
 		r.v = (d.bounce(n) + Fx.rv(-0.07, 0.07)).normalized() * r.v.length() * randf_range(0.45, 0.65)
 		r.keep *= 0.35
 		r.p += n * 0.01
@@ -239,16 +256,16 @@ func _thing(r: Round, d: Vector3, w: Dictionary) -> void:
 			Sfx.at("ricochet", p, 0.0, randf_range(0.88, 1.12), 7.0, 120.0)
 		return
 	if close:
-		Fx.I.impact(p, n, "ground" if ground else "metal", d)
+		Fx.I.impact(p, n, of, d)
 	if _loud(r):
-		Sfx.at("impact_ground" if ground else "impact_metal", p, -1.0, randf_range(0.9, 1.1), 6.0, 90.0)
-	if not ground and not r.pierced and n.y < 0.5 and game.pierces(w):
+		Sfx.at("impact_ground" if ground else ("impact_wood" if of == "wood" else "impact_metal"), p, -1.0, randf_range(0.9, 1.1), 6.0, 90.0)
+	if not ground and not r.pierced and (n.y < 0.5 or game.site) and game.pierces(w):
 		# a box is two skins of thin steel with air between: through its width, not its length
 		var back := Phys.ray(self, p + d * 3.4, p + d * 0.02, Phys.WORLD)
-		if not back.is_empty() and back["shape"] == w["shape"] and float(r.def.get("pellets", 1)) < 2.0:
+		if not back.is_empty() and (game.site or back["shape"] == w["shape"]) and float(r.def.get("pellets", 1)) < 2.0:
 			var ex: Vector3 = back["position"]
 			if close:
-				Fx.I.impact(ex, back["normal"], "metal", d)
+				Fx.I.impact(ex, back["normal"], of, d)
 			r.pierced = true
 			r.keep *= 0.55
 			r.v *= 0.74

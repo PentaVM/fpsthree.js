@@ -11,7 +11,7 @@ var alive := false
 var dying := false
 var hp := 100.0
 var yaw := 0.0
-var path := PackedVector2Array()
+var path := PackedVector3Array()
 var path_i := 0
 var repath := 0.0
 var speed := 0.0
@@ -53,13 +53,37 @@ var shove := Vector3.ZERO
 var flash_t := 0.0 # marked on the radar by the lightning
 var frozen := false # (checks: he stands still)
 var _step_acc := 0.0
+# how he gets about: as the player does (player.gd)
+const WALK := 2.6
+const RUN := 4.8
+const STEP := 0.45
+const VAULT := 1.3 # the highest he goes over
+const SLIDE_T := 0.8
+const MAG := 30
+const RELOAD_T := 2.5
+const REACH := 1.5 # the butt of his rifle
+var crouch := 0.0
+var lean := 0.0
+var kneels := false # he fires from a knee
+var slid := -1.0
+var over := {} # the wall he is going over
+var over_t := -1.0
+var hop := Vector3.ZERO # the wall he makes for, to go over it
+var hop_cd := 0.0
+var goal := Vector3.ZERO
+var mag := MAG
+var reload_t := -1.0
+var hit_t := -1.0
+var hit_cd := 0.0
+var running := false
+var _turn_v := 0.0
 var _shape: CollisionShape3D
 
 func setup(g: Node, p: CharacterBody3D, i: int) -> void:
 	game = g
 	player = p
 	collision_layer = 0
-	collision_mask = Phys.SOLID | Phys.PROP | Phys.LIMIT
+	collision_mask = Phys.walls | Phys.PROP | Phys.LIMIT
 	floor_snap_length = 0.3
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	_shape = CollisionShape3D.new()
@@ -97,7 +121,8 @@ func activate(at: Vector3, face: float, wave: int) -> void:
 	stagger = 0.0
 	stuck = 0.0
 	dead_t = 0.0
-	skill = clampf(0.75 + wave * 0.07, 0.75, 1.5)
+	var how := Rules.now()
+	skill = clampf(0.75 + wave * 0.07 * float(how["grow"]), 0.75, 1.5) * float(how["skill"])
 	var r := randf()
 	role = "rush" if wave >= 3 and r < 0.15 else ("flank" if wave >= 2 and r < 0.45 else "cover")
 	flank_side = -1.0 if randf() < 0.5 else 1.0
@@ -113,6 +138,17 @@ func activate(at: Vector3, face: float, wave: int) -> void:
 	retreat = false
 	spotted = -99.0
 	flash_t = 0.0
+	crouch = 0.0
+	lean = 0.0
+	kneels = false
+	slid = -1.0
+	over_t = -1.0
+	hop = Vector3.ZERO
+	hop_cd = randf_range(0.0, 2.0)
+	mag = MAG
+	reload_t = -1.0
+	hit_t = -1.0
+	_turn_v = 0.0
 	last_seen = player.global_position
 	collision_layer = Phys.SOLDIER
 	_shape.disabled = false
@@ -137,26 +173,61 @@ func bury() -> void:
 	body.reset()
 
 func eye() -> Vector3:
-	return global_position + Vector3(0, 0.75 if downed else 1.55, 0)
+	return global_position + Vector3(0, 0.75 if downed else 1.55 - 0.42 * maxf(crouch, slide_k()), 0)
+
+func slide_k() -> float:
+	return 0.0 if slid < 0.0 else minf(1.0, slid / 0.1) * minf(1.0, (SLIDE_T - slid) / 0.2)
+
+## Taken up with his legs or his hands: he neither fires nor turns about.
+func busy() -> bool:
+	return over_t >= 0.0 or slid >= 0.0
 
 # ---------------------------------------------------------------- moving
 var _mv := Vector2.ZERO
+
+static func flat(v: Vector3) -> Vector2:
+	return Vector2(v.x, v.z)
 
 func _follow() -> bool:
 	if path_i >= path.size():
 		return false
 	var p := Vector2(global_position.x, global_position.z)
-	var d := path[path_i].distance_to(p)
-	while d < 0.7 and path_i < path.size() - 1:
+	var d := flat(path[path_i]).distance_to(p)
+	while d < game.corner and path_i < path.size() - 1:
 		path_i += 1
-		d = path[path_i].distance_to(p)
+		d = flat(path[path_i]).distance_to(p)
 	if d < 0.3:
 		return false
-	_mv = (path[path_i] - p) / d
+	_mv = (flat(path[path_i]) - p) / d
 	return true
 
+static func long(way: PackedVector3Array) -> float:
+	var l := 0.0
+	for i in range(1, way.size()):
+		l += way[i].distance_to(way[i - 1])
+	return l
+
+## The way to somewhere: round what is between or, where that is far longer, straight at a low wall and over it.
+func way_to(to: Vector3) -> PackedVector3Array:
+	var me := global_position
+	goal = to
+	hop = Vector3.ZERO
+	var pth: PackedVector3Array = game.find_path(me, to)
+	var d := to - me
+	d.y = 0.0
+	var l := d.length()
+	if hop_cd > 0.0 or l < 1.6 or l > 16.0 or absf(to.y - me.y) > 0.6 or body.W["legL"] + body.W["legR"] > 0.2 or (pth.size() > 1 and long(pth) < l * 1.3 + 1.6):
+		return pth
+	d /= l
+	var see := func(y: float) -> Dictionary: return Phys.ray(self, me + Vector3(0, y, 0), to + Vector3(0, y, 0), Phys.walls | Phys.PROP | Phys.LIMIT)
+	var h: Dictionary = see.call(0.5)
+	if h.is_empty() or not (see.call(1.5) as Dictionary).is_empty() or absf(h["normal"].y) > 0.5:
+		return pth
+	hop = d
+	return PackedVector3Array([me, (h["position"] as Vector3) - d * 0.55 - Vector3(0, 0.5, 0)])
+
 func go_cover(c: Dictionary, back := false) -> bool:
-	var pth: PackedVector2Array = game.find_path(global_position, Vector3(c["cover"].x, 0, c["cover"].y))
+	var pth := way_to(c["cover"])
 	if pth.size() < 2 or pth.size() > 14:
 		return false
 	cover = c["cover"]
@@ -174,7 +245,7 @@ func _run_off() -> void:
 	var c: Dictionary = game.find_cover(self, true)
 	if not c.is_empty() and go_cover(c, true):
 		return
-	var pth: PackedVector2Array = game.find_refuge(self)
+	var pth: PackedVector3Array = game.find_refuge(self)
 	if pth.size() < 2:
 		return
 	cover = pth[pth.size() - 1]
@@ -195,7 +266,12 @@ func leave_cover(wait := 2.0) -> void:
 	repath = 0.0
 
 func _engage(dt: float, dist: float) -> bool:
-	if body.W["unarmed"]:
+	if body.W["unarmed"] or busy() or hit_t >= 0.0:
+		return false
+	if reload_t >= 0.0:
+		return false
+	if mag <= 0:
+		reload()
 		return false
 	aim_t += dt
 	var slow: float = 1.0 + 1.2 * maxf(body.W["armR"], 0.8 if body.W["armL"] >= 0.5 else 0.0)
@@ -206,16 +282,32 @@ func _engage(dt: float, dist: float) -> bool:
 		if fire_t <= 0.0:
 			fire_t = 0.11
 			game.enemy_shoot(self, dist)
-			burst -= 1
-			if burst == 0:
+			burst = mini(burst - 1, mag - 1)
+			mag -= 1
+			if burst <= 0:
+				burst = 0
 				burst_gap = randf_range(0.7, 1.6) / skill
 				bursts += 1
 		return true
 	burst_gap -= dt
 	if burst_gap <= 0.0:
+		kneels = not downed and dist > 13.0 and randf() < 0.45 # (from a knee, the far shots)
 		burst = 1 + randi() % 2 if downed else 3 + randi() % 3
 		fire_t = 0.0
 	return false
+
+## A fresh magazine: out of sight first, if he can.
+func reload() -> void:
+	if reload_t >= 0.0 or body.W["unarmed"] or body.W["armL"] >= 0.5 or downed:
+		mag = MAG if reload_t < 0.0 else mag # (one-handed on the ground, he makes do)
+		return
+	reload_t = 0.0
+	burst = 0
+	Sfx.at("reload_release", global_position + Vector3(0, 1.2, 0), -4.0, randf_range(0.95, 1.05), 2.5, 25.0)
+	if mode == "peek":
+		mode = "back"
+		mode_t = 0.0
+		cycles += 1
 
 func wound(part: String, side: float, dmg: float) -> void:
 	var w := body.W
@@ -241,11 +333,15 @@ func go_down() -> void:
 	aim_t = 0.0
 	stagger = 0.6
 	mode = "down"
-	path = PackedVector2Array()
+	path = PackedVector3Array()
 	body.W["down"] = true
 	body.W["low"] = 0.0
 	var c: Dictionary = game.find_cover(self, false)
-	crawl = c["cover"] if not c.is_empty() and c["cover"].distance_to(Vector2(global_position.x, global_position.z)) < 6.0 else null
+	slid = -1.0
+	if over_t >= 0.0:
+		over_t = -1.0
+	reload_t = -1.0
+	crawl = c["cover"] if not c.is_empty() and c["cover"].distance_to(global_position) < 6.0 else null
 	last_seen = player.global_position
 	Sfx.at("body_fall", global_position, -7.0, 1.1, 4.0, 60.0)
 	game.on_downed(self)
@@ -260,7 +356,22 @@ func _physics_process(dt: float) -> void:
 	var pp := player.global_position
 	var dx := pp.x - me.x
 	var dz := pp.z - me.z
-	var dist := Vector2(dx, dz).length()
+	var dist := maxf(Vector2(dx, dz).length(), 0.05)
+	if over_t >= 0.0:
+		_go_over(dt)
+		return
+	hop_cd = maxf(0.0, hop_cd - dt)
+	hit_cd = maxf(0.0, hit_cd - dt)
+	if reload_t >= 0.0:
+		var was := reload_t
+		reload_t += dt
+		if was < 0.6 * RELOAD_T and reload_t >= 0.6 * RELOAD_T:
+			Sfx.at("reload_seat", me + Vector3(0, 1.2, 0), -4.0, randf_range(0.95, 1.05), 2.5, 25.0)
+		if reload_t >= RELOAD_T:
+			reload_t = -1.0
+			mag = MAG
+	if hit_t >= 0.0:
+		_strike(dt)
 	see_t -= dt
 	flash_t = maxf(0.0, flash_t - dt)
 	if see_t <= 0.0:
@@ -287,10 +398,13 @@ func _physics_process(dt: float) -> void:
 	var spd := 0.0
 	aim = 0.0
 	pitch = 0.0
+	var down_to := 0.0 # on his feet, or down on them
+	var lean_to := 0.0
+	var fast := false
 	var w := body.W
 	var to_last := atan2(-(last_seen.x - me.x), -(last_seen.z - me.z))
 	var to_p := atan2(-dx, -dz)
-	var to_p_pitch := atan2(player.eye().y - 0.1 - 1.45, maxf(dist, 1.0))
+	var to_p_pitch := atan2(player.eye().y - 0.1 - 1.45 - me.y, maxf(dist, 1.0))
 	var here := Vector2(me.x, me.z)
 	if downed:
 		bleed -= dt
@@ -298,7 +412,7 @@ func _physics_process(dt: float) -> void:
 			game.kill(self, Vector3.INF, Vector3.ZERO, false)
 			return
 		if crawl != null:
-			var c: Vector2 = crawl - here
+			var c := flat(crawl) - here
 			if c.length() > 0.3:
 				c = c.normalized()
 				mvx = c.x
@@ -321,7 +435,7 @@ func _physics_process(dt: float) -> void:
 	if w["unarmed"] and mode != "toCover" and not downed:
 		# no rifle: down behind his cover, watching; found there, he makes for another
 		if cover != null:
-			var c: Vector2 = cover - here
+			var c := flat(cover) - here
 			if c.length() > 0.35:
 				c = c.normalized()
 				mvx = c.x
@@ -336,18 +450,24 @@ func _physics_process(dt: float) -> void:
 		if _follow():
 			mvx = _mv.x
 			mvz = _mv.y
-			spd = 3.4
+			spd = RUN
+			fast = true
 			want = atan2(-mvx, -mvz)
+			var left := flat(cover).distance_to(here)
+			if slid < 0.0 and left < 3.0 and left > 1.2 and speed > 4.0 and path_i >= path.size() - 1 and hop == Vector3.ZERO and sees and not retreat and w["legL"] + w["legR"] < 0.1:
+				slid = 0.0 # (the last of it on his hip, under the fire)
+				Sfx.step(me, true, 1.0, true)
+		elif hop != Vector3.ZERO:
+			_try_over()
 		else:
 			mode = "hide"
 			mode_t = 0.0
 			hide_t = randf_range(0.6, 1.6) * (2.0 if retreat else 1.0)
-		aim = 0.35
 		if mode_t > (16.0 if w["unarmed"] else 9.0):
 			leave_cover(1.0)
 	elif mode == "hide" or mode == "back":
 		if mode == "back":
-			var c: Vector2 = cover - here
+			var c := flat(cover) - here
 			if c.length() > 0.35:
 				c = c.normalized()
 				mvx = c.x
@@ -361,8 +481,12 @@ func _physics_process(dt: float) -> void:
 		aim = 0.5
 		aim_t = maxf(0.0, aim_t - dt * 2.0)
 		if mode == "hide":
-			w["low"] = move_toward(w["low"], 0.75, dt * 2.0) # down behind it
+			down_to = 1.0 # down behind it
 			hide_t -= dt
+			if mag < 12 and not sees:
+				reload()
+			if reload_t >= 0.0:
+				hide_t = maxf(hide_t, 0.3)
 			if sees and dist < 55.0:
 				want = to_p
 				pitch = to_p_pitch
@@ -378,7 +502,11 @@ func _physics_process(dt: float) -> void:
 					mode_t = 0.0
 					bursts = 0
 	elif mode == "peek":
-		var c: Vector2 = peek - here
+		# (out from behind it by no more than he has to: the trunk leant that way)
+		var out := flat(peek) - flat(cover)
+		lean_to = signf(out.x * cos(yaw) - out.y * sin(yaw)) * 0.8
+		down_to = 1.0 if kneels else 0.0
+		var c := flat(peek) - here
 		if c.length() > 0.3:
 			c = c.normalized()
 			mvx = c.x
@@ -407,10 +535,19 @@ func _physics_process(dt: float) -> void:
 		aim = 1.0
 		var firing := _engage(dt, dist)
 		var rush := role == "rush"
+		if kneels and firing:
+			down_to = 1.0
+		if dist < REACH and hit_cd <= 0.0 and not w["unarmed"] and w["armR"] < 0.5 and absf(player.global_position.y - me.y) < 1.2:
+			hit_t = 0.0
+			hit_cd = randf_range(1.4, 2.4)
+			burst = 0
+			Sfx.at("butt", me + Vector3(0, 1.2, 0), 0.0, randf_range(0.9, 1.0), 3.0, 20.0)
 		if dist > (12.0 if rush else 28.0):
 			mvx = dx / dist
 			mvz = dz / dist
-			spd = 2.6 if rush else 1.7
+			spd = 2.6 if rush else 1.8
+			if down_to > 0.0:
+				spd = 0.0
 		elif dist < (4.0 if rush else 9.0):
 			mvx = -dx / dist
 			mvz = -dz / dist
@@ -418,7 +555,7 @@ func _physics_process(dt: float) -> void:
 		elif not firing:
 			mvx = -dz / dist * strafe
 			mvz = dx / dist * strafe
-			spd = 2.0 if rush else 1.1
+			spd = 2.2 if rush else 1.5
 		if not rush and cover_cd <= 0.0 and burst == 0:
 			cover_cd = randf_range(3.0, 5.0)
 			var c: Dictionary = game.find_cover(self, false)
@@ -435,26 +572,53 @@ func _physics_process(dt: float) -> void:
 				to = pp
 			if role == "flank" and not flanked:
 				var y: float = player.yaw
-				var f := Vector3(pp.x + cos(y) * 13.0 * flank_side + sin(y) * 4.0, 0, pp.z - sin(y) * 13.0 * flank_side + cos(y) * 4.0)
+				var f := Vector3(pp.x + cos(y) * game.flank * flank_side + sin(y) * 4.0, pp.y, pp.z - sin(y) * game.flank * flank_side + cos(y) * 4.0)
 				if Vector2(f.x - me.x, f.z - me.z).length() < 5.0 or mode_t > 25.0 or not game.free_at(f):
 					flanked = true
 				else:
 					to = f
-			var pth: PackedVector2Array = game.find_path(me, to)
+			var pth := way_to(to)
 			if pth.size() > 1:
 				path = pth
 				path_i = 1
+		# at a run while he is far or going round; rifle up and at a walk where he may meet him
+		fast = dist > (12.0 if game.site else 20.0) or role == "flank" and not flanked or hop != Vector3.ZERO
 		if _follow():
 			mvx = _mv.x
 			mvz = _mv.y
-			spd = 3.3 if dist > 20.0 or role == "flank" else 2.2
+			spd = RUN * (0.92 if role == "cover" else 1.0) if fast else WALK
 			want = atan2(-mvx, -mvz)
-		aim = 0.6 if dist < 30.0 else 0.0
-	yaw = wrapf(yaw + clampf(wrapf(want - yaw, -PI, PI), -dt * 5.0, dt * 5.0), -PI, PI)
+		elif hop != Vector3.ZERO:
+			_try_over()
+		aim = 0.0 if fast else 1.0
+		if mag < 12 and dist > 8.0:
+			reload()
+	if reload_t >= 0.0:
+		aim = 0.0
+		fast = false
+		spd = minf(spd, WALK)
+	if slid >= 0.0:
+		slid += dt
+		want = yaw
+		spd = lerpf(6.0, 1.6, clampf(slid / SLIDE_T, 0.0, 1.0))
+		if slid >= SLIDE_T:
+			slid = -1.0
+			crouch = 1.0
+	# he comes round as a body does: into the turn and out of it
+	var turn := wrapf(want - yaw, -PI, PI)
+	_turn_v += (clampf(turn * 9.0, -7.0, 7.0) - _turn_v) * (1.0 - exp(-dt / 0.07))
+	yaw = wrapf(yaw + _turn_v * dt, -PI, PI)
+	if fast and absf(turn) > 1.0:
+		spd *= 0.5 # (not backwards or across at a run)
+	crouch += (down_to - crouch) * (1.0 - exp(-dt / 0.13))
+	lean += (lean_to - lean) * (1.0 - exp(-dt / 0.14))
+	if crouch > 0.5 and slid < 0.0:
+		spd = minf(spd, 1.25)
 	var leg: float = maxf(w["legL"], w["legR"])
 	if leg > 0.0:
 		spd = minf(spd, 3.4 - 2.2 * leg) * (1.0 - 0.3 * leg)
-	if not downed and mode != "hide":
+		fast = false
+	if not downed:
 		var low := 1.0 if hp < 35.0 or w["unarmed"] else 0.0
 		if w["unarmed"] and mode == "toCover" and leg < 0.3:
 			low = 0.4 # (bent over, but he runs for it)
@@ -475,13 +639,16 @@ func _physics_process(dt: float) -> void:
 			apart += od / ol * (0.8 - ol) * 4.0
 	shove *= exp(-dt * 7.0)
 	var to_v := Vector3(mvx, 0, mvz) * sp + shove + apart
-	var h := Vector3(velocity.x, 0, velocity.z).lerp(to_v, 1.0 - exp(-dt / 0.09))
+	running = fast and speed > 3.4 and not sees_close(dist)
+	var h := Vector3(velocity.x, 0, velocity.z).move_toward(to_v, dt * 16.0)
 	velocity.x = h.x
 	velocity.z = h.z
 	velocity.y = -0.2 if is_on_floor() else velocity.y - 9.81 * dt
+	if game.site:
+		Phys.climb(self, dt)
 	move_and_slide()
 	Enemy.shove_bodies(self, 60.0, dt)
-	if global_position.y < -6.0:
+	if global_position.y < game.abyss:
 		game.kill(self, Vector3.INF, Vector3.ZERO, false)
 		return
 	game.doors.bump(global_position)
@@ -500,6 +667,59 @@ func _physics_process(dt: float) -> void:
 		_step_acc = 0.0
 		if not downed and dist < 30.0:
 			Sfx.step(global_position, gs > 2.6, 0.8)
+
+func sees_close(d: float) -> bool:
+	return sees and d < 4.0
+
+## At the wall he made for: over it, if it can be done; if not, round it like anyone.
+func _try_over() -> void:
+	var f := hop
+	hop = Vector3.ZERO
+	repath = 0.0
+	hop_cd = 6.0
+	yaw = atan2(-f.x, -f.z)
+	var o := Vault.probe(self, f, STEP, VAULT, 1.3, Phys.SOLDIER, Phys.LIMIT | Phys.PLAYER)
+	if not o.is_empty() and not o["on"] and game.free_at(Vector3(o["to"].x, o["floor"], o["to"].z)) and absf(o["floor"] - global_position.y) < 0.7:
+		over = o
+		over_t = 0.0
+		hop_cd = 1.5
+		Sfx.at("gear", global_position + Vector3(0, 1, 0), 0.0, 0.9, 3.0, 25.0)
+		return
+	var pth: PackedVector3Array = game.find_path(global_position, goal)
+	if pth.size() > 1:
+		path = pth
+		path_i = 1
+
+func _go_over(dt: float) -> void:
+	over_t += dt
+	var u := minf(1.0, over_t / float(over["T"]))
+	global_position = Vault.at(over, u)
+	velocity = (over["f"] as Vector3) * 2.5
+	if u < 1.0:
+		return
+	over_t = -1.0
+	speed = 3.0
+	velocity.y = -0.6
+	Sfx.step(global_position, true, 1.0, true)
+	var pth: PackedVector3Array = game.find_path(global_position, goal)
+	if pth.size() > 1:
+		path = pth
+		path_i = 1
+	last_pos = global_position
+	stuck = 0.0
+
+## The butt of his rifle, for who comes too near.
+func _strike(dt: float) -> void:
+	var was := hit_t
+	hit_t += dt
+	if was < 0.24 and hit_t >= 0.24:
+		var d: Vector3 = player.global_position - global_position
+		var f := Vector3(-sin(yaw), 0, -cos(yaw))
+		if d.length() < REACH + 0.35 and f.dot(Vector3(d.x, 0, d.z).normalized()) > 0.6 and Phys.ray(self, global_position + Vector3(0, 1.3, 0), player.eye(), Phys.walls).is_empty():
+			Sfx.at("hit", global_position + Vector3(0, 1.3, 0), 2.0, 0.8, 3.0, 20.0)
+			game.hurt_player(roundf(randf_range(18.0, 26.0) * float(Rules.now()["dmg"])), global_position)
+	if hit_t > 0.62:
+		hit_t = -1.0
 
 ## A walking body leans on the loose things in its way.
 static func shove_bodies(b: CharacterBody3D, force: float, dt: float) -> void:
@@ -524,7 +744,14 @@ func _draw(dt: float) -> void:
 	var s := sin(yaw)
 	var vf := -velocity.x * s - velocity.z * c
 	var vs := velocity.x * c - velocity.z * s
-	body.update(dt, vf, vs, aim, pitch)
+	var o := {"run": 1.0 if running and reload_t < 0.0 else 0.0, "crouch": crouch, "lean": lean, "slide": slide_k(), "reload": reload_t / RELOAD_T if reload_t >= 0.0 else -1.0,
+		"hit": hit_t / 0.62 if hit_t >= 0.0 else -1.0}
+	if over_t >= 0.0:
+		o["tuck"] = sin(PI * clampf(over_t / float(over["T"]), 0.0, 1.0))
+		o["climb"] = over["edge"]
+	if sees and aim > 0.5:
+		o["aim_at"] = player.eye() - Vector3(0, 0.25, 0)
+	body.update(dt, vf, vs, aim, pitch, o)
 
 func _process(dt: float) -> void:
 	if alive:

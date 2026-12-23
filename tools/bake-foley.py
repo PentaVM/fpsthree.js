@@ -130,3 +130,13 @@ t = T(.05); save("ui", modes(t, [1900, 2850], [.008, .006], [1, .5]), .35)
 t = T(.9); y = np.zeros(len(t))
 for i, f in enumerate((523, 784, 1047)): add(y, modes(T(.6), [f, f * 2, f * 3.01], [.16, .1, .06], [1, .35, .12]), i * .09)
 save("unlock", y, .45)
+# the vest's plates: a round stopped (ceramic under cloth), one giving way, one pushed home
+for k in (1, 2, 3):
+    t = T(.28); y = band(noise(.28), 90, 420) * env(t, .001, .03) * 2.6 + band(noise(.28), 1800, 7500) * env(t, .0005, .007) * .9
+    y += modes(t, np.array([1130, 1720, 2640, 3900]) * (.94 + rng.random() * .12), [.02, .014, .01, .006], [.5, .4, .3, .2]); save(f"plate_hit{k}", y, .7)
+t = T(.6); y = band(noise(.6), 70, 380) * env(t, .001, .05) * 3.0 + band(noise(.6), 1500, 9000) * env(t, .0005, .012) * 1.5
+for _ in range(26):
+    f = 1500 + rng.random() * 4800; add(y, modes(T(.08), [f, f * 1.51], [.009, .006], [1, .6]), .012 + rng.random() ** 2 * .3, .12 + rng.random() * .3)
+save("plate_break", y, .8)
+t = T(.55); y = band(noise(.55), 700, 5200) * (np.exp(-((t - .1) / .06) ** 2) * .5 + np.exp(-((t - .2) / .035) ** 2) * .35)
+add(y, band(noise(.2), 80, 500) * env(T(.2), .001, .03) * 2.2 + modes(T(.2), [420, 910, 1500], [.03, .02, .01], [.5, .35, .2]), .27); save("plate_in", y, .6)

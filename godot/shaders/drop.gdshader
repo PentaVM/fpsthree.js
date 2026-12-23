@@ -10,13 +10,13 @@ varying flat vec4 col;
 varying flat float water;
 void vertex() {
 	vec3 p = MODEL_MATRIX[3].xyz, v = MODEL_MATRIX[0].xyz;
-	float s = MODEL_MATRIX[1].x, life = MODEL_MATRIX[1].z, age = now - INSTANCE_CUSTOM.x, t = age;
+	float s = MODEL_MATRIX[1].x, life = MODEL_MATRIX[1].z, age = now - INSTANCE_CUSTOM.x, t = age, low = INSTANCE_CUSTOM.z;
 	water = MODEL_MATRIX[1].y;
 	bool gone = age < 0.0 || age >= life;
 	for (int i = 0; i < 3 && !gone; i++) {
-		float g = ground_at(p.z), h = lands(p.y - g, v.y, 0.6);
+		float g = ground_at(p.z, low), h = lands(p.y - g, v.y, 0.6);
 		if (t < h) break;
-		if (ground_at(fly(p, v, 0.6, h).z) < g) break; // (over the quay's edge)
+		if (ground_at(fly(p, v, 0.6, h).z, low) < g) break; // (over the quay's edge)
 		p = fly(p, v, 0.6, h);
 		v = flown(v, 0.6, h);
 		if (water > 0.0 || v.y > -1.2) gone = true;

@@ -10,13 +10,13 @@ varying vec2 q;
 varying flat vec3 col;
 void vertex() {
 	vec3 p = MODEL_MATRIX[3].xyz, v = MODEL_MATRIX[0].xyz;
-	float w = MODEL_MATRIX[1].x, hot = MODEL_MATRIX[1].y, life = MODEL_MATRIX[1].z, age = now - INSTANCE_CUSTOM.x, left = age;
+	float w = MODEL_MATRIX[1].x, hot = MODEL_MATRIX[1].y, life = MODEL_MATRIX[1].z, age = now - INSTANCE_CUSTOM.x, left = age, low = INSTANCE_CUSTOM.z + 0.004;
 	for (int i = 0; i < 4 && left > 0.0; i++) {
-		float hit = lands(p.y - 0.004, v.y, 1.6);
-		if (left < hit || p.z <= -70.0) break;
+		float hit = lands(p.y - low, v.y, 1.6);
+		if (left < hit || (p.z <= -70.0 && low == 0.004)) break;
 		p = fly(p, v, 1.6, hit);
 		v = flown(v, 1.6, hit) * vec3(0.6, -0.25 - 0.25 * fract(INSTANCE_CUSTOM.y * (float(i) * 7.3 + 1.0)), 0.6);
-		p.y = 0.004;
+		p.y = low;
 		life -= 0.08;
 		left -= hit;
 	}

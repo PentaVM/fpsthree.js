@@ -24,6 +24,7 @@ class Box:
 	var leaves: Array[Leaf] = []
 	var last := -9.0
 
+var reach := 2.4 # from how far one opens them
 var boxes: Array[Box] = []
 var work: OmniLight3D
 var _t := 0.0
@@ -118,9 +119,9 @@ func _angle(lf: Leaf) -> float: # 0 shut .. OPEN
 	var z := lf.rb.global_transform.basis.z
 	return atan2(z.x, z.z) * lf.sd
 
-func nearest(p: Vector3, reach := 2.4) -> Box:
+func nearest(p: Vector3, within := 2.4, _look := Vector3.ZERO) -> Box:
 	var best: Box = null
-	var bd := reach
+	var bd := within
 	for b in boxes:
 		var d := Vector2(p.x - b.at.x, p.z - b.at.z).length()
 		if d < bd:

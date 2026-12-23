@@ -272,3 +272,33 @@ static func turn(P: Pose, a: float) -> void:
 		o.a = yq * o.a
 		o.f = yq * o.f
 		o.p = yq * o.p
+
+static func _q(axis: Vector3, a: float) -> Quaternion:
+	return Quaternion(axis, a)
+
+## A slide: down on the hip, leaning back, the left leg out ahead, the right folded under.
+static func sliding() -> Pose:
+	var o := Pose.new()
+	o.hip = Vector3(0.02, 0.3, -0.05)
+	o.hq = _q(Vector3.RIGHT, -0.55) * _q(Vector3.UP, 0.25)
+	o.L.a = Vector3(0.16, 0.05, 0.92)
+	o.L.f = _q(Vector3.RIGHT, -0.35)
+	o.L.p = Vector3(0.2, 1, 0.2).normalized()
+	o.R.a = Vector3(-0.02, 0.03, -0.12)
+	o.R.f = _q(Vector3.RIGHT, 0.9) * _q(Vector3.UP, 0.4)
+	o.R.b = -0.6
+	o.R.p = Vector3(-0.5, -0.2, 1).normalized()
+	return o
+
+## The knees up, over a wall.
+static func tucked() -> Pose:
+	var o := Pose.new()
+	o.hip = Vector3(0.0, 0.92, -0.05)
+	o.hq = _q(Vector3.RIGHT, 0.25)
+	o.L.a = Vector3(0.1, 0.62, 0.16)
+	o.L.f = _q(Vector3.RIGHT, 0.35)
+	o.L.p = Vector3(0.15, 0.3, 1).normalized()
+	o.R.a = Vector3(-0.12, 0.42, -0.3)
+	o.R.f = _q(Vector3.RIGHT, 0.8)
+	o.R.p = Vector3(-0.2, 0.1, 1).normalized()
+	return o
