@@ -371,7 +371,7 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 	# ---- the stance and the sight
 	var run := player.run_latched or (player.speed > 3.4 and not player.aiming)
 	var st := "AGACHADO" if player.crouching() else ("CORRIENDO" if run else "DE PIE")
-	var si := Mounts.name_of(player.vm.weapon(), "sight").to_upper()
+	var si := Mounts.sight_name(player.vm.weapon()).to_upper()
 	si += " · " + ["ALTA", "ESTÁNDAR", "COMPACTA", "BAJA"][player.vm.carry]
 	if not touch:
 		text(c, FB, si, Vector2(ax, y - 48 * k), 10 * k, DIM, al)
@@ -733,7 +733,7 @@ func _press(name: String) -> void:
 func flip_sight() -> void:
 	var id := player.vm.weapon()
 	if Mounts.flip(id):
-		toast(Mounts.name_of(id, "sight").to_upper(), 1.1)
+		toast(Mounts.sight_name(id).to_upper(), 1.1)
 
 func _hit(p: Vector2) -> String:
 	var best := ""

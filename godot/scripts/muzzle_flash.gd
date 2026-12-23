@@ -7,7 +7,7 @@ extends Node3D
 
 const LIFE := 0.024 # s
 ## How much of it each calibre makes; a pistol's short barrel burns less of it inside.
-const POWER := {"5.56": 0.62, "7.62": 0.78, "9": 0.42, ".45": 0.46, "45": 0.46, "12": 0.95, ".50": 1.35, "50": 0.85}
+const POWER := {"5.56": 0.62, "5.45": 0.6, "7.62": 0.78, "9": 0.42, ".45": 0.46, "45": 0.46, "12": 0.95, ".50": 1.35, "50": 0.85}
 const ENERGY := 2.3
 
 var suppressed := false

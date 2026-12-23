@@ -14,7 +14,10 @@ uniform float radius = 0.015; // (kinds 1 and 3: the tangent of the ring's angle
 uniform vec2 window = vec2(1.0); // half the size of the glass a lit mark is seen through
 uniform vec3 lit : source_color = vec3(1.0, 0.04, 0.02);
 uniform float gain = 9.0;
-uniform int reticle = 0; // what is drawn in it: 0 duplex, 1 dot, 2 circle and dot, 3 chevron, 4 cross
+// what is drawn in it: 0 duplex (a lit mark's: ring and dot), 1 dot, 2 circle and dot, 3 chevron, 4 cross,
+// 5 a ring open below with a chevron on top, 6 a T of three strokes
+uniform int reticle = 0;
+uniform float seen = 0.0; // kind 0, a magnifier's: the ring (or dot) of the sight ahead, as a share of the glass
 uniform float vm_fov = 0.0;
 const float K = 0.05236; // the light of glass, in the yard's units (air.gd UNIT)
 varying vec2 p2;
@@ -30,6 +33,34 @@ void vertex() {
 	}
 }
 float line(float d, float w) { float f = fwidth(d); return 1.0 - smoothstep(w - f, w + f, abs(d)); }
+// a lit mark, its ring at 1 (a plain dot's own edge at o); f: a pixel. Its light, and the glow about it
+vec2 mark(vec2 p, float o, bool plain, float f) {
+	float r = length(p);
+	if (plain) return vec2(1.0 - smoothstep(o - f * 0.5, o + f * 0.5, r), exp(-r * r / (o * o * 3.5)) * 0.22);
+	float dt = 1.0 - smoothstep(0.085 - f * 0.5, 0.085 + f * 0.5, r);
+	float ring = 0.0, tick = 0.0;
+	float glow = exp(-r * r / 0.02) * 0.12;
+	vec2 q = abs(p);
+	if (reticle == 3) {
+		dt = line(p.y + abs(p.x) * 1.4 - 0.05, 0.05) * step(abs(p.x), 0.4);
+	} else if (reticle == 4) {
+		ring = max(line(p.x, 0.03) * step(abs(p.y), 1.0) * step(0.2, abs(p.y)), line(p.y, 0.03) * step(abs(p.x), 1.0) * step(0.2, abs(p.x)));
+	} else if (reticle == 6) { // (its point is the middle of the gap under the bar)
+		dt = max(line(p.y + 0.55, 0.42) * line(p.x, 0.055), line(q.x - 0.62, 0.34) * line(p.y, 0.055));
+		dt = max(dt, 1.0 - smoothstep(0.075 - f * 0.5, 0.075 + f * 0.5, r));
+	} else {
+		ring = 1.0 - smoothstep(0.05 - f * 0.5, 0.05 + f * 0.5, abs(r - 1.0));
+		tick = max(step(q.x, 0.05) * step(1.0, q.y) * step(q.y, 1.28), step(q.y, 0.05) * step(1.0, q.x) * step(q.x, 1.28)) * 0.9;
+		glow += exp(-pow(r - 1.0, 2.0) / 0.008) * 0.08;
+		if (reticle == 5) {
+			float a = atan(p.x, p.y); // (0 above, turning right)
+			ring *= 1.0 - step(abs(abs(a) - 2.2), 0.28) * 1.0 - step(abs(a), 0.2) * (1.0 - step(abs(abs(a) - 2.2), 0.28));
+			tick *= 1.0 - step(q.x, 0.06) * step(0.0, p.y);
+			tick = max(tick, step(p.y, 1.1) * step(0.88, p.y) * step(q.x, (p.y - 0.88) * 0.55));
+		}
+	}
+	return vec2(max(max(ring, dt), tick), glow);
+}
 void fragment() {
 	vec2 p = p2 / radius;
 	float r = length(p);
@@ -53,6 +84,13 @@ void fragment() {
 		if (reticle == 2) dt = max(dt, line(r - 0.16, 0.007));
 		if (reticle == 1) dt = 1.0 - smoothstep(0.016, 0.024, r);
 		float halo = exp(-r * r / 0.0012) * 0.5;
+		if (seen > 0.0) { // (nothing but the lit mark of the sight ahead)
+			vec2 q = p / seen;
+			vec2 l = mark(q, 1.0, reticle == 1, max(fwidth(length(q)), 1e-4));
+			ink = 0.0;
+			dt = l.x;
+			halo = l.y;
+		}
 		float rim = smoothstep(0.90, 1.0, r) * 0.9;
 		// a breath of the coating's colour and the light that gathers at the glass's edge
 		vec3 haze = vec3(0.012, 0.02, 0.022) * smoothstep(0.2, 1.0, r);
@@ -67,28 +105,8 @@ void fragment() {
 		vec3 ray = normalize(VERTEX);
 		p = vec2(dot(ray, ux), dot(ray, cross(ux, ax))) / max(dot(ray, ax), 0.05) / radius;
 		r = length(p);
-		float f = max(fwidth(r), 1e-4);
-		float l, glow;
-		if (kind == 3 || reticle == 1) {
-			float o = kind == 3 ? 1.0 : 0.13;
-			l = 1.0 - smoothstep(o - f * 0.5, o + f * 0.5, r);
-			glow = exp(-r * r / (o * o * 3.5)) * 0.22;
-		} else {
-			float dt = 1.0 - smoothstep(0.085 - f * 0.5, 0.085 + f * 0.5, r);
-			float ring = 0.0, tick = 0.0;
-			glow = exp(-r * r / 0.02) * 0.12;
-			if (reticle == 3) {
-				dt = line(p.y + abs(p.x) * 1.4 - 0.05, 0.05) * step(abs(p.x), 0.4);
-			} else if (reticle == 4) {
-				ring = max(line(p.x, 0.03) * step(abs(p.y), 1.0) * step(0.2, abs(p.y)), line(p.y, 0.03) * step(abs(p.x), 1.0) * step(0.2, abs(p.x)));
-			} else {
-				ring = 1.0 - smoothstep(0.05 - f * 0.5, 0.05 + f * 0.5, abs(r - 1.0));
-				vec2 q = abs(p);
-				tick = max(step(q.x, 0.05) * step(1.0, q.y) * step(q.y, 1.28), step(q.y, 0.05) * step(1.0, q.x) * step(q.x, 1.28)) * 0.9;
-				glow += exp(-pow(r - 1.0, 2.0) / 0.008) * 0.08;
-			}
-			l = max(max(ring, dt), tick);
-		}
+		vec2 m = mark(p, kind == 3 ? 1.0 : 0.13, kind == 3 || reticle == 1, max(fwidth(r), 1e-4));
+		float l = m.x, glow = m.y;
 		float a = clamp((l + glow) * aim, 0.0, 1.0);
 		if (a < 0.004) discard;
 		ALBEDO = min(lit * gain * 0.75 * mix(g_pre, 1.0, studio), vec3(mix(g_full, 2.0, studio)));

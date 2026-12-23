@@ -62,9 +62,9 @@ static func primaries() -> Array:
 static func secondaries() -> Array:
 	return ids.filter(func(i: String) -> bool: return def(i)["slot"] == "secondary")
 
-## A gun's model: { root, mag, slide, muzzle, eject, scope, suppressor, trigger, bolt, dust, round } (parts it has).
+## A gun's model: { root, mag, slide, muzzle, eject, scope, suppressor, trigger, bolt, dust, round, hammer, brake, stock } (parts it has).
 ## `optic` and `irons` are what comes off it (tools/mounts.py); what it wears, Mounts.dress puts on.
-const MOVING := ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trigger", "bolt", "dust", "round", "charge", "sights", "optic", "irons"]
+const MOVING := ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trigger", "bolt", "dust", "round", "charge", "sights", "optic", "irons", "hammer", "brake", "stock", "handle"]
 
 static func make(id: String, camo := false, held := false) -> Dictionary:
 	boot()

@@ -253,10 +253,86 @@ func _sleeve(k: float) -> Mesh:
 				var off: Vector3 = at[i][0]
 				v[i] = back * (e + ax * (t * long) + c * (1.0 - f) + (off - c) * r)
 		a[Mesh.ARRAY_VERTEX] = v
+		_longer(a, skin)
 		o.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, _sleeve_from.surface_get_format(s) & ~Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
 		o.surface_set_material(s, _sleeve_from.surface_get_material(s))
 	o.custom_aabb = _sleeve_from.custom_aabb if _sleeve_from is ArrayMesh else AABB()
 	return o
+
+## The sleeves were cut a hand's breadth above the elbow, and on a gun held far out the cut came into
+## sight: they go on to the shoulder.
+func _longer(a: Array, skin: Skin) -> void:
+	var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+	var ix: PackedInt32Array = a[Mesh.ARRAY_INDEX]
+	var bones: PackedInt32Array = a[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = a[Mesh.ARRAY_WEIGHTS]
+	var per := bones.size() / v.size()
+	var same := {} # (one name for the corners that stand in one place)
+	var name_of := PackedInt32Array()
+	for p in v:
+		var k := p.snappedf(0.001)
+		if not same.has(k):
+			same[k] = same.size()
+		name_of.append(same[k])
+	var edges := {}
+	for t in range(0, ix.size(), 3):
+		for q: Array in [[0, 1], [1, 2], [2, 0]]:
+			var x := name_of[ix[t + q[0]]]
+			var y := name_of[ix[t + q[1]]]
+			var k := Vector2i(mini(x, y), maxi(x, y))
+			edges[k] = null if edges.has(k) else Vector2i(ix[t + q[0]], ix[t + q[1]])
+	# from the mesh to the body at rest, for each upper arm
+	var by := {}
+	for i in skin.get_bind_count():
+		var b := skin.get_bind_bone(i)
+		if b < 0:
+			b = rig.skel.find_bone(skin.get_bind_name(i))
+		var n := rig.skel.get_bone_name(b)
+		for side in ["L", "R"]:
+			if n.contains("CC_Base_%s_Upperarm" % side):
+				var arm := arm_l if side == "L" else arm_r
+				var to: Transform3D = rig.K * rig.skel.get_bone_global_rest(b) * skin.get_bind_pose(i)
+				var up: Vector3 = rig.rest_p[arm.S] - rig.rest_p[arm.E]
+				by[i] = to.basis.inverse() * (up.normalized() * 0.3)
+	var twin := {}
+	var from := PackedInt32Array()
+	for k: Vector2i in edges:
+		if edges[k] == null:
+			continue
+		var e: Vector2i = edges[k]
+		var new := []
+		for i in [e.x, e.y]:
+			if not twin.has(i):
+				var off := Vector3.ZERO
+				var w := 0.0
+				for q in per:
+					if by.has(bones[i * per + q]):
+						off += by[bones[i * per + q]] * weights[i * per + q]
+						w += weights[i * per + q]
+				if w < 0.5:
+					break
+				twin[i] = v.size()
+				v.append(v[i] + off / w)
+				for q in per:
+					bones.append(bones[i * per + q])
+					weights.append(weights[i * per + q])
+				from.append(i)
+			new.append(twin[i])
+		if new.size() == 2:
+			ix.append_array([e.y, e.x, new[0], e.y, new[0], new[1]])
+	for f: int in a.size(): # (all else as at the corner it goes on from)
+		if a[f] == null or f in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_INDEX, Mesh.ARRAY_BONES, Mesh.ARRAY_WEIGHTS]:
+			continue
+		var x: Variant = a[f]
+		var n: int = x.size() / (v.size() - from.size())
+		for i in from:
+			for q in n:
+				x.append(x[i * n + q])
+		a[f] = x
+	a[Mesh.ARRAY_VERTEX] = v
+	a[Mesh.ARRAY_INDEX] = ix
+	a[Mesh.ARRAY_BONES] = bones
+	a[Mesh.ARRAY_WEIGHTS] = weights
 
 func _hand_scale(k: float) -> void:
 	_snug(k)
@@ -346,7 +422,7 @@ func _kit(id: String) -> Dictionary:
 	kit["falling"] = _mag_holder(kit, p) if kit["kind"] != "shotgun" else null
 	kit["plans"] = RELOAD_P if kit["kind"] == "pistol" else RELOAD
 	kit["rt"] = RT_P if kit["kind"] == "pistol" else (RT_S if kit["kind"] == "shotgun" else RT)
-	for n in ["trigger", "dust", "slide", "bolt", "scope"]:
+	for n in ["trigger", "dust", "slide", "bolt", "scope", "hammer"]:
 		if p[n]:
 			kit[n + "0"] = (p[n] as Node3D).transform
 	g.visible = false
@@ -361,9 +437,16 @@ func _kit(id: String) -> Dictionary:
 ## Puts on a gun what it is to wear (mounts.gd): the eye's place behind its sight and the left hand go with it.
 func _dress(kit: Dictionary) -> void:
 	var id: String = kit["id"]
+	var had: String = kit["parts"].get("fit", {}).get("mag", "own")
 	if not Mounts.dress(kit["parts"], _held):
 		return
 	var fit: Dictionary = kit["parts"]["fit"]
+	if fit["mag"] != had:
+		_held(kit["gun"])
+		for n in ["spare", "falling"]: # (the one that comes, the one that goes: of the same kind)
+			if kit.has(n) and kit[n]:
+				kit[n].queue_free()
+				kit[n] = _mag_holder(kit, kit["parts"])
 	kit["line"] = Mounts.line(id, fit)
 	kit["kick"] = float(Weapons.data[id]["recoil"]) * float(Mounts.worth(id)["recoil"])
 	var h := Mounts.hold(id, fit)
@@ -701,7 +784,7 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
 	fov = lerpf(FOV_HIP, K["line"]["fov"], a)
 	for g: Array in parts["glass"].get("own" if parts["fit"]["sight"] == "own" else "sight", []):
-		g[1].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) if g[0] == "scope" else (_smooth(aim, 0.45, 1.0) if g[0] == "holo" else 1.0))
+		g[1].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) if g[0] == "scope" else (_smooth(aim, 0.45, 1.0) if g[0] == "holo" else (0.0 if g[0] == "lens" else 1.0)))
 	# the carry
 	var c: Dictionary = P_HIP if K["kind"] == "pistol" else CARRIES[carry]
 	var ck := 1.0 - exp(-dt / 0.16)
@@ -939,8 +1022,17 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 		if _dust > 0.0:
 			_dust = minf(1.0, _dust + dt / 0.05)
 		parts["dust"].transform = K["dust0"] * Transform3D(Basis(Vector3.BACK, -1.9 * _ease(_dust)))
-	elif parts["slide"]:
-		parts["slide"].position.z = K["slide0"].origin.z + K["travel"] * maxf(_bolt, maxf(_rack, _pump))
+	else:
+		if parts["slide"]:
+			parts["slide"].position.z = K["slide0"].origin.z + K["travel"] * maxf(_bolt, maxf(_rack, _pump))
+		if parts["trigger"]: # (a 1911's goes straight back, a rifle's turns)
+			parts["trigger"].transform = K["trigger0"] * (Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.0024 * _trigger)) if K["kind"] == "pistol" else Transform3D(Basis(Vector3.RIGHT, -0.22 * _trigger)))
+		if parts["dust"]: # (modelled open: shut until the first shot)
+			if _dust > 0.0:
+				_dust = minf(1.0, _dust + dt / 0.05)
+			parts["dust"].transform = K["dust0"] * Transform3D(Basis(Vector3.BACK, 2.95 * (1.0 - _ease(_dust))))
+		if parts["hammer"]: # (falls as it fires; the slide cocks it on its way back)
+			parts["hammer"].transform = K["hammer0"] * Transform3D(Basis(Vector3.RIGHT, -0.85 * (1.0 - _seg(_bolt_t, 0.08, 0.3)) if _bolt_t < 0.3 else 0.0))
 	K["flash"].show_for(_flash_t)
 	_flash_t = maxf(0.0, _flash_t - dt)
 	# ---- the arms

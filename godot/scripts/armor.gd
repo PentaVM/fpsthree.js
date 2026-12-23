@@ -3,7 +3,7 @@ extends RefCounted
 ## A soldier's helmet and plates (the web game's armor.js): what they stop, what gets
 ## through, the plate that gives way after two rifle rounds, the helmet knocked off.
 
-const CLASS := {"9": "pistol", ".45": "pistol", "12": "shot", "50": "magnum", "5.56": "rifle", "7.62": "heavy", ".50": "anti"}
+const CLASS := {"9": "pistol", ".45": "pistol", "12": "shot", "50": "magnum", "5.56": "rifle", "5.45": "rifle", "7.62": "heavy", ".50": "anti"}
 # helmet: chance through, damage kept; plate: wear a stopped round does, damage kept once it is broken
 const HELMET := {"pistol": [0.0, 0.0], "shot": [0.0, 0.0], "magnum": [0.35, 0.7], "rifle": [1.0, 0.85], "heavy": [1.0, 0.9], "anti": [1.0, 1.0]}
 const PLATE := {"pistol": [0.1, 0.6], "shot": [0.04, 0.0], "magnum": [0.3, 0.7], "rifle": [1.0, 0.8], "heavy": [1.5, 0.85], "anti": [9.0, 1.0]}

@@ -208,10 +208,13 @@ func _gun_for(id: String) -> Dictionary:
 
 ## What this gun is to wear (mounts.gd), and the left hand where that leaves it.
 func _dress(g: Dictionary) -> void:
+	var had: String = g["parts"].get("fit", {}).get("mag", "own")
 	if not Mounts.dress(g["parts"], func(n: Node3D) -> void:
 		_layer(n)
 		_cast(n)):
 		return
+	if g["parts"]["fit"]["mag"] != had and is_same(g, gun):
+		_spare(g)
 	var kit: Dictionary = Weapons.data[g["id"]].duplicate()
 	var h := Mounts.hold(g["id"], g["parts"]["fit"])
 	kit["grip"] = kit["grip"].duplicate()
@@ -260,6 +263,10 @@ func set_weapon(id: String) -> void:
 		gun["flash"].show_for(0.0)
 	gun = g
 	g["holder"].visible = true
+	_spare(g)
+
+## The magazine in his hand while he changes it: another of the one in the gun.
+func _spare(g: Dictionary) -> void:
 	if loose:
 		loose.queue_free()
 		loose = null

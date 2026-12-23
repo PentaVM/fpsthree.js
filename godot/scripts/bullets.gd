@@ -8,7 +8,7 @@ extends Node3D
 static var I: Bullets
 
 # muzzle speed (m/s), mass (kg), speed lost to the air per metre
-const CAL := {"5.56": [900.0, 0.0040, 0.00105], "7.62": [790.0, 0.0088, 0.00085], ".50": [880.0, 0.0420, 0.00042],
+const CAL := {"5.56": [900.0, 0.0040, 0.00105], "5.45": [900.0, 0.0034, 0.00100], "7.62": [790.0, 0.0088, 0.00085], ".50": [880.0, 0.0420, 0.00042],
 	"9": [375.0, 0.0075, 0.0019], ".45": [265.0, 0.0149, 0.0014], "50": [440.0, 0.0194, 0.0021], "12": [400.0, 0.0035, 0.0075]}
 const G := 9.81
 
@@ -40,16 +40,16 @@ func _ready() -> void:
 	I = self
 
 ## The rise a sight gives the barrel, so the round crosses the line of sight at `zero` metres.
-static func holdover(cal: String, zero: float) -> float:
-	var v: float = CAL.get(cal, CAL["5.56"])[0]
+static func holdover(def: Dictionary, zero: float) -> float:
+	var v: float = def.get("speed", CAL.get(def["caliber"], CAL["5.56"])[0])
 	return 0.5 * G * zero / (v * v)
 
 func shoot(p: Vector3, dir: Vector3, def: Dictionary, owner: Node3D, muzzle: Vector3, tracer := 0.0, pellet := 0, vel := Vector3.ZERO) -> Round:
 	var c: Array = CAL.get(def.get("caliber", "5.56"), CAL["5.56"])
 	var r := Round.new()
 	r.p = p
-	r.v0 = c[0]
-	r.v = dir * c[0] + vel
+	r.v0 = def.get("speed", c[0])
+	r.v = dir * r.v0 + vel
 	r.mass = c[1]
 	r.drag = c[2]
 	r.far = maxf(float(def.get("range", 160.0)) * 1.6, 120.0)

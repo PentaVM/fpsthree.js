@@ -31,6 +31,16 @@ static func mark(parent: Node3D, half: Vector2, at: Vector3, kind: int, deg: flo
 	m.set_shader_parameter("reticle", reticle)
 	return m
 
+## The eyepiece of a magnifier (data/mods.json): the sight ahead of it seen through it, its mark so many
+## times larger; or a scope's own, with its cross.
+static func ocular(parent: Node3D, x: Dictionary, at: Vector3) -> ShaderMaterial:
+	var m := _disc(parent, x["r"], at, 0, 2)
+	if not x.has("top"):
+		m.set_shader_parameter("reticle", int(x["ret"]))
+		# (from the tangent it stands at in the picture to a share of the glass at the eye's distance)
+		m.set_shader_parameter("seen", tan(deg_to_rad(x["deg"])) * float(x["mag"]) * tan(deg_to_rad(Mounts.FOV_SCOPE * 0.5)) / tan(deg_to_rad(ViewModel.FOV_HIP * 0.5)) * ViewModel.EYE_RELIEF / float(x["r"]))
+	return m
+
 ## The AR-15's riflescope (its glass; `off`: where the scope is in this parent): [[what it is, the material]].
 static func telescope(parent: Node3D, off := Vector3.ZERO) -> Array:
 	var R := Weapons.RIFLE

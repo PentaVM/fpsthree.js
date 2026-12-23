@@ -141,7 +141,7 @@ static func at(name: String, pos: Vector3, db := 0.0, pitch := 1.0, ref := 6.0, 
 static func own_shot(id: String, quiet := false) -> void:
 	if quiet:
 		# (what is left of a shot behind a suppressor was recorded on the AR-15: lower and longer the more powder)
-		var big: float = {"9": 0.0, "45": 0.25, "5.56": 0.3, "7.62": 0.6, "50": 0.75, "12": 0.9}.get(String(Weapons.def(id)["caliber"]).trim_prefix("."), 0.3)
+		var big: float = {"9": 0.0, "45": 0.25, "5.56": 0.3, "5.45": 0.3, "7.62": 0.6, "50": 0.75, "12": 0.9}.get(String(Weapons.def(id)["caliber"]).trim_prefix("."), 0.3)
 		ui("own_shot", -2.0 if id == "ar15" else lerpf(-4.5, 0.5, big), randf_range(0.97, 1.03) * (1.0 if id == "ar15" else lerpf(1.16, 0.82, big)))
 		return
 	ui("shot_" + ("m4a1" if id == "ar15" else id), 2.0, randf_range(0.97, 1.03))

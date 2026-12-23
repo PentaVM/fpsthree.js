@@ -75,7 +75,7 @@ func _vis(n: Node, k: int) -> void:
 func _fit(gun: String) -> void:
 	for e in String(main.args.get("fit", "")).split(",", false):
 		var kv := e.split(":")
-		Mounts.put(gun, kv[0], float(kv[1]) if kv[0] == "at" else kv[1])
+		Mounts.put(gun, kv[0], float(kv[1]) if kv[0] == "at" else (kv[1] == "1" if kv[0] == "up" else kv[1]))
 
 func _first(gun := "") -> void:
 	if gun != "":
@@ -480,17 +480,21 @@ func rack() -> void:
 	top.add_child(show)
 	show.size = Vector2(int(u[0]), int(u[1]))
 	Weapons.boot()
+	var fits: PackedStringArray = (main.args.get("fit", "") as String).split(";") # (several ways to wear it, one after another)
 	for id: String in (main.args["guns"] as String).split(",") if main.args.has("guns") else PackedStringArray(Weapons.ids):
-		Mounts.strip(id)
-		_fit(id)
-		show.show_gun(id)
-		show._idle = -99.0
-		show._yaw = float(main.args.get("yaw", "0"))
-		show._tilt = float(main.args.get("tilt", "0"))
-		await frames(4)
-		await RenderingServer.frame_post_draw
-		show.texture.get_image().save_png("%s_%s.png" % [main.args.get("out", "/tmp/rack"), id])
-		say("SNAP", id)
+		for i in fits.size():
+			Mounts.strip(id)
+			main.args["fit"] = fits[i]
+			if fits[i] != "":
+				_fit(id)
+			show.show_gun(id)
+			show._idle = -99.0
+			show._yaw = float(main.args.get("yaw", "0"))
+			show._tilt = float(main.args.get("tilt", "0"))
+			await frames(4)
+			await RenderingServer.frame_post_draw
+			show.texture.get_image().save_png("%s_%s%s.png" % [main.args.get("out", "/tmp/rack"), id, "" if i == 0 else "_%d" % i])
+			say("SNAP", id)
 
 ## At the eye through each sight a gun may wear: --guns=a,b --sights=micro,tube (all) --fit= --hip (from the hip too)
 func sights() -> void:
@@ -1334,6 +1338,8 @@ func beams() -> void:
 func fits() -> void:
 	var n := 0
 	for id: String in Weapons.ids:
+		if main.args.has("guns") and not id in String(main.args["guns"]).split(","):
+			continue
 		var second: bool = Weapons.def(id)["slot"] == "secondary"
 		Mounts.strip(id)
 		Settings.put("secondary" if second else "primary", id)
@@ -1341,21 +1347,28 @@ func fits() -> void:
 		G.slot = 1 if second else 0
 		G._take(true)
 		var bad := []
-		for slot in ["sight", "muzzle", "grip", "side"]:
+		for slot: String in Mounts.SLOTS:
 			for c: Array in Mounts.choices(id, slot):
 				Mounts.put(id, slot, c[0])
 				Settings.put("view", n % 2)
 				await frames(22)
 				var f := Mounts.build(id)
+				var till := Time.get_ticks_msec() + 5000 # (a piece worn for the first time is read from the disk meanwhile)
+				while (P.vm.parts["fit"] != f or P.hero.gun["parts"]["fit"] != f) and Time.get_ticks_msec() < till:
+					await frames(4)
 				for w: Dictionary in [P.vm.parts, P.hero.gun["parts"]]:
 					if w["fit"] != f:
 						bad.append("%s %s: wears %s" % [slot, c[0], w["fit"]])
-					for s in ["sight", "muzzle", "grip", "side"]:
+					for s: String in Mounts.SLOTS.slice(0, 6) + ["well"]:
 						var on: bool = f[s] != "own"
 						if (w["on"].get(s, []).size() > 0) != on:
 							bad.append("%s %s: %d pieces" % [s, f[s], w["on"].get(s, []).size()])
 					if (w.get("lamp") != null) != (f["side"] != "own"):
 						bad.append("lamp")
+					if w.get("mag0") and (w["mag"].mesh == w["mag0"]) != (f["mag"] == "own"):
+						bad.append("mag")
+				if slot == "mag" and Mounts.rounds(id) != int(Mounts.mod(f, "mag").get("n", Weapons.def(id)["mag"])):
+					bad.append("rounds")
 				if f[slot] != c[0] and not (slot == "sight" and Mounts.hides(id)):
 					bad.append("%s %s became %s" % [slot, c[0], f[slot]])
 				if G.beam.shining() != (f["side"] != "own"):
@@ -1374,11 +1387,11 @@ func fits() -> void:
 		var was: Dictionary = Mounts.build(id).duplicate()
 		main.hud.flip_sight()
 		await frames(16)
-		if Mounts.choices(id, "sight").size() > 1 and Mounts.build(id)["sight"] == was["sight"]:
+		if Mounts.choices(id, "sight").size() > 1 and Mounts.build(id)["sight"] == was["sight"] and Mounts.build(id)["up"] == was["up"]:
 			bad.append("no other sight")
 		main.hud.flip_sight()
 		await frames(16)
-		if Mounts.build(id)["sight"] != was["sight"]:
+		if Mounts.build(id)["sight"] != was["sight"] or Mounts.build(id)["up"] != was["up"]:
 			bad.append("not back: %s, %s" % [was["sight"], Mounts.build(id)["sight"]])
 		say(id, "ok" if bad.is_empty() else bad, Mounts.worth(id))
 	var kept: Dictionary = (Settings.v["fit"] as Dictionary).duplicate(true)

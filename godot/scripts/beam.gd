@@ -10,6 +10,7 @@ const REACH := 60.0 # m
 var game: Game
 var player: Player
 var on := true
+var only := "" # of one that has both: "" both, or which
 var wet := true # it rains (weather.gd)
 var spot := Vector3.ZERO # where the laser ends
 var _light: SpotLight3D
@@ -68,13 +69,23 @@ func _ready() -> void:
 
 ## Has the gun in the hands one of the two, and which.
 func kind() -> String:
-	var k: String = Mounts.build(game.gun["id"])["side"] if not game.gun.is_empty() else "own"
-	return "" if k == "own" else k
+	return Mounts.shines(Mounts.build(game.gun["id"])) if not game.gun.is_empty() else ""
 
+## On and off; one that has both goes from both to its laser, its light and neither.
 func flip() -> void:
-	if kind() != "":
+	var k := kind()
+	if k == "":
+		return
+	if k != "both":
 		on = not on
-		Sfx.ui("empty", -10.0, 1.7)
+	elif not on:
+		on = true
+		only = ""
+	elif only == "light":
+		on = false
+	else:
+		only = "laser" if only == "" else "light"
+	Sfx.ui("empty", -10.0, 1.7)
 
 func shining() -> bool:
 	return on and kind() != ""
@@ -98,17 +109,21 @@ func _process(dt: float) -> void:
 			m.set_shader_parameter("to", c * Vector3(0, 0, -3.0))
 		return
 	var k := kind() if on and not game.dead else ""
+	if k == "both" and only != "":
+		k = only
 	var third := player.third > 0.5
 	var vm := player.vm
 	var p: Dictionary = player.hero.gun["parts"] if third else vm.parts
 	var from: Node3D = p.get("lamp")
 	if from == null or not third and not vm.visible:
 		k = ""
-	_light.visible = k == "light"
-	_dot.visible = k == "laser"
-	_ray.visible = k == "laser"
+	_light.visible = k == "light" or k == "both"
+	_dot.visible = k == "laser" or k == "both"
+	_ray.visible = _dot.visible
 	if k == "":
 		return
+	if k != "light" and p.get("ray"):
+		from = p["ray"]
 	var cam := player.cam
 	var at: Vector3
 	var way: Vector3
@@ -122,11 +137,12 @@ func _process(dt: float) -> void:
 		# (the gun is drawn through a lens of its own: so much more, or less, does it turn)
 		var k0 := tan(deg_to_rad(cam.fov / 2.0)) / tan(deg_to_rad(vm.fov / 2.0))
 		way = (cam.global_basis * Basis.from_euler(Vector3(vm.stray.x, vm.stray.y, 0.0) * k0, EULER_ORDER_YXZ) * Vector3.FORWARD).normalized()
-	if k == "light":
+	if k != "laser":
 		# (from ahead of the gun: its own barrel and hands do not stand in the light)
 		var m: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], cam).origin
 		m += way * 0.06
 		_light.look_at_from_position(m, m + way, Vector3.UP if absf(way.y) < 0.98 else Vector3.RIGHT)
+	if k == "light":
 		return
 	var hit := Phys.ray(self, eye, eye + way * REACH, Phys.SOLID)
 	var far := REACH if hit.is_empty() else eye.distance_to(hit["position"])

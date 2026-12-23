@@ -389,11 +389,10 @@ func _fits(id: String, v: VBoxContainer, w: Showcase) -> void:
 		a.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		r.add_child(a)
 		return r
-	for e: Array in [["sight", "Mira"], ["muzzle", "Boca"], ["grip", "Delante"], ["side", "Lateral"]]:
-		var slot: String = e[0]
+	for slot: String in Mounts.SLOTS:
 		var all := Mounts.choices(id, slot)
 		if all.size() > 1:
-			var r: HBoxContainer = row.call(e[1])
+			var r: HBoxContainer = row.call(Mounts.SLOT_NAMES[slot])
 			var b := OptionButton.new()
 			b.name = slot
 			b.custom_minimum_size.y = tall
@@ -449,7 +448,9 @@ func _fits(id: String, v: VBoxContainer, w: Showcase) -> void:
 	if f["muzzle"] == "supp" and Mounts.hides(id):
 		n += " El silenciador tapa sus miras: necesita el punto rojo."
 	if f["side"] != "own":
-		n += " " + ("Láser" if f["side"] == "laser" else "Linterna") + (": se enciende y se apaga con su botón." if hud.touch else ": se enciende y se apaga con L.")
+		n += " " + ({"laser": "Láser", "both": "Láser y linterna"}.get(Mounts.shines(f), "Linterna")) + (": se enciende y se apaga con su botón." if hud.touch else ": se enciende y se apaga con L.")
+	if Mounts.mod(f, "sight").has("mag"):
+		n += " " + ("El botón de mira" if hud.touch else "Cambiar de mira") + (" pasa al punto de encima, y vuelve." if Mounts.mod(f, "sight").has("top") else " aparta el aumento, y lo vuelve a poner.")
 	var l := label(n, 12, Color(INK, 0.6))
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(l)
@@ -473,7 +474,7 @@ func _figures(id: String, v: VBoxContainer) -> void:
 	var how: String = {"pump": "Corredera", "bolt": "Cerrojo"}.get(d.get("action", ""), fire.get(d["fire"], ""))
 	var cal := String(d["caliber"])
 	cal = {"12": "Calibre 12", "45": ".45 ACP", "50": ".50"}.get(cal, cal if cal.begins_with(".") else cal + " mm")
-	v.add_child(label("%s · %s · cargador de %d + %d" % [cal.replace(".", ",") if cal.ends_with("mm") else cal, how, int(d["mag"]), int(d["reserve"])], 12, Color(INK, 0.65)))
+	v.add_child(label("%s · %s · cargador de %d + %d" % [cal.replace(".", ",") if cal.ends_with("mm") else cal, how, Mounts.rounds(id), int(d["reserve"])], 12, Color(INK, 0.65)))
 	var n: int = d.get("pellets", 1)
 	for e in [["Daño", d["dmg"][0] * n, 160.0, ("%d × %d" % [n, int(d["dmg"][0])]) if n > 1 else str(int(d["dmg"][0]))],
 			["A la cabeza", d["dmg"][1] * n, 300.0, ("%d × %d" % [n, int(d["dmg"][1])]) if n > 1 else str(int(d["dmg"][1]))],

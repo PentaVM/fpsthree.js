@@ -71,6 +71,7 @@ var _burst := 0
 var _semi := false
 var _pulls := 0
 var _last_shot := -99.0
+var _burst_n := 0 # shots since it last rested
 var _last_round := -9.0
 var _dry_told := -9.0
 var _heat := 0.0
@@ -378,7 +379,7 @@ func _die() -> void:
 # ------------------------------------------------------------------- the player's guns
 func _full(id: String) -> Array:
 	var d: Dictionary = Weapons.def(id)
-	return [int(d["mag"]), int(d["reserve"])]
+	return [Mounts.rounds(d["id"]), int(d["reserve"])]
 
 ## The guns chosen in the arsenal, taken up full.
 func loadout() -> void:
@@ -417,7 +418,7 @@ func reload() -> void:
 	if dead or reload_t >= 0.0 or throw_t >= 0.0 or reserve <= 0 or vm.reloading() or switch_t > 0.0:
 		return
 	var dry := mag == 0
-	var full: int = gun["mag"]
+	var full := Mounts.rounds(gun["id"])
 	var shells := mini(full - mag, reserve)
 	if mag >= full + 1 or (gun["kind"] == "shotgun" and shells <= 0):
 		return
@@ -547,7 +548,7 @@ func _fire() -> void:
 	if third: # behind the body the round starts level with it: nothing between the lens and the back is hit
 		o += f * maxf(0.0, (player.eye() - o).dot(f))
 	# the sight is set so the round crosses its line at fifty metres
-	var up := Bullets.holdover(gun["caliber"], 25.0 if gun["kind"] in ["pistol", "shotgun"] else 50.0)
+	var up := Bullets.holdover(gun, 25.0 if gun["kind"] in ["pistol", "shotgun"] else 50.0)
 	var muzzle: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], player.cam).origin
 	var n: int = gun.get("pellets", 1)
 	var wx: float = (randf() - 0.5) * (cone * 0.6 if n > 1 else 0.0)
@@ -558,7 +559,10 @@ func _fire() -> void:
 		var d: Vector3 = (f + c.basis.x * (cos(t) * r + wx) + c.basis.y * (sin(t) * r + wy + up)).normalized()
 		Bullets.I.shoot(o, d, gun, null, muzzle, 1.0 if n == 1 and _shots_total % 4 == 0 else 0.0, i)
 	var k := (1.0 - a * 0.35) * kick
-	player.jolt(randf_range(0.010, 0.016) * k, randf_range(-0.005, 0.005) * k, randf_range(-0.004, 0.004), 0.45)
+	if gun.has("rc"):
+		_climb(gun["rc"], k)
+	else:
+		player.jolt(randf_range(0.010, 0.016) * k, randf_range(-0.005, 0.005) * k, randf_range(-0.004, 0.004), 0.45)
 	player.shake(0.35 * minf(2.0, k))
 	vm.fire(mag == 0, not third)
 	player.hero.fire(third)
@@ -575,6 +579,21 @@ func _fire() -> void:
 		if e.alive and not e.sees and e.global_position.distance_to(player.global_position) < float(worth["heard"]):
 			e.last_seen = player.global_position
 			e.repath = minf(e.repath, 0.4)
+
+## The view thrown up by a gun with a climb of its own (weapons.json "rc"): shot by shot along its pattern,
+## the first of a burst less than the rest.
+func _climb(rc: Dictionary, k: float) -> void:
+	if time - _last_round > float(rc["rest"]) + 60.0 / float(gun["rpm"]):
+		_burst_n = 0
+	var pat: Array = rc["pattern"]
+	var at: Array = pat[_burst_n % pat.size()]
+	var mean := 0.0
+	for q: Array in pat:
+		mean += float(q[0]) / pat.size()
+	var one := 0.013 * k * (float(rc["first"]) if _burst_n == 0 else 1.06) / mean
+	var by := float(rc["random"])
+	player.jolt(one * float(at[0]) * randf_range(1.0 - by, 1.0 + by), -one * (float(at[1]) + randf_range(-by, by) * mean * 0.6), randf_range(-0.004, 0.004), 0.45)
+	_burst_n += 1
 
 # ------------------------------------------------------------------- hits
 func hit_soldier(e: Enemy, h: Dictionary, r: Bullets.Round, d: Vector3) -> void:
@@ -729,7 +748,7 @@ func _cleared() -> void:
 	frag = mini(3, frag + 1)
 	smoke = mini(3, smoke + 1)
 	if reload_t < 0.0:
-		mag = maxi(mag, int(gun["mag"]))
+		mag = maxi(mag, Mounts.rounds(gun["id"]))
 		vm.refill()
 
 func _spawn() -> bool:
@@ -916,7 +935,7 @@ func _process(dt: float) -> void:
 		reload_t += dt
 		if reload_t >= reload_len:
 			if gun["kind"] != "shotgun":
-				var take := mini(int(gun["mag"]) + (0 if _dry else 1) - mag, reserve)
+				var take := maxi(0, mini(Mounts.rounds(gun["id"]) + (0 if _dry else 1) - mag, reserve))
 				mag += take
 				reserve -= take
 			reload_t = -1.0

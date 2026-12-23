@@ -4,7 +4,7 @@ Splits what comes off a gun (its own optic, its folding sights) into nodes of th
 assets/guns/<id>.glb, measures the surfaces the accessories stand on and writes data/mounts.json.
 Millimetres here, metres there. Runs again over its own result without harm.
 """
-import json, os, struct
+import json, os, struct, sys
 import numpy as np
 import scipy.sparse as sp
 from scipy.sparse.csgraph import connected_components
@@ -24,6 +24,9 @@ GUN = {
     "ak47": dict(own="iron", top=(-45, 25, -10), rail=("rail_l", -10), under=-270, side=(-425, -3), muzzle=("supp", 1.1)),
     "m4a1": dict(own="iron", top=(-110, 40, -20), rail=("rail_x", -32), under=-265, side=(-452, 2), muzzle=("supp", 1.0),
                  off={"irons": {1: lambda t: (t[:, :, 1].max(1) > 78) & (t[:, :, 2].min(1) > -136) & (t[:, :, 2].max(1) < 68) | (t[:, :, 0].max(1) < -17.5) & (t[:, :, 1].min(1) > 48)}}),
+    "l119a2": dict(own="iron", top=(-318, 12, -25), under=-245, side=(-325, 0), muzzle=("supp", 1.0), true=True),
+    "urgi": dict(own="iron", top=(-395, 12, -25), under=-300, side=(-392, 0), muzzle=("supp", 1.0), true=True, bore=-0.0016),
+    "ak105": dict(own="iron", top=(-385, 10, -45), under=-290, side=(-380, 0), muzzle=("supp", 1.0), true=True, bore=0.0035),
     "scarl": dict(own="iron", top=(-290, 60, 5), under=-265, side=(-412, 0), muzzle=("supp", 1.0), off={"irons": {2: [8, 18, 22, 25, 29, 30, 31, 34]}}),
     "m14": dict(own="iron", bare=True, top=(-95, -25, -50), rail=("rail_l", -60), under=-330, side=(-475, 0), muzzle=("supp", 1.1)),
     "m1014": dict(own="iron", top=(-128, -38, -45), under=-300, side=(-470, -40), muzzle=("supp_s", 1.0)),
@@ -57,6 +60,7 @@ GUN = {
     "deagle": dict(own="iron", slide=22, unit=-100, muzzle=("supp_p", 1.15)),
     "b93r": dict(own="iron", slide=12, muzzle=("supp_p", 1.0)),
     "tti": dict(own="iron", slide=22, unit=-70, muzzle=("supp_p", 1.0)),
+    "p2011": dict(own="iron", slide=22, unit=-70, muzzle=("supp_p", 1.0)),
 }
 
 
@@ -192,7 +196,10 @@ def line(t, z0, z1):
 
 W = json.load(open(os.path.join(ROOT, "data", "weapons.json")))["weapons"]
 out = {}
+only = sys.argv[1:]
 for id, d in GUN.items():
+    if only and id not in only:
+        continue
     G = Glb(id)
     if d.get("off") and not any(n in G.at for n in d["off"]):
         print(id)
@@ -266,11 +273,11 @@ for id, d in GUN.items():
                     y.append((h.max() + h.min()) / 2)
         z, y = np.array(z), np.array(y)
         k, c = (0.0, 0.0) if len(z) < 8 or part == "supp_p" else np.polyfit(z, y, 1)
-        if abs(k) < 0.008 or abs(k) > 0.09:
+        if abs(k) < 0.008 or abs(k) > 0.09 or d.get("true"):
             k = 0.0
         k = float(np.clip(k, -0.025, 0.025)) # (some barrels are modelled drooping: half way between them and level)
         long, r = {"supp": (150, 19), "supp_p": (128, 16.5), "supp_s": (190, 25)}[part]
-        o["muzzle"] = {"part": part, "size": size, "z": round((e - (20 if id in ("m1014", "maverick") else 0)) / 1000, 5), "y": 0.0, "slope": round(float(k), 5), "long": long * size / 1000}
+        o["muzzle"] = {"part": part, "size": size, "z": round((e - (20 if id in ("m1014", "maverick") else 0)) / 1000, 5), "y": d.get("bore", 0.0), "slope": round(float(k), 5), "long": long * size / 1000}
         # does it stand before the gun's own iron sights?
         if o["own"] == "iron":
             a = w["aim"]
@@ -281,4 +288,7 @@ for id, d in GUN.items():
         print("  ", id, "bore", len(z), "slope", round(float(k), 4), "at", np.round(np.median(y), 1) if len(y) else None, "blocks", o["muzzle"].get("blocks"))
     out[id] = o
     print(id, json.dumps({k: v for k, v in o.items() if k != "own"}))
-json.dump(out, open(os.path.join(ROOT, "data", "mounts.json"), "w"), separators=(",", ":"))
+D = os.path.join(ROOT, "data", "mounts.json")
+if only: # python tools/mounts.py <id ...>: those alone, the rest as it was
+    out = {**json.load(open(D)), **out}
+json.dump(out, open(D, "w"), separators=(",", ":"))
