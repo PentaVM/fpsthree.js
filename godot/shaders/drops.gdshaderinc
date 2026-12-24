@@ -18,7 +18,9 @@ uniform vec4 spark_at[4]; // w: one over its reach
 uniform vec4 spark_col[4]; // w: how fast it falls
 uniform vec4 spark_cut[4]; // nothing past this plane
 global uniform float g_pre;
+#ifndef TT_DAY
 global uniform vec4 g_day; // the light of the air by day (weather.gd)
+#endif
 
 // Is a thing at e (before the eye), r metres about, out of the picture? (The box of the rain goes all
 // round the eye: four drops in five are behind it or to its sides, and need no light.)
@@ -34,10 +36,11 @@ float falls(float d, float inv, float decay) {
 	return n * n * pow(max(d, 0.0001), -decay);
 }
 
-vec3 lamps(vec3 p, vec3 rd) {
+// (of the lamps, those whose bit is in who: scripts/lit.gd reach)
+vec3 lamps_of(vec3 p, vec3 rd, int who) {
 	vec3 sum = vec3(0.0);
 	for (int i = 0; i < lamp_count; i++) {
-		if (lamp_at[i].w < 0.001) continue;
+		if ((who & (1 << i)) == 0 || lamp_at[i].w < 0.001) continue;
 		vec3 v = lamp_turn[i] * (p - lamp_at[i].xyz);
 		float d = length(v);
 		float c = -v.z / max(d, 1e-3);
@@ -58,6 +61,8 @@ vec3 lamps(vec3 p, vec3 rd) {
 	}
 	return sum;
 }
+
+vec3 lamps(vec3 p, vec3 rd) { return lamps_of(p, rd, 1023); }
 
 // The lightning's own light (storm.gd), where nothing of the yard stands before it.
 vec3 bolt(vec3 p, vec3 rd, vec4 strike, sampler2D tops, vec4 tops_at) {

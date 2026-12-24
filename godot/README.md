@@ -26,7 +26,7 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 - **Los mapas de las farolas declaran todo lo que abarcan** (`custom_aabb`). El motor descarta lo que no puede dar sombra a la vista, y por su tamaño real quitaba los de los focos que quedan detrás de la cámara: su luz atravesaba los contenedores.
 - **El acero pintado va junto**: el color, el brillo y el metal viajan en cada vértice, y 215 piezas son 35.
 - **Niveles de detalle** (`lods.gd`): cada malla conserva todos sus triángulos y solo se salta los que añaden menos de medio píxel.
-- **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces.
+- **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces. Las gotas se eligen por celdas a la vista y las salpicaduras y los anillos se leen de `world/crowns.res` y `world/rings.res` (`tools/bake_rain.gd`); el espejo del suelo dibuja un patio aparte de una docena de piezas (`tools/bake_mirror.gd`). `--test=wet` mide lo que cuesta la tormenta.
 - **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
 
 - **Un combate no rehace el patio.** Las piezas de un cuerpo caído se sueldan en una malla (`meld.gd`), los disparos no vuelven a dibujar las sombras de las farolas, y los casquillos, las chispas, el humo y la sangre los mueve la gráfica (`shaders/fly.gdshaderinc`), con la luz de su sitio ya pesada (`lit.gd`, `shaders/six.gdshaderinc`). `--test=strain` mide un combate por fases, y `--test=still` compara un mismo cuadro de antes y después.
@@ -57,6 +57,8 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 ## Mapas
 
 - El puerto es `world/`. Los demás son un `maps/<id>/map.scn` que hace `tools/bake_map.gd` con lo que saca `tools/unreal/` del mod: geometría por celdas, luz horneada de Unreal, sólidos, malla de caminos y sitios de enemigos. `scripts/site.gd` los presenta al juego y su tabla `KINDS` dice cómo se expone cada uno. `tools/bake_occ.gd` guarda las caras que tapan la vista (`occ.res`): lo que queda detrás no se dibuja.
+- La cadena es `tools/unreal/maps.py` → `lamps.py` (la luz de cada lámpara, y cuánta queda de la del cielo de noche) → `thin.py` (menos triángulos donde no se nota) → `tools/bake_map.gd` → importar. `bake_map.gd` necesita un controlador gráfico: con `--headless` las sondas del aire se guardan vacías y todo lo que se mueve (armas, manos, soldados) sale negro.
+- De noche solo alumbra lo que tiene lámpara: `KINDS` dice cuánto se abre el ojo (`ev`) y lo mínimo que se distingue (`least`). La linterna (`beam.gd`) baja cuando ilumina algo cercano, también si son hojas (`site.gd leaves`). `--test=eyes --see="x,y,z,ax,ay,az,light;…" --to=<archivo>` fotografía lo que ve el jugador (`light`, `laser`, `both`, `off`).
 - Sus archivos no están en el repositorio (ver `CREDITS.md`). Lo que falta, falta: `Packs.has`, `Weapons.boot` y `Mounts.boot` solo ofrecen lo que hay.
 - `tools/tight.py` aprieta una copia del proyecto sin perder nada, para que el juego entero quepa en un APK de menos de 2 GB.
 - `tools/packs.py` los guarda, junto con las armas de los mods, en paquetes `.pck` de menos de 400 MB, y `scripts/packs.gd` los abre: al lado del `.exe`, o añadidos desde Ajustes › Escenario o Arsenal. Un mapa o las armas solo aparecen cuando están todas sus partes.

@@ -54,11 +54,15 @@ var flash_t := 0.0 # marked on the radar by the lightning
 var frozen := false # (checks: he stands still)
 var _step_acc := 0.0
 # how he gets about: as the player does (player.gd)
-const WALK := 2.6
-const RUN := 4.8
-const STEP := 0.45
-const VAULT := 1.3 # the highest he goes over
-const SLIDE_T := 0.8
+# (his legs are the player's: what the one can do, so can the other)
+const WALK := Player.WALK
+const RUN := Player.RUN
+const CROUCH_WALK := Player.CROUCH_WALK
+const STEP := Player.STEP
+const VAULT := Player.REACH # the highest he gets over, or up onto
+const SLIDE_T := Player.SLIDE_T
+const JUMP := Player.JUMP
+const LOW := 1.3 # what is worth crossing on his way: anything higher he climbs only to get at who is up there
 const MAG := 30
 const RELOAD_T := 2.5
 const REACH := 1.5 # the butt of his rifle
@@ -70,6 +74,12 @@ var over := {} # the wall he is going over
 var over_t := -1.0
 var hop := Vector3.ZERO # the wall he makes for, to go over it
 var hop_cd := 0.0
+var up_there := false # he makes for it to get up on it
+var jump_cd := 0.0
+var slide_cd := 0.0
+var _side := Vector3.ZERO # the way he jumps
+var _air := 0.0 # s off the ground
+var _slide_v := 0.0
 var goal := Vector3.ZERO
 var mag := MAG
 var reload_t := -1.0
@@ -78,6 +88,7 @@ var hit_cd := 0.0
 var running := false
 var _turn_v := 0.0
 var _shape: CollisionShape3D
+var _cap: CapsuleShape3D
 
 func setup(g: Node, p: CharacterBody3D, i: int) -> void:
 	game = g
@@ -87,10 +98,10 @@ func setup(g: Node, p: CharacterBody3D, i: int) -> void:
 	floor_snap_length = 0.3
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
 	_shape = CollisionShape3D.new()
-	var c := CapsuleShape3D.new()
-	c.radius = 0.32
-	c.height = 1.78
-	_shape.shape = c
+	_cap = CapsuleShape3D.new()
+	_cap.radius = 0.32
+	_cap.height = 1.8
+	_shape.shape = _cap
 	_shape.position.y = 0.9
 	add_child(_shape)
 	body = Soldier.new()
@@ -145,6 +156,10 @@ func activate(at: Vector3, face: float, wave: int) -> void:
 	over_t = -1.0
 	hop = Vector3.ZERO
 	hop_cd = randf_range(0.0, 2.0)
+	up_there = false
+	jump_cd = randf_range(2.0, 7.0)
+	slide_cd = randf_range(1.0, 4.0)
+	_air = 0.0
 	mag = MAG
 	reload_t = -1.0
 	hit_t = -1.0
@@ -212,10 +227,23 @@ func way_to(to: Vector3) -> PackedVector3Array:
 	var me := global_position
 	goal = to
 	hop = Vector3.ZERO
+	up_there = false
 	var pth: PackedVector3Array = game.find_path(me, to)
 	var d := to - me
 	d.y = 0.0
 	var l := d.length()
+	if body.W["legL"] + body.W["legR"] < 0.2:
+		if l < 12.0 and _aloft(me) and absf(to.y - me.y) < 0.6 and _open(me, to): # (up there with him: straight at him, no way on the ground leads there)
+			return PackedVector3Array([me, to])
+		if to.y - me.y > 0.7 and l < 14.0 and (pth.size() < 2 or to.y - pth[pth.size() - 1].y > 0.7):
+			# he stands on something: to the foot of it, and up
+			var foot := pth[pth.size() - 1] if pth.size() > 1 else me
+			var up := to - foot
+			up.y = 0.0
+			if up.length() < 4.5 and hop_cd <= 0.0:
+				up_there = true
+				hop = up.normalized() if up.length() > 0.1 else d.normalized()
+				return pth if pth.size() > 1 else PackedVector3Array([me, me])
 	if hop_cd > 0.0 or l < 1.6 or l > 16.0 or absf(to.y - me.y) > 0.6 or body.W["legL"] + body.W["legR"] > 0.2 or (pth.size() > 1 and long(pth) < l * 1.3 + 1.6):
 		return pth
 	d /= l
@@ -225,6 +253,47 @@ func way_to(to: Vector3) -> PackedVector3Array:
 		return pth
 	hop = d
 	return PackedVector3Array([me, (h["position"] as Vector3) - d * 0.55 - Vector3(0, 0.5, 0)])
+
+## Is he up on something, over the ground that ways are found on?
+func _aloft(at: Vector3) -> bool:
+	return at.y - (game.site.floor_at(at).y if game.site else 0.0) > 0.6
+
+## Nothing between two places at the height of the knees, and something under the feet all along.
+func _open(a: Vector3, b: Vector3) -> bool:
+	if not Phys.ray(self, a + Vector3(0, 0.6, 0), b + Vector3(0, 0.6, 0), Phys.walls | Phys.PROP | Phys.LIMIT).is_empty():
+		return false
+	for k in [0.25, 0.5, 0.75]:
+		var p := a.lerp(b, k)
+		if Phys.ray(self, p + Vector3(0, 0.5, 0), p - Vector3(0, 0.8, 0), Phys.walls | Phys.PROP).is_empty():
+			return false
+	return true
+
+## Is the player's gun on him?
+func _in_sights(dist: float) -> bool:
+	var to: Vector3 = (global_position + Vector3(0, 1.0, 0) - player.eye()).normalized()
+	return dist < 45.0 and player.facing().dot(Vector3(to.x, 0, to.z).normalized()) > cos(atan2(1.1, dist))
+
+## Out of the line of fire: off the ground and aside, as the player does it.
+func _dodge(dx: float, dz: float, dist: float) -> void:
+	if jump_cd > 0.0 or busy() or not is_on_floor() or crouch > 0.3 or hit_t >= 0.0 or body.W["legL"] + body.W["legR"] > 0.1:
+		return
+	jump_cd = randf_range(4.0, 9.0) if role == "rush" else randf_range(7.0, 15.0)
+	var side := Vector3(-dz / dist, 0, dx / dist) * strafe
+	if not Phys.ray(self, global_position + Vector3(0, 0.7, 0), global_position + Vector3(0, 0.7, 0) + side * 2.6, Phys.walls | Phys.PROP | Phys.LIMIT).is_empty() or not game.free_at(global_position + side * 2.2):
+		return
+	jump(side)
+
+func jump(way := Vector3.ZERO) -> void:
+	_side = way
+	velocity = Vector3(way.x * maxf(speed, WALK), JUMP, way.z * maxf(speed, WALK))
+	_air = 0.13
+	Sfx.at("gear", global_position + Vector3(0, 1, 0), -4.0, randf_range(0.95, 1.1), 3.0, 25.0)
+
+func slide() -> void:
+	slid = 0.0
+	slide_cd = randf_range(3.0, 7.0)
+	_slide_v = maxf(speed, RUN) * 1.3
+	Sfx.step(global_position, true, 1.0, true)
 
 func go_cover(c: Dictionary, back := false) -> bool:
 	var pth := way_to(c["cover"])
@@ -362,6 +431,8 @@ func _physics_process(dt: float) -> void:
 		return
 	hop_cd = maxf(0.0, hop_cd - dt)
 	hit_cd = maxf(0.0, hit_cd - dt)
+	jump_cd = maxf(0.0, jump_cd - dt)
+	slide_cd = maxf(0.0, slide_cd - dt)
 	if reload_t >= 0.0:
 		var was := reload_t
 		reload_t += dt
@@ -455,8 +526,7 @@ func _physics_process(dt: float) -> void:
 			want = atan2(-mvx, -mvz)
 			var left := flat(cover).distance_to(here)
 			if slid < 0.0 and left < 3.0 and left > 1.2 and speed > 4.0 and path_i >= path.size() - 1 and hop == Vector3.ZERO and sees and not retreat and w["legL"] + w["legR"] < 0.1:
-				slid = 0.0 # (the last of it on his hip, under the fire)
-				Sfx.step(me, true, 1.0, true)
+				slide() # (the last of it on his hip, under the fire)
 		elif hop != Vector3.ZERO:
 			_try_over()
 		else:
@@ -556,6 +626,8 @@ func _physics_process(dt: float) -> void:
 			mvx = -dz / dist * strafe
 			mvz = dx / dist * strafe
 			spd = 2.2 if rush else 1.5
+		if dist > 2.5 and _in_sights(dist):
+			_dodge(dx, dz, dist)
 		if not rush and cover_cd <= 0.0 and burst == 0:
 			cover_cd = randf_range(3.0, 5.0)
 			var c: Dictionary = game.find_cover(self, false)
@@ -583,11 +655,19 @@ func _physics_process(dt: float) -> void:
 				path_i = 1
 		# at a run while he is far or going round; rifle up and at a walk where he may meet him
 		fast = dist > (12.0 if game.site else 20.0) or role == "flank" and not flanked or hop != Vector3.ZERO
-		if _follow():
+		if up_there and hop != Vector3.ZERO and is_on_wall() and flat(goal).distance_to(here) < 5.0: # (at the foot of it already)
+			hop = Vector3(goal.x - me.x, 0, goal.z - me.z).normalized()
+			_try_over()
+		elif _follow():
 			mvx = _mv.x
 			mvz = _mv.y
 			spd = RUN * (0.92 if role == "cover" else 1.0) if fast else WALK
 			want = atan2(-mvx, -mvz)
+			if fast and slide_cd <= 0.0 and slid < 0.0 and speed > 4.0 and is_on_floor() and hop == Vector3.ZERO and _in_sights(dist) and w["legL"] + w["legR"] < 0.1 and flat(path[path_i]).distance_to(here) > 3.6:
+				if randf() < 0.5:
+					slide() # (across the open, under the player's gun)
+				else:
+					slide_cd = 1.5
 		elif hop != Vector3.ZERO:
 			_try_over()
 		aim = 0.0 if fast else 1.0
@@ -600,7 +680,8 @@ func _physics_process(dt: float) -> void:
 	if slid >= 0.0:
 		slid += dt
 		want = yaw
-		spd = lerpf(6.0, 1.6, clampf(slid / SLIDE_T, 0.0, 1.0))
+		_slide_v *= exp(-dt * 1.6)
+		spd = _slide_v
 		if slid >= SLIDE_T:
 			slid = -1.0
 			crouch = 1.0
@@ -613,7 +694,11 @@ func _physics_process(dt: float) -> void:
 	crouch += (down_to - crouch) * (1.0 - exp(-dt / 0.13))
 	lean += (lean_to - lean) * (1.0 - exp(-dt / 0.14))
 	if crouch > 0.5 and slid < 0.0:
-		spd = minf(spd, 1.25)
+		spd = minf(spd, CROUCH_WALK)
+	var h_c := 1.8 - 0.55 * maxf(crouch, slide_k())
+	if absf(_cap.height - h_c) > 0.01:
+		_cap.height = h_c
+		_shape.position.y = h_c * 0.5
 	var leg: float = maxf(w["legL"], w["legR"])
 	if leg > 0.0:
 		spd = minf(spd, 3.4 - 2.2 * leg) * (1.0 - 0.3 * leg)
@@ -626,7 +711,7 @@ func _physics_process(dt: float) -> void:
 			spd = minf(spd, 1.1)
 		w["low"] = move_toward(w["low"], low, dt * 2.0)
 	var sp := spd if downed else (spd * 0.3 if stagger > 0.0 else spd)
-	speed += (sp - speed) * (1.0 - exp(-dt / 0.2))
+	speed += (sp - speed) * (1.0 - exp(-dt / (0.11 if sp > speed else 0.07)))
 	# the others' bodies push him apart; a hit's shove dies away
 	var apart := Vector3.ZERO
 	for o in game.enemies:
@@ -640,10 +725,19 @@ func _physics_process(dt: float) -> void:
 	shove *= exp(-dt * 7.0)
 	var to_v := Vector3(mvx, 0, mvz) * sp + shove + apart
 	running = fast and speed > 3.4 and not sees_close(dist)
-	var h := Vector3(velocity.x, 0, velocity.z).move_toward(to_v, dt * 16.0)
+	var h := Vector3(velocity.x, 0, velocity.z)
+	if is_on_floor() and velocity.y <= 0.0:
+		if _air > 0.3:
+			Sfx.step(global_position, true, 1.1, true)
+		_air = 0.0
+		h = h.move_toward(to_v, dt * 24.0)
+		velocity.y = -0.2
+	else: # (in the air he goes on as he went, and steers it a little)
+		_air += dt
+		h = h.lerp(to_v, 1.0 - exp(-dt / 0.5)) if _air > 0.1 else h
+		velocity.y -= 9.81 * dt
 	velocity.x = h.x
 	velocity.z = h.z
-	velocity.y = -0.2 if is_on_floor() else velocity.y - 9.81 * dt
 	if game.site:
 		Phys.climb(self, dt)
 	move_and_slide()
@@ -671,19 +765,29 @@ func _physics_process(dt: float) -> void:
 func sees_close(d: float) -> bool:
 	return sees and d < 4.0
 
-## At the wall he made for: over it, if it can be done; if not, round it like anyone.
+## At the wall he made for: over it, or up onto it, if it can be done; if not, round it like anyone.
 func _try_over() -> void:
 	var f := hop
 	hop = Vector3.ZERO
 	repath = 0.0
 	hop_cd = 6.0
 	yaw = atan2(-f.x, -f.z)
-	var o := Vault.probe(self, f, STEP, VAULT, 1.3, Phys.SOLDIER, Phys.LIMIT | Phys.PLAYER)
-	if not o.is_empty() and not o["on"] and game.free_at(Vector3(o["to"].x, o["floor"], o["to"].z)) and absf(o["floor"] - global_position.y) < 0.7:
+	var o := Vault.probe(self, f, STEP, VAULT if up_there else LOW, 1.3, Phys.SOLDIER, Phys.LIMIT | Phys.PLAYER)
+	var good := not o.is_empty()
+	if good and up_there:
+		good = goal.y - global_position.y > 0.5 and float(o["floor"]) > global_position.y + 0.3
+	elif good:
+		good = not o["on"] and game.free_at(Vector3(o["to"].x, o["floor"], o["to"].z)) and absf(o["floor"] - global_position.y) < 0.7
+	if good:
 		over = o
 		over_t = 0.0
-		hop_cd = 1.5
+		hop_cd = 0.4 if up_there else 1.5
+		reload_t = -1.0 # (both hands)
 		Sfx.at("gear", global_position + Vector3(0, 1, 0), 0.0, 0.9, 3.0, 25.0)
+		return
+	if up_there:
+		hop_cd = 1.2 # (he looks for another side of it)
+		up_there = false
 		return
 	var pth: PackedVector3Array = game.find_path(global_position, goal)
 	if pth.size() > 1:
@@ -698,13 +802,17 @@ func _go_over(dt: float) -> void:
 	if u < 1.0:
 		return
 	over_t = -1.0
-	speed = 3.0
+	speed = 1.2 if over["on"] else 3.0
 	velocity.y = -0.6
 	Sfx.step(global_position, true, 1.0, true)
-	var pth: PackedVector3Array = game.find_path(global_position, goal)
-	if pth.size() > 1:
-		path = pth
-		path_i = 1
+	if over["on"]:
+		path = PackedVector3Array()
+		repath = 0.0
+	else:
+		var pth: PackedVector3Array = game.find_path(global_position, goal)
+		if pth.size() > 1:
+			path = pth
+			path_i = 1
 	last_pos = global_position
 	stuck = 0.0
 
@@ -749,6 +857,8 @@ func _draw(dt: float) -> void:
 	if over_t >= 0.0:
 		o["tuck"] = sin(PI * clampf(over_t / float(over["T"]), 0.0, 1.0))
 		o["climb"] = over["edge"]
+	elif _air > 0.08: # (his knees up, as the player's)
+		o["tuck"] = minf(1.0, _air / 0.15) * 0.45
 	if sees and aim > 0.5:
 		o["aim_at"] = player.eye() - Vector3(0, 0.25, 0)
 	body.update(dt, vf, vs, aim, pitch, o)

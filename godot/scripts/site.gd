@@ -1,17 +1,18 @@
 class_name Site
 extends Node3D
 ## A migrated map (tools/bake_map.gd), as the game asks things of the ground it is on. What stands still
-## has its light baked on it; what moves takes it from the air (its LightmapGI) and from the lamps; and
+## has its light baked on it, that of its lamps too; what moves takes it from the air (its LightmapGI); and
 ## whoever walks goes by its mesh of ways, floors and stairs and all.
 
 ## least: the light there is where none was baked, so that the dark is dark and not a hole
 ## ev: its middle, how far it may open and close from there, the light (log2) at which it does neither, how
 ## much of a difference it follows, and (the lighter renderer) how far above it the light is written
+## night: how bright its sky is, of what it was made with
 ## rooms, dim: boxes lit by lamps (x z, half sizes, top) and how many stops less they are shown at
 const KINDS := {
-	"hospital": {"name": "Hospital Old Wenderley", "what": "Un psiquiátrico abandonado de dos plantas, casi a oscuras", "file": "res://maps/hospital/map.scn", "ev": [-1.6, 0.8, 1.6, -4.2], "sky": Color(0, 0, 0), "least": Color(0.07, 0.085, 0.095), "sound": "in"},
-	"forest": {"name": "Casa del bosque", "what": "Una casa de dos plantas entre abetos, de noche, con luz en las ventanas", "file": "res://maps/forest/map.scn", "ev": [-5.0, 0.8, 2.2, -1.0, 0.35, 1.6], "dim": 3.6,
-		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.02, 0.026, 0.032), "sound": "out", "night": true, "fog": [Color(0.017, 0.024, 0.032), 0.012]},
+	"hospital": {"name": "Hospital Old Wenderley", "what": "Un psiquiátrico abandonado de dos plantas, casi a oscuras", "file": "res://maps/hospital/map.scn", "ev": [-2.6, 0.8, 1.6, -4.2], "sky": Color(0, 0, 0), "least": Color(0.01, 0.012, 0.014), "sound": "in"},
+	"forest": {"name": "Casa del bosque", "what": "Una casa de dos plantas entre abetos, de noche, con luz en las ventanas", "file": "res://maps/forest/map.scn", "ev": [-5.0, 0.5, 2.2, -1.0, 0.35, 1.6], "dim": 3.6,
+		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.002, 0.0026, 0.0032), "sound": "out", "night": 0.16, "fog": [Color(0.0017, 0.0024, 0.0032), 0.012]},
 }
 
 static func file_of(place: String) -> String:
@@ -29,16 +30,9 @@ var box := AABB()
 var foes: Array = []
 var spots := PackedVector3Array() # places one can stand at and walk to
 var _map: RID
+var _leaves := {} # the half metres of air that have leaves in them
 var _ax: Array = [] # the places along each way at which the air's light is known
 var _air := PackedVector3Array()
-var _lamps: Array[Light3D] = []
-
-## (shaders/map/rooms.gdshaderinc, the same)
-func dim_at(p: Vector3) -> float:
-	var d := 1e5
-	for b: Array in kind["rooms"]:
-		d = minf(d, maxf(maxf(absf(p.x - b[0]) - b[2], absf(p.z - b[1]) - b[3]), p.y - b[4]))
-	return pow(2.0, -float(kind["dim"]) * (1.0 if d < 0.0 else 0.4 * (1.0 - smoothstep(0.0, 4.0, d))))
 
 func prepare() -> void:
 	kind = KINDS[get_meta("id")]
@@ -50,23 +44,6 @@ func prepare() -> void:
 	_ax = a["ax"]
 	_air = a["l"]
 	var dim: Color = kind["least"]
-	if kind.has("dim"):
-		var X: PackedFloat32Array = _ax[0]
-		var Y: PackedFloat32Array = _ax[1]
-		var Z: PackedFloat32Array = _ax[2]
-		var by := PackedFloat32Array()
-		by.resize(_air.size())
-		var i := 0
-		for x in X:
-			for y in Y:
-				for z in Z:
-					by[i] = dim_at(Vector3(x, y, z))
-					i += 1
-		for k in _air.size():
-			_air[k] *= by[k]
-		_sh(func(sh: PackedColorArray) -> void:
-			for k in sh.size():
-				sh[k] *= by[k / 9])
 	_sh(func(sh: PackedColorArray) -> void:
 		for i in range(0, sh.size(), 9):
 			sh[i] += dim / 0.282095)
@@ -84,6 +61,9 @@ func prepare() -> void:
 			maps[k] = Texture2DArray.new()
 			(maps[k] as Texture2DArray).create_from_images(im)
 	set_meta("light", {})
+	for v in get_meta("leaves", PackedVector3Array()):
+		_leaves[Vector3i(v)] = true
+	set_meta("leaves", null)
 	var done := {}
 	for g: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
 		var mi := g as MeshInstance3D
@@ -99,12 +79,43 @@ func prepare() -> void:
 					m.set_shader_parameter("l_top", Vector3(kind["rooms"][0][4], kind["rooms"][1][4], kind["rooms"][2][4]))
 				for k: String in maps:
 					m.set_shader_parameter("l_" + k, maps[k])
-	for l: Light3D in find_children("*", "Light3D", false, false):
-		if kind.has("dim"):
-			l.light_energy *= dim_at(l.global_position)
-		Weigh.add(l)
-		_lamps.append(l)
+	_shades()
 	_mirrors()
+
+## What throws a shadow, near enough for it to be seen: the light that throws them is by the eye, and what is far
+## hides its own from it. Of what is of leaves the engine draws each again with its picture: those nearer still.
+const SHADES := 36.0
+const LEAVES := 20.0
+var _cast := [] # [who, its box, how near, whether it throws now]
+var _turn := 0
+
+func _shades() -> void:
+	if not has_node("Shades"):
+		return
+	for g: GeometryInstance3D in get_node("Shades").get_children():
+		_cast.append([g, g.global_transform * g.get_aabb(), SHADES, true])
+	for g: GeometryInstance3D in get_node("Still").get_children():
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+			_cast.append([g, g.global_transform * g.get_aabb(), LEAVES, true])
+
+func _process(_dt: float) -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or _cast.is_empty():
+		return
+	var p := cam.global_position
+	var n := _cast.size() if _turn == 0 else ceili(_cast.size() / 12.0) # (a few each time)
+	for k in n:
+		_turn = _turn % _cast.size() + 1
+		var c: Array = _cast[_turn - 1]
+		var b: AABB = c[1]
+		var near: bool = p.distance_squared_to(p.clamp(b.position, b.end)) < c[2] * c[2]
+		if near == c[3]:
+			continue
+		c[3] = near
+		if c[2] == SHADES:
+			(c[0] as Node3D).visible = near
+		else:
+			(c[0] as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## The rooms as polished things see them, each drawn once.
 func _mirrors() -> void:
@@ -167,6 +178,16 @@ static func made(h: Dictionary) -> String:
 		return ""
 	var o: Object = b.shape_owner_get_owner(b.shape_find_owner(h["shape"]))
 	return String(o.get_meta("of", "")) if o else ""
+
+## How far a light goes from here before it is among leaves (which stop nothing else).
+func leaves(from: Vector3, way: Vector3, most: float) -> float:
+	if not _leaves.is_empty():
+		var d := 0.75
+		while d < most:
+			if _leaves.has(Vector3i(((from + way * d) / 0.5).floor())):
+				return d
+			d += 0.5
+	return most
 
 ## Is there a roof over p?
 func roofed(p: Vector3) -> bool:
@@ -290,9 +311,7 @@ func open_up(b: AABB) -> void:
 	var out := func(t: Transform3D, p: Vector3, q: Vector3, r: Vector3) -> bool:
 		return b.has_point(t * ((p + q + r) / 3.0))
 	for n: MeshInstance3D in get_node("Still").find_children("*", "MeshInstance3D", true, false):
-		var of := String(n.name)
-		var plain := of.begins_with("@") # (what only casts a shadow, or is of glass, put together)
-		if not (plain or of.begins_with("MI_Window")) or n.mesh == null or not (n.global_transform * n.mesh.get_aabb()).intersects(b):
+		if not n.has_meta("opens") or n.mesh == null or not (n.global_transform * n.mesh.get_aabb()).intersects(b):
 			continue
 		var m := ArrayMesh.new()
 		var cut := false

@@ -4,8 +4,9 @@ extends Node3D
 ## points, with the thread of it that the rain shows, or the light's cone. It comes from the gun as
 ## it is seen, in either view, and goes where the gun goes: down in a reload, aside in a run.
 
-const CANDELA := 17000.0
+const CANDELA := 30000.0
 const REACH := 60.0 # m
+const EVERYTHING := 0x1FFFFF # the render layers it lights (the yard's still pieces too, the last: tools/lit.gd)
 
 var game: Game
 var player: Player
@@ -28,8 +29,8 @@ func _ready() -> void:
 	_light = SpotLight3D.new()
 	_light.light_color = Color(0.93, 0.97, 1.0)
 	var inside: Dictionary = Site.KINDS.get(Settings.place(), {})
-	if not inside.is_empty(): # (as strong as an eye used to that map's light can take)
-		_full = 20.0 / pow(2.0, float(inside["ev"][0]))
+	if not inside.is_empty(): # (in the measure of that map's light: a wall ten metres off well lit, one at thirty hardly)
+		_full = 130.0 / pow(2.0, float(inside["ev"][0]))
 	_light.light_energy = _full
 	_light.spot_angle = 27.0
 	_light.spot_angle_attenuation = 0.5
@@ -137,9 +138,11 @@ func _give_back(dt: float) -> void:
 			var a := to.dot(d)
 			if a > 0.3 and a < far and (to - d * a).length_squared() < 0.16:
 				far = a
+	if game.site: # (leaves in the way: they get as much of it as a wall there would)
+		far = lerpf(far, game.site.leaves(o, d, far), 0.7)
 	_met += (far - _met) * (1.0 - exp(-dt * (9.0 if far < _met else 4.0)))
 	# (an eye closes before a near wall and opens to a far one: the camera's own does so only by a little)
-	_light.light_energy = _full * (clampf(_met / 4.0, 0.3, 2.0) if game.site else 1.0)
+	_light.light_energy = _full * (clampf(pow(_met / 7.0, 1.7), 0.03, 1.8) if game.site else clampf(pow(_met / 13.0, 1.7), 0.02, 1.0))
 	var n: Vector3 = h["normal"] if not h.is_empty() else -d
 	n = (n - d * 0.6).normalized()
 	_back.visible = not h.is_empty()
@@ -174,11 +177,11 @@ func _shine(dt: float) -> void:
 			_light.global_transform = Transform3D(player.hero.rifle.global_basis.orthonormalized(), e + Vector3(0, 0.12, 0) - player.hero.rifle.global_basis.z.normalized() * 0.22)
 		else: # (it follows the head a little behind)
 			var at0 := h * Vector3(0.1, 0.1, 0.0)
-			_worn = _worn.slerp(h.basis.get_rotation_quaternion(), 1.0 - exp(-dt * 16.0)) if _light.light_cull_mask != 0xFFFFF else h.basis.get_rotation_quaternion()
+			_worn = _worn.slerp(h.basis.get_rotation_quaternion(), 1.0 - exp(-dt * 16.0)) if _light.light_cull_mask != EVERYTHING else h.basis.get_rotation_quaternion()
 			_light.global_transform = Transform3D(Basis(_worn), at0)
-		_light.light_cull_mask = 0xFFFFF & ~ViewModel.VM_LAYERS # (not on his own gun and hands, right under it)
+		_light.light_cull_mask = 0x1FFFFF & ~ViewModel.VM_LAYERS # (not on his own gun and hands, right under it)
 		return
-	_light.light_cull_mask = 0xFFFFF
+	_light.light_cull_mask = EVERYTHING
 	if from == null or not third and not vm.visible:
 		k = ""
 	_light.visible = k == "light" or k == "both"

@@ -207,7 +207,7 @@ func _physics_process(dt: float) -> void:
 
 func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
-	if cam == null:
+	if cam == null or work == null:
 		return
 	var best: Box = null
 	var bd := 32.0

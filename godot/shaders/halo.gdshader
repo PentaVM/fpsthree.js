@@ -29,7 +29,8 @@ void vertex() {
 	}
 	vec4 c = VIEW_MATRIX * vec4(at + v * 1.2, 1.0);
 	float ppm = abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y * 0.5 / max(-c.z, 0.1);
-	float r = max(size * 0.5, min_px * 1.5 / ppm);
+	// (the wet ground's mirror is drawn at half the picture's size: scripts/mirror.gd)
+	float r = max(size * 0.5, min_px * ((CAMERA_VISIBLE_LAYERS & 1024u) != 0u ? 1.0 : 1.5) / ppm);
 	float shrink = size * 0.5 / r;
 	v_k = cd * pat * 0.16 / (size * size) * shrink * shrink * gain;
 	c.xy += VERTEX.xy * r;

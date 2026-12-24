@@ -1,6 +1,7 @@
 // The light of the day where the sky does not all reach (tools/bake_open.gd): of the light the
 // engine gives a thing from all round, the part that finds it between the stacks. By night, one.
 global uniform sampler3D g_open : filter_linear, repeat_disable;
+#define TT_DAY
 global uniform vec4 g_day; // the light of the air by day, and 1 (by night nothing)
 float tt_open(vec3 p, vec3 n) {
 	if (g_day.w < 0.5) return 1.0;

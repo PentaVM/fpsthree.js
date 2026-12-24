@@ -22,10 +22,10 @@ uniform sampler2D t_mask : filter_linear_mipmap, repeat_enable;
 uniform vec4 tint2 : source_color = vec4(1.0);
 uniform sampler2D t_b1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_n1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D t_o1 : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_o1 : filter_linear_mipmap, repeat_enable;
 uniform sampler2D t_b2 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_n2 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D t_o2 : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_o2 : filter_linear_mipmap, repeat_enable;
 uniform vec4 blend1;
 uniform vec4 blend2;
 uniform vec4 orm1 = vec4(1.0);
@@ -63,19 +63,24 @@ void fragment() {
 	float h = o.a;
 #ifdef WALL
 	c *= mix(tint2.rgb, tint.rgb, texture(t_mask, v_uv3).r);
-	// the paint come off to the plaster, and that to the bare concrete
+	// the paint come off to the plaster, and that to the bare concrete (each looked up only where it shows)
+	vec2 dx = dFdx(UV), dy = dFdy(UV);
 	float w1 = over((1.0 - COLOR.r) * blend1.z, 1.0 - h, blend1.y * 0.12);
-	vec4 o1 = texture(t_o1, UV);
-	c = mix(c, texture(t_b1, UV).rgb, w1);
-	n = mix(n, relief(t_n1, UV, orm1.w), w1);
-	m = mix(m, vec3(pow(o1.r, orm1.x), o1.g * orm1.y, o1.b * orm1.z), w1);
-	h = mix(h, o1.a, w1);
+	if (w1 > 0.0) {
+		vec4 o1 = textureGrad(t_o1, UV, dx, dy);
+		c = mix(c, textureGrad(t_b1, UV, dx, dy).rgb, w1);
+		n = mix(n, relief_at(t_n1, UV, dx, dy, orm1.w), w1);
+		m = mix(m, vec3(pow(o1.r, orm1.x), o1.g * orm1.y, o1.b * orm1.z), w1);
+		h = mix(h, o1.a, w1);
+	}
 	float w2 = over((1.0 - COLOR.g) * blend2.z, 1.0 - h, blend2.y * 0.12);
-	vec4 o2 = texture(t_o2, UV);
-	c = mix(c, texture(t_b2, UV).rgb, w2);
-	n = mix(n, relief(t_n2, UV, orm2.w), w2);
-	m = mix(m, vec3(pow(o2.r, orm2.x), o2.g * orm2.y, o2.b * orm2.z), w2);
-	h = mix(h, o2.a, w2);
+	if (w2 > 0.0) {
+		vec4 o2 = textureGrad(t_o2, UV, dx, dy);
+		c = mix(c, textureGrad(t_b2, UV, dx, dy).rgb, w2);
+		n = mix(n, relief_at(t_n2, UV, dx, dy, orm2.w), w2);
+		m = mix(m, vec3(pow(o2.r, orm2.x), o2.g * orm2.y, o2.b * orm2.z), w2);
+		h = mix(h, o2.a, w2);
+	}
 #elif defined(PAIR)
 	c *= mix(tint.rgb, tint2.rgb, h);
 #else
@@ -86,17 +91,21 @@ void fragment() {
 		vec2 u = (moss.w > 0.5 ? UV : v_at.xz) * moss.x;
 		float lie = (mat3(INV_VIEW_MATRIX) * normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z)).y;
 		float k = moss_painted > 0.5 ? 1.0 - COLOR.r : smoothstep(moss.y, moss.z, lie);
-		vec4 g = texture(t_moss, u);
-		k = clamp((k * 1.5 + g.a * 0.5 - 0.5 - (1.0 - k) * 0.3) * 2.0, 0.0, 1.0) * step(0.004, k);
-		c = mix(c, g.rgb, k);
-		n = normalize(mix(n, relief(t_moss_n, u, 1.0), k));
-		m = mix(m, vec3(1.0, 0.92, 0.0), k);
+		vec2 ux = dFdx(u), uy = dFdy(u);
+		if (k > 0.1) { // (below that its height never brings it out)
+			vec4 g = textureGrad(t_moss, u, ux, uy);
+			k = clamp((k * 1.5 + g.a * 0.5 - 0.5 - (1.0 - k) * 0.3) * 2.0, 0.0, 1.0);
+			c = mix(c, g.rgb, k);
+			n = normalize(mix(n, relief_at(t_moss_n, u, ux, uy, 1.0), k));
+			m = mix(m, vec3(1.0, 0.92, 0.0), k);
+		}
 	}
 #endif
 #ifdef DIRT
 	float laid = 1.0 - COLOR.b;
+	vec2 lx = dFdx(UV) * (dirt_k.x * 1.7), ly = dFdy(UV) * (dirt_k.x * 1.7);
 	if (laid > 0.004) {
-		float g = texture(t_o, UV * dirt_k.x * 1.7 + 0.37).a;
+		float g = textureGrad(t_o, UV * dirt_k.x * 1.7 + 0.37, lx, ly).a;
 		float d = smoothstep(0.0, dirt_k.y, laid * 1.6 - (1.0 - laid) * g);
 		c = mix(c, c * mix(dirt_e.rgb, dirt_c.rgb, smoothstep(0.35, 1.0, d)), d * dirt_k.z);
 		m.y = mix(m.y, min(1.0, m.y * dirt_k.w), d * dirt_k.z);
@@ -112,15 +121,24 @@ void fragment() {
 	AO = m.x;
 	AO_LIGHT_AFFECT = 0.0;
 	ROUGHNESS = clamp(m.y, 0.04, 1.0);
+#ifdef CLOTH
+	METALLIC = 0.0; // (never metal; and with one that is worked out, light through the leaf and all its own colour were lost)
+#else
 	METALLIC = clamp(m.z, 0.0, 1.0);
+#endif
 	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
+	vec3 face = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
 	NORMAL = nv;
-	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * nv);
+	vec3 from = vec3(0.0);
+	vec3 wn = mat3(INV_VIEW_MATRIX) * nv;
+	IRRADIANCE = LIT(wn, face, from);
+	vec3 off = shine(IRRADIANCE.rgb, from, wn, face, mat3(INV_VIEW_MATRIX) * VIEW, ROUGHNESS, mix(vec3(0.04), ALBEDO, METALLIC));
+	EMISSION = off;
 #ifdef CLOTH
 	BACKLIGHT = ALBEDO * 0.55;
 #endif
 #ifdef GLOW
 	// (held to what the lighter renderer's short numbers can carry: beyond it they turn to nothing, black)
-	EMISSION = min(texture(t_e, UV).rgb * glow_tint.rgb * (min(glow * l_gain, 400.0) * rooms(v_at) * g_pre), vec3(120.0));
+	EMISSION = off + min(texture(t_e, UV).rgb * glow_tint.rgb * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
 #endif
 }

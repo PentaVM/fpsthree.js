@@ -28,7 +28,7 @@ void vertex() {
 	v_q = vec3(UV.x * 2.0 - 1.0, s, s * hgt);
 	VERTEX = (VIEW_MATRIX * vec4(p, 1.0)).xyz;
 	v_a = vec3(0.0);
-	if (va > 0.0) {
+	if (va > 0.0 && !unseen((VIEW_MATRIX * vec4(p, 1.0)).xyz, 1.5, PROJECTION_MATRIX)) {
 		vec3 rd = -normalize(to);
 		v_a = (lamps(p, rd) + bolt(p, rd, g_strike, cover, cover_at) + vec3(0.6, 0.7, 0.9) * g_strike.w * 0.08 + g_day.rgb * 1.6) * va;
 	}

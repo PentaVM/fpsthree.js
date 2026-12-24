@@ -643,9 +643,17 @@ func cpu() -> void:
 	G.held_back = true
 	for i in int(main.args.get("foes", "6")):
 		G.debug_spawn(P.global_position.x - 8.0 - 3.0 * i, P.global_position.z + (2.0 if i % 2 else -2.0))
+	if main.args.has("dead"): # (as many of the dead after him)
+		var o: Outbreak = G.undead
+		while main.site.places().is_empty():
+			await frames(10)
+		for i in int(main.args["dead"]):
+			var at: Vector3 = main.site.places()[i * 7 % main.site.places().size()]
+			o.debug_spawn(at, ["walker", "runner"][i % 2], String(Horde.NAMES[i % 7]))
 	await frames(30)
-	var parts := ["all", "enemies", "Player", "Game", "Hud", "Fx", "Props", "Doors", "Lamps", "Air", "Mirror", "Storm", "Assist", "Grenades", "Bullets", "Debris", "Sfx", "main"]
-	for k: String in parts:
+	var each := int(main.args.get("each", "60"))
+	var kept := {}
+	for k: String in ["all", "enemies", "Player", "Game", "Game/Outbreak", "Hud", "Fx", "Props", "Doors", "Lamps", "Air", "Mirror", "Storm", "Assist", "Grenades", "Bullets", "Debris", "Sfx", "main"]:
 		var off: Array[Node] = []
 		if k == "enemies":
 			for e in G.enemies:
@@ -653,21 +661,23 @@ func cpu() -> void:
 		elif k == "main":
 			main.set_process(false)
 		elif k != "all":
+			if not main.has_node(k):
+				continue
 			off.append(main.get_node(k))
 		for n in off:
+			kept[n] = n.process_mode
 			n.process_mode = Node.PROCESS_MODE_DISABLED
-		var p := 0.0
-		var f := 0.0
 		await frames(4)
-		var t0 := Time.get_ticks_usec()
-		for i in 60:
+		var took := PackedFloat32Array()
+		for i in each:
 			G.hp = G.full_hp
+			var t0 := Time.get_ticks_usec()
 			await get_tree().process_frame
-			p += Performance.get_monitor(Performance.TIME_PROCESS)
-			f += Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS)
-		say(k, "process %.2f ms  physics %.2f ms  whole frame %.2f ms" % [p / 60 * 1000, f / 60 * 1000, (Time.get_ticks_usec() - t0) / 60000.0])
+			took.append((Time.get_ticks_usec() - t0) / 1000.0)
+		took.sort()
+		say(k, "without it a frame takes %.2f ms (worst %.2f)" % [took[each / 2], took[each - 1]])
 		for n in off:
-			n.process_mode = Node.PROCESS_MODE_INHERIT
+			n.process_mode = kept[n]
 		main.set_process(true)
 
 ## What a fight costs: the frame at rest, with the dead on the ground (--dead=<n>), firing at the yard and
@@ -2563,3 +2573,273 @@ func addpacks() -> void:
 		if done or not "%" in what:
 			say(what, done))
 	now.call()
+
+## What each part of the picture takes of the card, standing still: each put away by itself. --at=x,z,yaw,y --only=
+func split() -> void:
+	var v: RID = main.get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(v, true)
+	var vp: Viewport = main.get_viewport()
+	var probes := G.site.find_children("*", "ReflectionProbe", false, false) if G.site else []
+	var lamps := G.site.find_children("*", "Light3D", false, false) if G.site else []
+	var show := func(a: Array, on: bool) -> void:
+		for n in a:
+			n.visible = on
+	var parts := {
+		"base": [func() -> void: pass, func() -> void: pass],
+		"lamps": [show.bind(lamps, false), show.bind(lamps, true)],
+		"lampshadows": [func() -> void: lamps.map(func(l: Light3D) -> void:
+			l.set_meta("sh", l.shadow_enabled)
+			l.shadow_enabled = false), func() -> void: lamps.map(func(l: Light3D) -> void: l.shadow_enabled = l.get_meta("sh"))],
+		"probes": [show.bind(probes, false), show.bind(probes, true)],
+		"torch": [func() -> void: G.beam.on = false, func() -> void: G.beam.on = true],
+		"torchshadow": [func() -> void: G.beam._light.shadow_enabled = false, func() -> void: G.beam._light.shadow_enabled = true],
+		"gun": [func() -> void: P.vm.visible = false, func() -> void: P.vm.visible = true],
+		"msaa": [func() -> void: vp.msaa_3d = Viewport.MSAA_DISABLED, func() -> void: vp.msaa_3d = Viewport.MSAA_4X],
+		"glow": [func() -> void: main.env.glow_enabled = false, func() -> void: main.env.glow_enabled = true],
+		"meter": [func() -> void: P.cam.compositor.compositor_effects[0].enabled = false, func() -> void: P.cam.compositor.compositor_effects[0].enabled = true],
+		"shading": [func() -> void: vp.debug_draw = Viewport.DEBUG_DRAW_UNSHADED, func() -> void: vp.debug_draw = Viewport.DEBUG_DRAW_DISABLED],
+		"map": [func() -> void: G.site.get_node("Still").visible = false, func() -> void: G.site.get_node("Still").visible = true],
+		"herds": [func() -> void: G.site.find_children("*", "MultiMeshInstance3D", true, false).map(func(h: Node3D) -> void: h.visible = false), func() -> void: G.site.find_children("*", "MultiMeshInstance3D", true, false).map(func(h: Node3D) -> void: h.visible = true)],
+		"all lights": [func() -> void:
+			show.call(lamps, false)
+			show.call(probes, false)
+			G.beam.on = false, func() -> void:
+			show.call(lamps, true)
+			show.call(probes, true)
+			G.beam.on = true],
+	}
+	G.held_back = true
+	await frames(int(main.args.get("first", "6")))
+	for k: String in (String(main.args["only"]).split(",") if main.args.has("only") else parts.keys()):
+		parts[k][0].call()
+		await frames(3)
+		var g := INF # (the least of some: what else the machine does only adds to it)
+		for i in int(main.args.get("each", "4")):
+			await frames(1)
+			g = minf(g, RenderingServer.viewport_get_measured_render_time_gpu(v))
+		var r := func(t: int, w: int) -> int: return RenderingServer.viewport_get_render_info(v, t, w)
+		say(k, "gpu %.0f ms" % g, "draws %d + %d" % [r.call(0, 2), r.call(1, 2)], "thousands of triangles %d + %d" % [r.call(0, 1) / 1000, r.call(1, 1) / 1000])
+		parts[k][1].call()
+
+## What the storm takes of the card: the port as it rains, then each part of it put away in turn, then dry.
+func wet() -> void:
+	G.held_back = true
+	var vps := [main.get_viewport().get_viewport_rid(), main.mirror.get_viewport_rid()]
+	for v: RID in vps:
+		RenderingServer.viewport_set_measure_render_time(v, true)
+	var rain: Node3D = main.get_node("Rain")
+	var layers := rain.find_children("*", "MultiMeshInstance3D", false, false)
+	var parts := {"all": [func() -> void: pass, func() -> void: pass],
+		"no mirror": [func() -> void: main.mirror.on(false), func() -> void: main.mirror.on(true)],
+		"no rain in the air": [func() -> void: rain.visible = false, func() -> void: rain.visible = true],
+		"no lens": [func() -> void: main._post_m.set_shader_parameter("wet", 0.0), func() -> void: main.wet_lens()],
+		"lightning": [func() -> void: main.storm._light.visible = true, func() -> void: main.storm._light.visible = false],
+		"dry": [func() -> void: Settings.put("weather", "seco"), func() -> void: Settings.put("weather", "lluvia")]}
+	for i in layers.size():
+		parts["no layer %d (%d)" % [i, layers[i].multimesh.instance_count]] = [func() -> void: layers[i].visible = false, func() -> void: layers[i].visible = true]
+	await frames(int(main.args.get("first", "8")))
+	for k: String in parts:
+		parts[k][0].call()
+		await frames(4)
+		var g := [INF, INF]
+		var t := INF
+		for i in int(main.args.get("each", "4")):
+			var t0 := Time.get_ticks_usec()
+			await frames(1)
+			t = minf(t, (Time.get_ticks_usec() - t0) / 1000.0)
+			for j in 2:
+				g[j] = minf(g[j], RenderingServer.viewport_get_measured_render_time_gpu(vps[j]))
+		var r := func(j: int, w: int) -> int: return RenderingServer.viewport_get_render_info(vps[j], 0, w)
+		say(k, "frame %.0f ms" % t, "picture %.0f, mirror %.0f" % g, "draws %d + %d" % [r.call(0, 2), r.call(1, 2)], "thousands of triangles %d + %d" % [r.call(0, 1) / 1000, r.call(1, 1) / 1000])
+		parts[k][1].call()
+
+## What it takes the processor to choose the cells of rain, and how many drops are then drawn.
+func cells() -> void:
+	await frames(5)
+	var rain: Rain = main.get_node("Rain")
+	rain.set_process(false)
+	for all in [false, true]:
+		for pitch: float in [0.0, -0.6, 0.6]:
+			var t := 0
+			var most := 0
+			var n := 0
+			for i in 60:
+				P.cam.global_basis = Basis.from_euler(Vector3(pitch, i * TAU / 60.0, 0))
+				rain._fov = 0.0
+				rain._all = not all
+				Lit._I._dark = not all
+				var t0 := Time.get_ticks_usec()
+				rain._process(0.0)
+				var u := Time.get_ticks_usec() - t0
+				t += u
+				most = maxi(most, u)
+				n += rain.shown
+			say("all" if all else "lit", pitch, "%.2f ms, %.2f at most" % [t / 60000.0, most / 1000.0], "%d drops" % (n / 60), rain.decks.map(func(d: Rain.Deck) -> int: return d.mm.visible_instance_count))
+
+## Pictures by the player's own eyes, gun in hand: --see="x,y,z, to x,y,z, light|laser|both|off; ..." --to=file
+func eyes() -> void:
+	await frames(6)
+	if main.args.has("side"): # (what hangs from the gun's side, of what it takes)
+		var id: String = G.gun["id"]
+		say("side", id, Mounts.choices(id, "side").map(func(c: Array) -> String: return c[0]))
+		Mounts.put(id, "side", main.args["side"])
+		await frames(4)
+	var k := 0
+	for t in String(main.args["see"]).split(";", false):
+		var w := t.split(",")
+		var c := Array(w.slice(0, 6)).map(func(x: String) -> float: return float(x))
+		var a := Vector3(c[0], c[1], c[2])
+		P.respawn(main.site.floor_at(a) if main.site else a, 0.0)
+		await frames(2)
+		var d := (Vector3(c[3], c[4], c[5]) - P.cam.global_position).normalized()
+		P.yaw = atan2(-d.x, -d.z)
+		P.pitch = asin(d.y)
+		var how := w[6].strip_edges() if w.size() > 6 else "light"
+		G.beam.on = how != "off"
+		G.beam.only = "" if how == "both" else how
+		main.hud.aim = w.size() > 7
+		await frames(int(main.args.get("n", "14")))
+		await RenderingServer.frame_post_draw
+		main.get_viewport().get_texture().get_image().save_png(String(main.args["to"]) + "_%d.png" % k)
+		say("eyes", "%d %s" % [k, how], "%.4f" % main.env.tonemap_exposure, main.meter.value, main._asked())
+		k += 1
+
+## The yard under a stroke of lightning that stays. --shot= --cam=
+func flash() -> void:
+	main.storm.still = true
+	await frames(6)
+	main.storm._dir = Vector3(0.5, 0.6, -0.6).normalized()
+	main.storm.held = 1.0
+	await frames(6)
+	await RenderingServer.frame_post_draw
+	main.get_viewport().get_texture().get_image().save_png(String(main.args["to"]))
+	say("flash", main.storm.power)
+
+## What the wet ground's mirror draws: each of the layers it sees by itself, and what in it is most.
+func mirrored() -> void:
+	G.held_back = true
+	var v: RID = main.mirror.get_viewport_rid()
+	var cam: Camera3D = main.mirror.cam
+	var mask := cam.cull_mask
+	await frames(8)
+	for b in 32:
+		if mask & (1 << b):
+			cam.cull_mask = 1 << b
+			await frames(3)
+			say("layer %d" % (b + 1), "draws %d, thousands of triangles %d" % [RenderingServer.viewport_get_render_info(v, 0, 2), RenderingServer.viewport_get_render_info(v, 0, 1) / 1000])
+	cam.cull_mask = mask
+	var by := {}
+	for g: Node in main.find_children("*", "GeometryInstance3D", true, false):
+		if g.is_visible_in_tree() and g.layers & mask and g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			var me: Mesh = g.multimesh.mesh if g is MultiMeshInstance3D else (g.mesh if g is MeshInstance3D else null)
+			var n := 0
+			if me:
+				for s in me.get_surface_count():
+					var d := RenderingServer.mesh_get_surface(me.get_rid(), s)
+					n += (d["index_count"] if d.get("index_count", 0) else d["vertex_count"]) / 3
+				if g is MultiMeshInstance3D:
+					n *= g.multimesh.instance_count
+			var k := String(main.get_path_to(g)).get_slice("/", 0)
+			if not by.has(k):
+				by[k] = [0, 0]
+			by[k][0] += 1
+			by[k][1] += n
+	say("all there is", by)
+
+## Can a soldier do with his body all that the player can: his speeds, his leap, his slide, down low, up onto
+## what the player stands on and down from it again.
+func peer() -> void:
+	await frames(20)
+	var p0 := P.global_position
+	var f := P.facing()
+	var r := Vector3(-f.z, 0, f.x)
+	var fresh := func(at: Vector3) -> Enemy:
+		for e in G.enemies:
+			if e.alive:
+				G.kill(e, Vector3.INF, Vector3.ZERO, false)
+		var e: Enemy = G.debug_spawn(at.x, at.z, at.y)
+		e.jump_cd = 99.0
+		e.slide_cd = 99.0
+		return e
+	say("speeds", "walk %.2f = %.2f, run %.2f = %.2f, crouched %.2f = %.2f, step %.2f = %.2f, climbs %.2f = %.2f, leap %.2f = %.2f" % [Enemy.WALK, Player.WALK, Enemy.RUN, Player.RUN, Enemy.CROUCH_WALK, Player.CROUCH_WALK, Enemy.STEP, Player.STEP, Enemy.VAULT, Player.REACH, Enemy.JUMP, Player.JUMP])
+	var e: Enemy = fresh.call(p0 + f * 9.0)
+	G.held_back = true
+	e.jump(r)
+	var most := 0.0
+	var a := e.global_position
+	for i in 60:
+		await frames(1)
+		most = maxf(most, e.global_position.y - a.y)
+		if i > 10 and e.is_on_floor():
+			say("leap", "%.2f m up, %.2f aside in %.2f s" % [most, (e.global_position - a).dot(r), i / 60.0])
+			break
+	for h: float in [1.2, 1.9]:
+		P.respawn(p0, P.yaw)
+		var b := _slab(p0 + f * 1.0, Vector3(3.4, h, 3.4))
+		await frames(4)
+		P.global_position = p0 + f * 1.0 + Vector3(0, h + 0.02, 0)
+		e = fresh.call(p0 + f * 10.0)
+		e.role = "rush"
+		e.last_seen = P.global_position
+		var up := -1.0
+		for i in 900:
+			await frames(1)
+			G.hp = G.full_hp
+			e.mag = 30
+			e.sees = false # (he is to come, not to stand off and fire)
+			e.see_t = 9.0
+			e.last_seen = P.global_position
+			e.last_seen_at = G.time
+			if up < 0.0 and e.global_position.y > p0.y + h - 0.1:
+				up = i / 60.0
+				break
+		var there := e.global_position
+		# and the player down again, on the far side
+		P.global_position = p0 - f * 6.0
+		var down := -1.0
+		for i in 600:
+			await frames(1)
+			G.hp = G.full_hp
+			e.sees = false
+			e.see_t = 9.0
+			e.last_seen = P.global_position
+			e.last_seen_at = G.time
+			if e.global_position.y < p0.y + 0.3:
+				down = i / 60.0
+				break
+		say("up onto %.1f m" % h, "in %.1f s, at %.2f; down again in %.1f s" % [up, there.y - p0.y, down], "hop %s %s %s" % [e.hop, e.up_there, e.mode])
+		b.queue_free()
+		await frames(3)
+	P.respawn(p0, P.yaw)
+	e = fresh.call(p0 + f * 14.0)
+	e.role = "rush"
+	for i in 90:
+		await frames(1)
+		e.sees = false
+		e.see_t = 9.0
+	var v := e.speed
+	a = e.global_position
+	e.slide()
+	var low := 9.0
+	for i in 52:
+		await frames(1)
+		low = minf(low, e._cap.height)
+	say("runs at %.2f" % v, "slides %.2f m, down to %.2f m" % [a.distance_to(e.global_position), low])
+	var jumps := 0
+	var slides := 0
+	var seen := {}
+	e.jump_cd = 0.0
+	e.slide_cd = 0.0
+	for i in 1800: # (and by himself, in half a minute under the player's gun)
+		await frames(1)
+		G.hp = G.full_hp
+		e.hp = 100.0
+		P.yaw = atan2(-(e.global_position.x - P.global_position.x), -(e.global_position.z - P.global_position.z))
+		if e._air > 0.12 and e._air < 0.15:
+			jumps += 1
+		if e.slid >= 0.0 and e.slid < 1.5 / 60.0:
+			slides += 1
+		seen[e.mode + (" sees" if e.sees else "") + (" run" if e.running else "")] = seen.get(e.mode + (" sees" if e.sees else "") + (" run" if e.running else ""), 0) + 1
+	var dd := P.global_position.distance_to(e.global_position)
+	say("at the end", "%.1f m off, in sights %s, on the floor %s, crouch %.1f, jump_cd %.1f" % [dd, e._in_sights(dd), e.is_on_floor(), e.crouch, e.jump_cd])
+	say("by himself in 30 s, %s" % e.role, "leaps %d slides %d" % [jumps, slides], seen)

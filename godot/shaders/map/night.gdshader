@@ -11,18 +11,17 @@ float h3(vec3 p) {
 	p += dot(p, p.yzx + 19.19);
 	return fract((p.x + p.y) * p.z);
 }
-float n3(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(mix(h3(i), h3(i + vec3(1, 0, 0)), f.x), mix(h3(i + vec3(0, 1, 0)), h3(i + vec3(1, 1, 0)), f.x), f.y),
-		mix(mix(h3(i + vec3(0, 0, 1)), h3(i + vec3(1, 0, 1)), f.x), mix(h3(i + vec3(0, 1, 1)), h3(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+// (how thick the clouds are, all round: tools/unreal/night.py)
+uniform sampler2D t_cloud : filter_linear, repeat_disable, hint_default_black;
+vec2 oct(vec3 d) {
+	d /= abs(d.x) + abs(d.y) + abs(d.z);
+	vec2 q = d.xz + sign(d.xz) * max(-d.y, 0.0);
+	return q * 0.5 + 0.5;
 }
 void sky() {
 	float y = max(EYEDIR.y, 0.0);
 	vec3 c = mix(low, top, pow(y, 0.45));
-	vec3 p = EYEDIR / max(EYEDIR.y + 0.25, 0.1) * 1.6;
-	float k = n3(p) * 0.5 + n3(p * 2.1 + 7.0) * 0.27 + n3(p * 4.3 + 3.0) * 0.15 + n3(p * 9.1) * 0.08;
+	float k = textureLod(t_cloud, oct(EYEDIR), 0.0).r;
 	float cloud = smoothstep(0.42, 0.72, k);
 	float d = dot(EYEDIR, moon_to);
 	c += moon * (0.05 * pow(max(d, 0.0), 24.0) * (0.5 + cloud) + 0.012 * pow(max(d, 0.0), 4.0) * cloud);

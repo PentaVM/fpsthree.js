@@ -11,12 +11,13 @@ const TO_SUN := Vector3(0.52, 0.60, -0.61)
 ## haze: the light of the air by day; sun: its strength; air: how much of the storm's haze hangs in it;
 ## grey: what the camera makes of the light it meters; lum: what it first takes that to be
 const KINDS := {
-	"noche lluvia": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.955, "air": 1.0, "curtain": 1.0, "gaps": 0.0, "grey": 0.03, "lum": -8.8},
-	"noche seco": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.0, "air": 0.42, "curtain": 0.0, "gaps": 1.0, "grey": 0.034, "lum": -9.0},
+	"noche lluvia": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.955, "air": 1.0, "curtain": 1.0, "gaps": 0.0, "grey": 0.0165, "lum": -8.8},
+	"noche seco": {"haze": Vector3.ZERO, "sun": 0.0, "wet": 0.0, "air": 0.42, "curtain": 0.0, "gaps": 1.0, "grey": 0.018, "lum": -9.0},
 	"dia lluvia": {"haze": Vector3(0.056, 0.062, 0.067), "sun": 0.0, "wet": 0.955, "air": 1.15, "curtain": 1.0, "gaps": 0.0, "grey": 0.11, "lum": -7.0},
 	"dia seco": {"haze": Vector3(0.085, 0.1, 0.115), "sun": 1.0, "wet": 0.0, "air": 0.14, "curtain": 0.0, "gaps": 0.0, "grey": 0.115, "lum": -6.3},
 }
 
+static var I: Weather
 var main: Node3D
 var now := {}
 var day := false
@@ -24,6 +25,7 @@ var wet := true
 var _sun: DirectionalLight3D
 
 func setup(m: Node3D) -> void:
+	I = self
 	main = m
 	_sun = DirectionalLight3D.new()
 	_sun.light_color = Color(1.0, 0.95, 0.86)
@@ -68,6 +70,7 @@ func apply() -> void:
 	RenderingServer.global_shader_parameter_set("g_wet", now["wet"])
 	_sun.visible = now["sun"] > 0.0 and not main.args.has("nosun")
 	main.game.lamps.burn(not day)
+	main.env.ambient_light_energy = float(main.args.get("amb", "1.0")) * (1.0 if day else 0.5) # (a night's own light is next to none: what is lit there is by its floods)
 	main.storm.wet = wet
 	main.game.beam.wet = wet
 	Sfx.I.rain = wet
@@ -86,6 +89,5 @@ func apply() -> void:
 	if rain:
 		rain.visible = wet
 		rain.process_mode = Node.PROCESS_MODE_INHERIT if wet else Node.PROCESS_MODE_DISABLED
-		rain.rings.render_target_update_mode = SubViewport.UPDATE_ALWAYS if wet else SubViewport.UPDATE_DISABLED
 	main.wet_lens()
 	main.lum(now["lum"])

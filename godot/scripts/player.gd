@@ -114,7 +114,7 @@ func rigs(host: Node3D) -> void:
 	cam.near = 0.04
 	cam.far = 900.0
 	cam.fov = 62.0
-	cam.cull_mask = 0x1FFFFF & ~(1 << 10 | Floods.MIRRORED) # (layer 11: only the mirror sees)
+	cam.cull_mask = 0x1FFFFF & ~(1 << 10 | Floods.MIRRORED | Floods.PROXY) # (only the mirror sees those)
 	host.add_child(cam)
 	cam.current = true
 	vm = ViewModel.new()

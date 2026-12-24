@@ -12,6 +12,7 @@ var time := 0.0
 var swell := 1.0
 var power := 0.0
 var still := false # (checks: no lightning)
+var held := 0.0 # (checks: a stroke that stays)
 var wet := true # it rains (weather.gd)
 var calm := 0.45 # the wind's swell when it does not
 var _next := 2.5
@@ -34,8 +35,10 @@ func setup(g: Game, e: Environment) -> void:
 	Weigh.add(_light)
 	_light.shadow_enabled = true
 	_light.shadow_caster_mask = Weather.CASTERS
-	_light.directional_shadow_max_distance = 90.0
-	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+	# (it is there for a twentieth of a second at a time: one map of all that is near, where there were
+	# four, each with the whole yard drawn into it, just when the picture is brightest)
+	_light.directional_shadow_max_distance = 60.0
+	_light.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 	_light.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	_light.visible = false
 	add_child(_light)
@@ -113,7 +116,9 @@ func _process(dt: float) -> void:
 		var u: float = time - _at - s[0]
 		if u >= 0.0 and u < 0.6:
 			power = maxf(power, s[1] * exp(-u * 22.0))
-	if power < 0.004:
+	if held > 0.0:
+		power = held
+	if power < 0.012:
 		power = 0.0
 	RenderingServer.global_shader_parameter_set("g_strike", Vector4(_dir.x, _dir.y, _dir.z, power))
 	_light.visible = power > 0.0

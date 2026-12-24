@@ -3,8 +3,8 @@
 // (its height, its grime, and two stains laid by the world and not by the piece).
 uniform sampler2D t_b1 : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_n1 : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D t_o1 : filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D t_mask : filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D t_o1 : filter_linear_mipmap, repeat_enable;
+uniform sampler2D t_mask : filter_linear_mipmap, repeat_enable;
 uniform vec4 tint2 : source_color = vec4(1.0);
 uniform vec4 tint_worn : source_color = vec4(1.0);
 uniform vec4 dirt_c : source_color;
@@ -41,10 +41,19 @@ void fragment() {
 		g = max(g, clamp((laid * 2.0 - 1.0 + cut_at(texture(t_mask, w * paint.z).a, vec4(paint.xy, 0.0, 1.0)) + paint.w * laid), 0.0, 1.0) * step(0.004, laid));
 	}
 	g = clamp(g, 0.0, 1.0);
-	vec4 o1 = texture(t_o1, UV);
-	vec3 c = mix(texture(t_b, UV).rgb * mix(tint.rgb, tint2.rgb, o.a), texture(t_b1, UV).rgb * tint_worn.rgb, g);
-	vec3 n = normalize(mix(relief(t_n, UV, 1.0), relief(t_n1, UV, 1.0), g));
-	vec3 m = mix(o.rgb, o1.rgb, g);
+	vec2 dx = dFdx(UV), dy = dFdy(UV);
+	vec3 c = vec3(0.0), n = vec3(0.0), m = vec3(0.0);
+	if (g < 1.0) {
+		c = textureGrad(t_b, UV, dx, dy).rgb * mix(tint.rgb, tint2.rgb, o.a) * (1.0 - g);
+		n = relief_at(t_n, UV, dx, dy, 1.0) * (1.0 - g);
+		m = o.rgb * (1.0 - g);
+	}
+	if (g > 0.0) {
+		c += textureGrad(t_b1, UV, dx, dy).rgb * tint_worn.rgb * g;
+		n += relief_at(t_n1, UV, dx, dy, 1.0) * g;
+		m += textureGrad(t_o1, UV, dx, dy).rgb * g;
+	}
+	n = normalize(n);
 	if (soil.z > 0.0) {
 		float s = clamp((texture(t_mask, w * soil.z).b - 0.5) * soil.y + soil.x, 0.0, 1.0);
 		if (soil.w > 0.0) s *= 1.0 - cut_at(q.r, vec4(soilh.xy, 0.0, 1.0));
@@ -57,6 +66,11 @@ void fragment() {
 	ROUGHNESS = clamp(m.y * orm.y, 0.06, 1.0);
 	METALLIC = m.z;
 	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
+	vec3 face = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
 	NORMAL = nv;
-	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * nv);
+	vec3 from = vec3(0.0);
+	vec3 wn = mat3(INV_VIEW_MATRIX) * nv;
+	IRRADIANCE = LIT(wn, face, from);
+	vec3 off = shine(IRRADIANCE.rgb, from, wn, face, mat3(INV_VIEW_MATRIX) * VIEW, ROUGHNESS, mix(vec3(0.04), ALBEDO, METALLIC));
+	EMISSION = off;
 }

@@ -14,5 +14,6 @@ void fragment() {
 	ALPHA = clamp(mix(alpha * 0.35, 0.85, max(max(crack, dirt * 0.5), edge * 0.6)), 0.0, 1.0);
 	ROUGHNESS = mix(rough, 0.6, max(crack, dirt));
 	SPECULAR = 0.6;
-	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL);
+	vec3 from = vec3(0.0);
+	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL, mat3(INV_VIEW_MATRIX) * NORMAL, from);
 }

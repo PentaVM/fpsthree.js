@@ -7,5 +7,6 @@ void fragment() {
 	ALPHA = b.a;
 	ROUGHNESS = o.g;
 	METALLIC = o.b;
-	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL);
+	vec3 from = vec3(0.0);
+	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL, mat3(INV_VIEW_MATRIX) * NORMAL, from);
 }

@@ -2,7 +2,7 @@
 // Written as the engine's own ambient light, so what lies on them (blood, holes) and the corners' shade hold.
 uniform sampler2D t_b : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D t_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
-uniform sampler2D t_o : filter_linear_mipmap_anisotropic, repeat_enable; // occlusion, roughness, metal, height
+uniform sampler2D t_o : filter_linear_mipmap, repeat_enable; // occlusion, roughness, metal, height
 uniform vec4 adj = vec4(1.0); // brightness, saturation
 uniform vec4 tint : source_color = vec4(1.0);
 uniform vec4 orm = vec4(1.0); // how much of each; w the relief
@@ -16,6 +16,8 @@ uniform vec3 l_moon = vec3(0.0); // what the moon sends, and where it is: its sh
 uniform vec3 l_moon_to = vec3(0.0, 1.0, 0.0);
 varying vec2 v_uv3;
 varying flat float v_layer;
+varying float v_fine; // 0: one texel is the light of the whole piece, all round
+varying float v_room; // how much of its light the place is shown at
 varying vec3 v_at; // in the world
 #ifdef HERD
 varying vec3 v_own; // the light of its place, and its lean
@@ -44,8 +46,10 @@ void vertex() {
 #else
 	v_uv3 = CUSTOM0.xy;
 	v_layer = CUSTOM0.z;
+	v_fine = CUSTOM0.w;
 #endif
 	v_at = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_room = rooms(v_at);
 }
 
 vec3 own(vec3 c, vec4 a) {
@@ -55,12 +59,19 @@ vec3 relief(sampler2D t, vec2 uv, float k) {
 	vec2 n = (texture(t, uv).rg * 2.0 - 1.0) * k;
 	return vec3(n, sqrt(max(1.0 - dot(n, n), 0.0)));
 }
+// the same where the screen's own steps cannot be told (within a branch): dx, dy of the uv
+vec3 relief_at(sampler2D t, vec2 uv, vec2 dx, vec2 dy, float k) {
+	vec2 n = (textureGrad(t, uv, dx, dy).rg * 2.0 - 1.0) * k;
+	return vec3(n, sqrt(max(1.0 - dot(n, n), 0.0)));
+}
 // which of two surfaces is on top: `paint` how much of it was laid, `h` how high the under one stands there
 float over(float paint, float h, float sharp) {
 	return clamp(mix(-sharp, sharp + 1.0, clamp(h - 1.0 + paint * 2.0, 0.0, 1.0)), 0.0, 1.0);
 }
-// the baked light at a point, for a normal in the world
-vec3 baked(vec2 uv2, vec3 n) {
+// the baked light (and that of the lamps: tools/unreal/lamps.py) at a point, for a normal in the world and that of the face it is the relief of
+// (from: where most of it comes from, as long as all of it comes from there: for shine below)
+vec3 baked(vec2 uv2, vec3 n, vec3 face, out vec3 from) {
+	from = vec3(0.0);
 #ifdef HERD
 	float d = dot(v_lean, n);
 #ifdef CLOTH
@@ -68,22 +79,40 @@ vec3 baked(vec2 uv2, vec3 n) {
 #else
 	d = max(1.0 + d, 0.0);
 #endif
-	return v_own * d * (l_gain * rooms(v_at) * g_pre) + l_least * g_pre;
+	return v_own * d * (l_gain * g_pre) + l_least * g_pre;
 #else
 	if (v_layer < -0.5) return l_least * g_pre;
 	vec3 at = vec3(uv2, floor(v_layer + 0.5));
 	vec4 l = texture(l_lean, at);
-	vec3 c = texture(l_rgb, at).rgb * max(dot((l.xyz - 0.5) * 1.2, n) + 0.282, 0.0);
-	float seen = clamp(l.a * 20.0 - 9.5, 0.0, 1.0);
-	c += l_moon * (seen * seen * max(dot(n, l_moon_to), 0.0));
-	return c * (l_gain * rooms(v_at) * g_pre) + l_least * g_pre;
+	from = (l.xyz - 0.50196) * 6.0;
+	vec3 c = texture(l_rgb, at).rgb * max(dot(from, n - face * v_fine) + 1.0, 0.0);
+	if (l_moon.z > 0.0) {
+		float seen = clamp(l.a * 20.0 - 9.5, 0.0, 1.0);
+		c += l_moon * (seen * seen * max(dot(n, l_moon_to), 0.0) * v_room);
+	}
+	return c * (l_gain * g_pre) + l_least * g_pre;
 #endif
 }
-// for the engine: what was baked, or (on doors: they move) nothing, and it takes that of the air
+// what a lamp gives back off what is smooth, by the light baked there and where it comes from
+vec3 shine(vec3 lit, vec3 from, vec3 n, vec3 face, vec3 eye, float rough, vec3 f0) {
+	float len = length(from);
+	float some = smoothstep(0.45, 0.95, dot(from, face)) * step(0.5, len);
+	if (some <= 0.0 || rough > 0.75) return vec3(0.0);
+	vec3 l = from / len;
+	vec3 h = normalize(l + eye);
+	float a = max(rough * rough, 0.06), nl = max(dot(n, l), 0.0), nv = max(dot(n, eye), 0.05), nh = max(dot(n, h), 0.0);
+	float d = nh * nh * (a * a - 1.0) + 1.0;
+	float x = 1.0 - max(dot(l, h), 0.0);
+	float x2 = x * x;
+	// (its strength by what the face gets of it, of which `lit` is that of the relief)
+	float g = a * a / (d * d) * 0.5 / max(mix(2.0 * nl * nv, nl + nv, a), 0.02) * some * (1.0 - smoothstep(0.6, 0.75, rough));
+	return lit * (f0 + (1.0 - f0) * (x2 * x2 * x)) * min(g, 12.0);
+}
+// for the engine: what was baked; doors, that move, have with them what falls on each side of them
 #ifdef HERD
-#define LIT(n) vec4(baked(UV2, n), 1.0)
+#define LIT(n, face, from) vec4(baked(UV2, n, face, from), 1.0)
 #else
-#define LIT(n) (v_layer < -1.5 ? vec4(0.0) : vec4(baked(UV2, n), 1.0))
+#define LIT(n, face, from) (v_layer < -1.5 ? vec4(vec3(v_uv3, v_fine) * (l_gain * g_pre) + l_least * g_pre, 1.0) : vec4(baked(UV2, n, face, from), 1.0))
 #endif
 // leaves so small that they thin out by distance are kept as thick as they are
 float thick(sampler2D t, vec2 uv, float a) {

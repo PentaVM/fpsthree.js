@@ -19,9 +19,8 @@ varying vec3 vWp;
 #define TT_F(q) texture(grain_tex, (q) / 64.0)
 #define TT_N(q) texture(grain_tex, (q) / 256.0)
 vec2 flipv(vec2 u) { return vec2(u.x, 1.0 - u.y); }
-uniform sampler2D rings : filter_linear, repeat_enable, hint_default_black; // ten cells of them (rings.gdshader)
-// (on a dry day nobody draws them, and what lies in their texture then is anything at all)
-vec2 tt_ring(vec2 p) { return g_wet > 0.0 ? textureLod(rings, p / 10.0, 0.0).rg : vec2(0.0); }
+global uniform sampler3D g_rings : filter_linear, repeat_enable; // ten cells of them, all they do in a round of time (tools/bake_rain.gd)
+vec2 tt_ring(vec2 p) { return g_wet > 0.0 ? textureLod(g_rings, vec3(p / 10.0, TIME * 1.3), 0.0).rg * 2.0 - 1.0 : vec2(0.0); }
 vec2 tt_ripples(vec2 p) { return (tt_ring(p) + tt_ring(p * 1.7 + 7.3)) * 0.5; }
 
 // painted markings: lane edges, centre dashes, bay slots and the aisle box

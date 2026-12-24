@@ -9,6 +9,7 @@ const FIRST := 21 # of the ten bits, one each
 const PLAIN := 1 << 5 # a followed thing's render layer in place of 1
 const HELD := 1 << 6 # and of 16, what the eye alone sees
 const MIRRORED := 1 << 7 # and of 1 << 10, what the wet ground alone sees
+const PROXY := 1 << 3 # the yard as the wet ground sees it (tools/bake_mirror.gd): it sums the floods itself
 const ALL := 0x3FF << FIRST
 const EVERY := 6 # frames
 
@@ -38,7 +39,7 @@ func setup(world: Node3D) -> void:
 		if l is SpotLight3D:
 			_turn.append((l as SpotLight3D).global_transform.orthonormalized().affine_inverse())
 			_k.append(Vector2(tan(deg_to_rad(l.spot_angle)), l.spot_range))
-			l.light_cull_mask &= ~(PLAIN | HELD | MIRRORED)
+			l.light_cull_mask &= ~(PLAIN | HELD | MIRRORED | PROXY)
 			l.shadow_caster_mask = (l.shadow_caster_mask & ~(PLAIN | HELD | MIRRORED)) | 1 << (FIRST + i)
 			i += 1
 	_n = roundi(sqrt(_far.size() / float(i)))

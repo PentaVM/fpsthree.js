@@ -3,25 +3,42 @@ extends SubViewport
 ## at the main camera's reflection in the ground plane. The ground shader
 ## projects each point through this camera to find what it reflects, then
 ## smears it into the long vertical streaks wet tarmac makes of lights.
+## All it shows is seen through that: a tenth of the picture's height and more, stirred by the rain.
+## So it is drawn at half the width and height, its far things in few triangles, and the yard in a
+## form of its own that has no more to it than comes through (tools/bake_mirror.gd).
 
 var cam: Camera3D
 var ground: ShaderMaterial
 var scale_k := 1.0
 
-func setup(ground_mat: ShaderMaterial, k: float, e: Environment) -> void:
-	ground = ground_mat
+func setup(world: Node3D, k: float, e: Environment) -> void:
+	ground = world.ground_mat
 	scale_k = k
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	msaa_3d = Viewport.MSAA_DISABLED
+	mesh_lod_threshold = 3.0
 	use_taa = false
 	use_hdr_2d = true # what it shows is light, not a picture
 	positional_shadow_atlas_size = 0
 	cam = Camera3D.new()
 	# the ground and the sea (layer 2) stay out; the player's body, which his own eyes do not see (layer 11), is in
-	cam.cull_mask = 1 | (1 << 10) | (1 << 20) | Floods.PLAIN | Floods.MIRRORED # (the yard's still pieces: tools/lit.gd)
+	cam.cull_mask = 1 | (1 << 10) | Floods.PROXY | Floods.PLAIN | Floods.MIRRORED
 	cam.environment = e
 	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(cam)
+	# the yard's still pieces, as it needs them (tools/bake_mirror.gd)
+	var yard: Node3D = preload("res://world/mirror.scn").instantiate()
+	add_child(yard)
+	var letters: Texture2D = null # (the lines' names on the containers' sides)
+	for g in world.get_children():
+		if g is MultiMeshInstance3D and g.material_override is ShaderMaterial and g.material_override.get_shader_parameter("atlas"):
+			letters = g.material_override.get_shader_parameter("atlas")
+			break
+	for g: GeometryInstance3D in yard.get_children():
+		if not g.material_override.has_meta("fed"):
+			g.material_override.set_meta("fed", true)
+			g.material_override.set_shader_parameter("atlas", letters)
+			Lit.feed(g.material_override)
 	ground.set_shader_parameter("mirror_tex", get_texture())
 
 ## Off: a dry yard gives nothing back, and nothing is drawn for it.

@@ -19,40 +19,7 @@ global uniform vec4 g_day;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
-// Water on the glass in front of the lens, far out of focus: soft beads that bend and blur
-// what is behind them, runs that streak down. xy: refraction, z: bead, w: run.
-vec4 water(vec2 uv, float aspect, float t) {
-	vec4 acc = vec4(0.0);
-	for (int layer = 0; layer < 2; layer++) {
-		float sc = layer == 0 ? 3.2 : 6.5;
-		vec2 p = uv * vec2(aspect, 1.0) * sc;
-		vec2 cell = floor(p);
-		for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-			vec2 c = cell + vec2(float(i), float(j));
-			vec2 h = tt_hash22(c + float(layer) * 31.0);
-			float rate = 0.08 + h.y * 0.12;
-			float gen = floor(t * rate + h.x);
-			float life = fract(t * rate + h.x);
-			vec2 h2 = tt_hash22(c * 1.37 + gen * 7.1);
-			float present = step(mix(0.86, 0.55, uv.y), h2.x);
-			if (present < 0.5) continue;
-			float r = (0.06 + h2.y * h2.y * h2.y * h2.y * 0.16) * (layer == 0 ? 1.0 : 0.6) * smoothstep(0.0, 0.2, life);
-			vec2 center = c + 0.15 + h2 * 0.7;
-			float runs = step(0.6, h2.y);
-			center.y -= runs * life * life * 3.0;
-			vec2 d = p - center;
-			d.y *= mix(1.0, 0.6, runs * smoothstep(0.2, 0.6, life));
-			float rr = length(d) / max(r, 1e-3);
-			float m = (1.0 - smoothstep(0.05, 1.0, rr)) * (1.0 - smoothstep(0.8, 1.0, life));
-			if (m > acc.z) acc.xyz = vec3(-d / sc / vec2(aspect, 1.0) * 1.4, m);
-		}
-	}
-	float lane = floor(uv.x * 9.0);
-	float lh = tt_hash12(vec2(lane, floor(t * 0.07 + tt_hash12(vec2(lane, 3.0)))));
-	float xr = (lane + 0.5 + (lh - 0.5) * 0.6) / 9.0 + sin(uv.y * 14.0 + lh * 20.0) * 0.004;
-	acc.w = (1.0 - smoothstep(0.0, 0.006, abs(uv.x - xr))) * step(0.72, lh) * smoothstep(1.0, 0.3, uv.y + lh * 0.5);
-	return acc;
-}
+uniform sampler2D water : filter_linear, repeat_disable, hint_default_black; // (lens.gdshader)
 
 vec3 see(vec2 uv, float lod) { return textureLod(screen, uv, lod).rgb; }
 
@@ -72,12 +39,9 @@ void fragment() {
 	float film = 0.0;
 	if (wet > 0.0) {
 		vec2 up = vec2(uv.x, 1.0 - uv.y);
-		w = water(up, aspect, TIME);
-		w.y = -w.y;
-		w *= min(1.0, wet * 1.6);
+		w = textureLod(water, uv, 0.0);
 		film = min(1.0, wet * 2.0) * 0.3 * smoothstep(0.45, 0.8, tt_noise(up * vec2(3.0, 2.0) + vec2(0.0, TIME * 0.05)));
-		vec2 bend = w.xy * w.z * w.z + (vec2(tt_noise(up * 5.0 + TIME * 0.3), tt_noise(up * 5.0 + 5.0 - TIME * 0.3)) - 0.5) * 0.0018 * film;
-		bend.x += sin(uv.y * 80.0 + TIME) * 0.0015 * w.w;
+		vec2 bend = w.xy + (vec2(tt_noise(up * 5.0 + TIME * 0.3), tt_noise(up * 5.0 + 5.0 - TIME * 0.3)) - 0.5) * 0.0018 * film;
 		uv += bend;
 	}
 	// the glass spreads the colours a little toward the edges

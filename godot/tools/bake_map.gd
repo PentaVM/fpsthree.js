@@ -1,13 +1,12 @@
 extends SceneTree
 ## A migrated map (tools/unreal/maps.py) as a scene the game opens as it is: meshes with the
 ## engine's compressed vertices and its levels of detail, the light baked for them, solids for those
-## who walk and for what flies, the ways through it, its lamps.
-##   godot --headless --path godot -s tools/bake_map.gd -- <folder of map.json> <id>
+## who walk and for what flies, the ways through it.
+##   godot --path godot -s tools/bake_map.gd -- <folder of map.json> <id>      (not --headless: see air)
 
 var J: Dictionary
 var B: PackedByteArray
 var K := 80.0 # their light in the units of the game's own lamps and flashes: as bright by its own camera as those by the yard's
-const ENERGY := 80.0 / PI # of a lamp in candela
 
 func f32(at: int, n: int) -> PackedFloat32Array:
 	return B.slice(at, at + n * 4).to_float32_array()
@@ -20,8 +19,8 @@ func v2(at: int, n: int) -> PackedVector2Array:
 
 func _initialize() -> void:
 	var a := OS.get_cmdline_user_args()
-	J = JSON.parse_string(FileAccess.get_file_as_string(a[0] + "/map.json"))
-	B = FileAccess.get_file_as_bytes(a[0] + "/map.bin")
+	J = JSON.parse_string(FileAccess.get_file_as_string(a[0] + "/lit.json")) # (maps.py, and the lamps' light laid into it by lamps.py)
+	B = FileAccess.get_file_as_bytes(a[0] + "/lit.bin")
 	var id: String = a[1]
 	var dir := "res://maps/%s/" % id
 	var t0 := Time.get_ticks_msec()
@@ -60,14 +59,33 @@ func _initialize() -> void:
 	for c in J["chunks"]:
 		var mi := MeshInstance3D.new()
 		mi.mesh = mesh(c)
-		mi.name = "%s_%d_%d_%d" % [c["mat"], c["cell"][0], c["cell"][1], c["cell"][2]]
+		mi.name = "%s_%d_%d_%d_%d" % [c["mat"], c["cell"][0], c["cell"][1], c["cell"][2], still.get_child_count()]
+		if c.get("opens", false):
+			mi.set_meta("opens", true)
 		mi.set_surface_override_material(0, mats[c["mat"]])
 		var kind: String = J["mats"][c["mat"]]["kind"]
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if c["shadow"] and not kind in ["glass", "glow", "alpha"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if c.get("cast", c["shadow"] and not kind in ["glass", "glow", "alpha"]) else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mi.lod_bias = 0.6 # (told in metres, how far they stray: within a pixel)
 		still.add_child(mi)
 		tri += c["ni"] / 3
 	say.call("%d pieces, %d triangles" % [still.get_child_count(), tri])
+	# ---- what throws the shadows, joined and a few millimetres from what is seen (site.gd _shades: the near ones)
+	var shades := Node3D.new()
+	shades.name = "Shades"
+	w.add_child(shades)
+	var black := []
+	for two in 2:
+		var m := StandardMaterial3D.new()
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED if two else BaseMaterial3D.CULL_BACK
+		black.append(m)
+	for c in J.get("shades", []):
+		var mi := MeshInstance3D.new()
+		mi.mesh = places(ImporterMesh.new(), c["dark"], black[1 if c["two"] else 0])
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		mi.lod_bias = 0.6
+		shades.add_child(mi)
 	# ---- what is solid
 	var walk := body("Walls", Phys.HULL)
 	w.add_child(walk)
@@ -151,6 +169,7 @@ func _initialize() -> void:
 			pl.append(many(d, mats_of))
 		for d in J["herds"]:
 			still.add_child(herd(d, pl[d["mesh"]]))
+		w.set_meta("leaves", thickets(J["herds"], pl))
 		say.call("%d herds" % J["herds"].size())
 		var dr := Node3D.new()
 		dr.name = "Doors"
@@ -168,9 +187,6 @@ func _initialize() -> void:
 			mi.mesh = many(d, mats_of, "", leaves)
 			q.add_child(mi)
 		say.call("%d doors" % J["doors"].size())
-	# ---- its lamps
-	for d in J["lights"]:
-		lamp(w, d)
 	# ---- the light in the air, for what moves
 	var g := LightmapGI.new()
 	g.name = "Air"
@@ -183,9 +199,12 @@ func _initialize() -> void:
 	w.set_meta("id", id)
 	if J.has("moon"):
 		w.set_meta("moon", vec(J["moon"]["to"]))
+		var sky := FileAccess.get_file_as_bytes(a[0] + "/night.bin") # (night.py)
+		w.set_meta("clouds", ImageTexture.create_from_image(Image.create_from_data(1024, 1024, false, Image.FORMAT_RH, sky)))
 	var A: Dictionary = J["air"]
 	var ax: Array = A["ax"].map(func(q: Array) -> PackedFloat32Array: return PackedFloat32Array(q))
 	var corner := func(e: int) -> Vector3: return Vector3(ax[0][e], ax[1][e], ax[2][e])
+	w.set_meta("lit", true) # (its lamps' light is in what is baked: tools/unreal/lamps.py)
 	w.set_meta("box", AABB(corner.call(0), corner.call(-1) - corner.call(0)))
 	var N: int = ax[0].size() * ax[1].size() * ax[2].size()
 	var amb := PackedVector3Array()
@@ -337,7 +356,8 @@ func arrays(c: Dictionary) -> Array:
 		uv2[i] = Vector2(l[i * 3], l[i * 3 + 1])
 		cu.encode_half(i * 8, u3[i].x)
 		cu.encode_half(i * 8 + 2, u3[i].y)
-		cu.encode_half(i * 8 + 4, l[i * 3 + 2])
+		cu.encode_half(i * 8 + 4, floorf(l[i * 3 + 2]))
+		cu.encode_half(i * 8 + 6, 0.0 if l[i * 3 + 2] - floorf(l[i * 3 + 2]) > 0.1 else 1.0) # (one texel for all of a piece)
 		col[i] = Color8(cb[i * 4], cb[i * 4 + 1], cb[i * 4 + 2], cb[i * 4 + 3])
 		painted = painted or cb.decode_u32(i * 4) != 0xFFFFFFFF
 	arr[Mesh.ARRAY_TEX_UV2] = uv2
@@ -351,31 +371,96 @@ func mesh(c: Dictionary) -> Mesh:
 	var arr := arrays(c)
 	var flags := Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)
 	var im := ImporterMesh.new()
-	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, null, "", flags)
-	im.generate_lods(25.0, 0.0, [])
-	return im.get_mesh()
+	im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], far(c), null, "", flags)
+	return with_dark(im, [c])
+
+## Its triangles for farther off (tools/unreal/thin.py), by how far each strays from it.
+func far(c: Dictionary) -> Dictionary:
+	var o := {}
+	for l: Array in c.get("far", []):
+		o[float(l[0])] = B.slice(l[1], l[1] + int(l[2]) * 4).to_int32_array()
+	return o
+
+## What throws its shadow (and is drawn before the picture, for its depth): its places alone.
+func with_dark(im: ImporterMesh, secs: Array) -> ArrayMesh:
+	var m := im.get_mesh()
+	if secs.any(func(c: Dictionary) -> bool: return not c.has("dark")):
+		return m
+	var s := ImporterMesh.new()
+	for c: Dictionary in secs:
+		places(s, c["dark"])
+	m.shadow_mesh = s.get_mesh()
+	return m
+
+func places(s: ImporterMesh, d: Dictionary, m: Material = null) -> ArrayMesh:
+	var arr := []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = v3(d["v"], d["nv"])
+	arr[Mesh.ARRAY_INDEX] = B.slice(d["i"], d["i"] + int(d["ni"]) * 4).to_int32_array()
+	s.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], far(d), m, "", Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+	return s.get_mesh() if m else null
 
 ## One thing of several materials, to be there many times (how: what its shaders are told).
 func many(d: Dictionary, of: Callable, how := "HERD", done := {}) -> Mesh:
-	var key := str(d["secs"].map(func(s: Dictionary) -> Array: return [s["mat"], s["nv"], s["ni"]])) + how
+	var key := str(d["secs"].map(func(s: Dictionary) -> Array: return [s["mat"], s["nv"], s["ni"]])) + how + (String(d["name"]) if how != "HERD" else "")
 	if done.has(key):
 		return done[key]
 	var im := ImporterMesh.new()
 	for c: Dictionary in d["secs"]:
 		var arr := arrays(c)
-		if how != "HERD": # (it moves: its light is that of the air, by a layer of no light)
+		if how != "HERD": # (it moves: it has with it what falls on either side of it, shut: lamps.py leaves)
 			var cu: PackedByteArray = arr[Mesh.ARRAY_CUSTOM0]
+			var no: PackedVector3Array = arr[Mesh.ARRAY_NORMAL]
+			var at: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+			var thin := int(d["thin"])
+			var wide := 2 - thin
+			var mid := (float(d["lo"][thin]) + float(d["hi"][thin])) * 0.5
 			for i in cu.size() / 8:
+				var n := no[i]
+				var s: Array = d["side"][1 if (n[thin] if absf(n[thin]) > 0.2 else at[i][thin] - mid) > 0.0 else 0]
+				# (its hands turn with its face: lamps.py)
+				var hand: float = n[wide] * (1.0 if s == d["side"][1] else -1.0)
+				var l := vec(s[0]) * n[thin] * n[thin] + vec(s[1 if n.y > 0.0 else 2]) * n.y * n.y + vec(s[3 if hand > 0.0 else 4]) * hand * hand
+				cu.encode_half(i * 8, l.x)
+				cu.encode_half(i * 8 + 2, l.y)
 				cu.encode_half(i * 8 + 4, -2.0)
+				cu.encode_half(i * 8 + 6, l.z)
 			arr[Mesh.ARRAY_CUSTOM0] = cu
 		if how == "HERD":
 			arr[Mesh.ARRAY_CUSTOM0] = null
 			arr[Mesh.ARRAY_TEX_UV2] = null
 			arr[Mesh.ARRAY_COLOR] = null
-		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], {}, of.call(c["mat"], how), c["mat"], Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (0 if how == "HERD" else (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)))
-	im.generate_lods(25.0, 0.0, [])
-	done[key] = im.get_mesh()
+		im.add_surface(Mesh.PRIMITIVE_TRIANGLES, arr, [], far(c), of.call(c["mat"], how), c["mat"], Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (0 if how == "HERD" else (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT)))
+	done[key] = with_dark(im, d["secs"])
 	return done[key]
+
+## Where there are leaves within a man's reach, by half metres: nothing solid is there, but a torch
+## that shines on them is as near to something as to a wall (beam.gd).
+func thickets(herds: Array, pl: Array) -> PackedVector3Array:
+	var of := {}
+	var all := {}
+	for d in herds:
+		var m: Mesh = pl[d["mesh"]]
+		if m.get_aabb().size.y < 0.5:
+			continue
+		if not of.has(m):
+			var some := {}
+			for i in m.get_surface_count():
+				if (m.surface_get_material(i) as ShaderMaterial).shader.code.contains("#define CUT"):
+					for v: Vector3 in m.surface_get_arrays(i)[Mesh.ARRAY_VERTEX]:
+						some[(v / 0.25).round()] = true
+			of[m] = some.keys()
+		var x := f32(d["x"], d["n"] * 12)
+		for i in int(d["n"]):
+			var k := i * 12
+			var foot := x[k + 7]
+			for v: Vector3 in of[m]:
+				v *= 0.25
+				var y := x[k + 4] * v.x + x[k + 5] * v.y + x[k + 6] * v.z
+				if y > 0.4 and y < 3.5:
+					all[(Vector3(x[k] * v.x + x[k + 1] * v.y + x[k + 2] * v.z + x[k + 3], y + foot, x[k + 8] * v.x + x[k + 9] * v.y + x[k + 10] * v.z + x[k + 11]) / 0.5).floor()] = true
+	print("leaves: ", all.size())
+	return PackedVector3Array(all.keys())
 
 func herd(d: Dictionary, m: Mesh) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
@@ -398,6 +483,7 @@ func herd(d: Dictionary, m: Mesh) -> MultiMeshInstance3D:
 	mi.multimesh = mm
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if d["shadow"] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+	mi.lod_bias = 0.6
 	return mi
 
 func pic(p: Variant) -> Texture2D:
@@ -474,6 +560,10 @@ func material(d: Dictionary, how := "") -> Material:
 	for k: Array in [["adj", "adj"], ["orm", "orm"], ["orm1", "ormB"], ["orm2", "ormC"], ["blend1", "blendB"], ["blend2", "blendC"]]:
 		if d.has(k[1]):
 			put.call(k[0], v4.call(d[k[1]]))
+	# (what brought no map of its own for it is no metal: as such it would be black)
+	if kind in ["layers", "blend"] and not d.get("o") is String:
+		var w: Vector4 = v4.call(d.get("orm", [1.0, 1.0, 1.0, 1.0]))
+		put.call("orm", Vector4(w.x, w.y * 0.8, 0.0, w.w))
 	for k: Array in [["tint", "tint"], ["tint2", "tint2"], ["glow_tint", "glow_tint"], ["tint_worn", "tintB"], ["dirt_c", "dirt_c"], ["color", "color"]]:
 		if d.has(k[1]) and kind != "flat":
 			put.call(k[0], col.call(d[k[1]]))
@@ -490,58 +580,6 @@ func material(d: Dictionary, how := "") -> Material:
 			put.call(k, float(d[k]))
 	put.call("l_gain", K)
 	return m
-
-## What a lamp of so many kelvin shines (Planck's curve, fitted; linear).
-func warm(k: float) -> Vector3:
-	var t := k / 100.0
-	var c := Vector3(1, 1, 1)
-	c.x = 1.0 if t <= 66 else clampf(1.292936 * pow(t - 60, -0.1332047592), 0, 1)
-	c.y = clampf(0.39008157 * log(t) - 0.63184144, 0, 1) if t <= 66 else clampf(1.12989086 * pow(t - 60, -0.0755148492), 0, 1)
-	c.z = 1.0 if t >= 66 else (0.0 if t <= 19 else clampf(0.54320678 * log(t - 10) - 1.19625408, 0, 1))
-	return Vector3(pow(c.x, 2.2), pow(c.y, 2.2), pow(c.z, 2.2))
-
-func lamp(w: Node3D, d: Dictionary) -> void:
-	if d["mobility"] == "Static" or float(d["power"]) <= 0.0: # (all of it is in the bake)
-		return
-	var c := Color8(d["color"][0], d["color"][1], d["color"][2]).srgb_to_linear()
-	if d["kelvin"] > 0:
-		var k := warm(d["kelvin"])
-		c = Color(c.r * k.x, c.g * k.y, c.b * k.z)
-	var l: Light3D
-	var p: float = d["power"]
-	match d["kind"]:
-		"rect":
-			var r := AreaLight3D.new()
-			r.area_size = Vector2(d["size"][0], d["size"][1])
-			r.area_range = d["reach"]
-			r.area_attenuation = 2.0
-			r.area_normalize_energy = true
-			l = r
-			l.light_energy = p * ENERGY
-		"point":
-			var o := OmniLight3D.new()
-			o.omni_range = d["reach"]
-			o.omni_attenuation = 2.0
-			l = o
-			l.light_energy = p * ENERGY
-			if not d["falloff"]: # (as bright near as far, to where it ends)
-				o.omni_attenuation = 0.0
-		"spot":
-			var s := SpotLight3D.new()
-			s.spot_range = d["reach"]
-			s.spot_attenuation = 2.0
-			s.spot_angle = d["cone"][1]
-			l = s
-			l.light_energy = p * ENERGY
-		_:
-			return
-	l.light_color = c.linear_to_srgb()
-	l.shadow_enabled = d["shadows"]
-	l.light_bake_mode = Light3D.BAKE_DISABLED
-	l.name = "Lamp"
-	w.add_child(l, true)
-	var to := vec(d["to"])
-	l.look_at_from_position(vec(d["at"]), vec(d["at"]) + to, Vector3.UP if absf(to.y) < 0.99 else vec(d["up"]))
 
 ## The light in the air on a grid, as the engine's captures want it: corners, five tetrahedra a
 ## cell, and the planes that find which one a point is in.
@@ -615,6 +653,9 @@ func air(d: Dictionary) -> LightmapGIData:
 			out[o + q] = N - 1 - x if x >= 0 else x
 	var g := LightmapGIData.new()
 	g.set("probe_data", {"bounds": AABB(lo, hi - lo), "points": pts, "tetrahedra": tet, "bsp": out, "sh": sh, "interior": true, "baked_exposure": 1.0})
+	if (g.get("probe_data")["sh"] as PackedColorArray).is_empty(): # (it is the renderer that keeps them: with --headless nothing that moves would have any light)
+		push_error("no probes were kept: bake with a renderer")
+		OS.kill(OS.get_process_id())
 	print("air: ", pts.size(), " corners ", tet.size() / 4, " tetrahedra ", N, " planes")
 	return g
 

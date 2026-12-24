@@ -52,6 +52,22 @@ func setup(world: Node3D) -> void:
 		_tell(m)
 	_process(0.0)
 
+## Something shines that is none of the floods.
+static func flares() -> bool:
+	return is_instance_valid(_I) and not _I._dark
+
+## Which floods' beams come within r metres of c: a bit each (drops.gdshaderinc lamps_of).
+static func reach(c: Vector3, r: float) -> int:
+	var got := 0
+	if is_instance_valid(_I):
+		for i in _I._spots.size():
+			var l := _I._spots[i]
+			var v := c - l.global_position
+			var d := v.length()
+			if d < r or (d < l.spot_range + r and (-l.global_basis.z).angle_to(v) < deg_to_rad(l.spot_angle) + asin(r / d)):
+				got |= 1 << i
+	return got
+
 func _process(_dt: float) -> void:
 	var now := PackedFloat32Array()
 	for i in _spots.size():

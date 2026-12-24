@@ -27,6 +27,7 @@ var _lum := INF # the light the camera's exposure has settled on (log2)
 var assist: Assist
 var bench: Bench
 var _post_m: ShaderMaterial
+var _lens: SubViewport
 var _ran := 0.0
 var _plain := false # (lookdev)
 var _proven := false
@@ -108,7 +109,7 @@ func _ready() -> void:
 		mirror = preload("res://scripts/mirror.gd").new()
 		mirror.name = "Mirror"
 		add_child(mirror)
-		mirror.setup(world.ground_mat, 1.0, mirror_env) # the wet ground's reflection at full resolution
+		mirror.setup(world, float(args.get("mirror", "0.5")), mirror_env)
 		if args.has("nomirror"):
 			world.ground_mat.set_shader_parameter("mirror_on", 0.0)
 	print("world ready in ", Time.get_ticks_msec() - t0, " ms")
@@ -228,6 +229,8 @@ func _options() -> void:
 		get_viewport().debug_draw = int(args["draw"]) as Viewport.DebugDraw
 	if args.has("nohud"):
 		hud.visible = false
+	if args.has("notorch"):
+		game.beam.on = false
 	for n in String(args.get("hide", "")).split(",", false):
 		for c in find_children(n, "", true, false):
 			(c as Node3D).process_mode = Node.PROCESS_MODE_DISABLED
@@ -293,7 +296,7 @@ func shot(path: String) -> void:
 			await get_tree().process_frame
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(path.replace(".png", "_%d.png" % (k + 1)))
-		print("SHOT %d at %d ms, meter %.2f exposure %.4f" % [k + 1, Time.get_ticks_msec(), meter.value, env.tonemap_exposure])
+		print("SHOT %d at %d ms, meter %.2f exposure %.4f" % [k + 1, Time.get_ticks_msec(), meter.value, env.tonemap_exposure], _asked())
 	if args.has("mirrorshot"):
 		var mi: Image = mirror.get_texture().get_image()
 		mi.convert(Image.FORMAT_RGBF) # (light, not a picture: as it is, in floats)
@@ -304,6 +307,14 @@ func shot(path: String) -> void:
 	print("SHOT ", path, " ", RenderingServer.get_video_adapter_name(), " ", RenderingServer.get_current_rendering_method())
 	get_tree().quit()
 	OS.kill(OS.get_process_id())  # lavapipe can hang tearing down
+
+## What the last picture asked of the card.
+func _asked() -> String:
+	var v := get_viewport().get_viewport_rid()
+	var o := ""
+	for t in [[" seen", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE], [" shadows", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]]:
+		o += "%s %d draws %d k triangles" % [t[0], RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1000]
+	return o
 
 var _weighed := false
 var pre := 0.0 # what the light is written times (0: as it is)
@@ -388,8 +399,9 @@ func _indoors() -> void:
 	if site.kind.has("night"): # (open to the sky)
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/map/night.gdshader")
-		m.set_shader_parameter("gain", 80.0)
+		m.set_shader_parameter("gain", 80.0 * float(site.kind["night"]))
 		m.set_shader_parameter("moon_to", site.get_meta("moon", Vector3.UP))
+		m.set_shader_parameter("t_cloud", site.get_meta("clouds", null))
 		env.sky = Sky.new()
 		env.sky.sky_material = m
 		env.sky.radiance_size = Sky.RADIANCE_SIZE_32
@@ -443,6 +455,8 @@ func _scale() -> void:
 	get_viewport().scaling_3d_scale = r
 
 func _process(dt: float) -> void:
+	if _lens.get_meta("on", false) and Engine.get_process_frames() % 2 == 0: # (it creeps: every other frame will do)
+		_lens.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_govern(dt)
 	if args.has("trace"):
 		print("frame %d at %d ms" % [Engine.get_process_frames(), Time.get_ticks_msec()])
@@ -535,7 +549,13 @@ func lum_now() -> void:
 		_lum = meter.value
 
 func wet_lens() -> void:
-	_post_m.set_shader_parameter("wet", Settings.v["wetLens"] if weather.wet else 0.0)
+	var k: float = Settings.v["wetLens"] if weather.wet else 0.0
+	_post_m.set_shader_parameter("wet", k)
+	var m: ShaderMaterial = _lens.get_child(0).material
+	m.set_shader_parameter("wet", k)
+	var vs := Vector2(get_window().size)
+	m.set_shader_parameter("aspect", vs.x / maxf(vs.y, 1.0))
+	_lens.set_meta("on", k > 0.0)
 
 # ------------------------------------------------------------------- the picture
 func _post() -> void:
@@ -552,6 +572,23 @@ func _post() -> void:
 	l.add_child(r)
 	if args.has("nopost"):
 		l.visible = false
+	# the water on the lens: drawn apart and small (lens.gdshader)
+	_lens = SubViewport.new()
+	_lens.name = "Lens"
+	_lens.size = Vector2i(640, 320)
+	_lens.disable_3d = true
+	_lens.use_hdr_2d = true
+	_lens.transparent_bg = true
+	_lens.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var g := ColorRect.new()
+	g.size = _lens.size
+	var gm := ShaderMaterial.new()
+	gm.shader = preload("res://shaders/lens.gdshader")
+	g.material = gm
+	_lens.add_child(g)
+	add_child(_lens)
+	_post_m.set_shader_parameter("water", _lens.get_texture())
+	get_window().size_changed.connect(wet_lens)
 
 func _sky_lights() -> void:
 	for e: Environment in [env, mirror_env]:

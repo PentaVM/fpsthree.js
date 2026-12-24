@@ -67,6 +67,10 @@ g_full={
 "type": "float",
 "value": 2.0
 }
+g_rings={
+"type": "sampler3D",
+"value": "res://world/rings.res"
+}
 g_open={
 "type": "sampler3D",
 "value": "res://world/open.res"

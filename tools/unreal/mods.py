@@ -92,6 +92,13 @@ MAGS = {
 FLIP = np.array([-1.0, 1.0, -1.0])  # the AK's space to the game's
 
 
+def own_middle():
+    """Where the AK's own magazine has its middle, in the game's space (its node in ak105.glb)."""
+    b = open(os.path.join(guns.ROOT, "ak105.glb"), "rb").read()
+    j = json.loads(b[20 : 20 + int.from_bytes(b[12:16], "little")])
+    return np.array(next(n for n in j["nodes"] if n.get("name") == "mag")["translation"])
+
+
 def exports(src):
     """What each asset names (uex exports): the textures of a material."""
     imp, cur = {}, None
@@ -264,8 +271,8 @@ def main(src, only):
             allv = np.concatenate([p[2][np.unique(p[5])] for p in M.prims])
             lo, hi = allv.min(0), allv.max(0)
             o = {"grip": np.array([0, RAIL, (lo[2] + hi[2]) / 2]), "muzzle": THREAD}.get(slot, np.array([0, BORE, TRIG]))
-            if slot == "mag":
-                o = o - MAGAZINE
+            if slot == "mag":  # (about the middle of its own, by which the game holds it: it only takes its mesh from this)
+                o = o - MAGAZINE + own_middle() * FLIP
             G = {}
             for m, b, v, n, uv, f in M.prims:  # ("tube": what an AR has of its own)
                 G.setdefault("tube" if m == "SAG_Buffertube" else slot, []).append((m, (v - o) * FLIP, n * FLIP, uv, f))

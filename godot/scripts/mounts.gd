@@ -31,8 +31,9 @@ const AK_GRIP := Vector3(0.0, 0.0, -0.270)
 # where another stock goes, from where the AK-105 has it: on an AR's own tube, without the AK's
 const STOCKS := {"ak105": Vector3.ZERO, "l119a2": Vector3(0, 0.0013, -0.057), "urgi": Vector3(0, 0.0021, -0.059)}
 # where a muzzle device screws on, once the gun's own is off; on the rest it goes over what they have
-const THREADS := {"ak105": Vector3(0, 0.0035, -0.4249), "urgi": Vector3(0, -0.0016, -0.4716)}
+const THREADS := {"ar15": Vector3(0, 0, -0.497), "ak105": Vector3(0, 0.0035, -0.4249), "urgi": Vector3(0, -0.0016, -0.4716)}
 const OVER := 0.026
+const LOW := {"ak105": [-0.14, 0.0471]} # from there on back its rail runs lower: [z, y]
 const OWN_BRAKE := {"ak105": 0.88} # (what its own does: gone with it)
 const ASIDE := -1.95 # a magnifier swung out of the way, about its hinge
 
@@ -251,9 +252,12 @@ static func worth(id: String) -> Dictionary:
 static func _tilt(k: float) -> Basis:
 	return Basis(Vector3.RIGHT, -atan(k)) # (a line that falls ahead, y growing with z)
 
-static func _rail(id: String, z: float) -> Transform3D:
+static func _rail(id: String, z: float, sight := "") -> Transform3D:
 	var t: Dictionary = M[id]["top"]
-	return Transform3D(_tilt(t["slope"]), Vector3(0, float(t["y"]) + float(t["slope"]) * (z - float(t["at"])), z))
+	var y: float = t["y"]
+	if sight != "" and LOW.has(id) and z - _foot(sight) > LOW[id][0] - 0.012: # (all of it on that)
+		y = LOW[id][1]
+	return Transform3D(_tilt(t["slope"]), Vector3(0, y + float(t["slope"]) * (z - float(t["at"])), z))
 
 ## Does the unit it wears stand on the rail ahead of the sight, out of its line? (else on the gun's side)
 static func over(id: String, f: Dictionary) -> bool:
@@ -352,7 +356,7 @@ static func line(id: String, f: Dictionary) -> Dictionary:
 			slope = (float(e[1][1]) - float(e[0][1])) / (float(e[1][0]) - float(e[0][0]))
 			dist = maxf(0.075, (_eye_z(id) - p.z) * s)
 		"scope":
-			var t := _rail(id, z)
+			var t := _rail(id, z, f["sight"])
 			p = t * (R["ocular"] - SCOPE_FOOT)
 			slope = M[id]["top"]["slope"]
 			dist = ViewModel.EYE_RELIEF * s
@@ -361,13 +365,13 @@ static func line(id: String, f: Dictionary) -> Dictionary:
 			var x := mod(f, "sight")
 			slope = M[id]["top"]["slope"]
 			o["scope"] = x.has("mag") and f["up"]
-			p = _rail(id, z) * Weapons.v3(x["ocular"] if o["scope"] else x["at"])
+			p = _rail(id, z, f["sight"]) * Weapons.v3(x["ocular"] if o["scope"] else x["at"])
 			dist = ViewModel.EYE_RELIEF * s if o["scope"] else (_eye_z(id) - p.z) * s
 		_:
 			if M[id].has("micro"):
 				p = Vector3(0, float(M[id]["micro"]["y"]) + 0.017, M[id]["micro"]["z"])
 			else:
-				p = _rail(id, z) * ((HOLO_GLASS - HOLO_FOOT) * HOLO_SIZE if f["sight"] == "holo" else Vector3(0, LINE, 0))
+				p = _rail(id, z, f["sight"]) * ((HOLO_GLASS - HOLO_FOOT) * HOLO_SIZE if f["sight"] == "holo" else Vector3(0, LINE, 0))
 				slope = M[id]["top"]["slope"]
 			dist = (_eye_z(id) - p.z) * s
 	if o["scope"]:
@@ -582,7 +586,7 @@ static func dress(p: Dictionary, done := Callable()) -> bool:
 			fresh += p["on"].get(s, [])
 	if was.get("mag", "own") != f["mag"]:
 		_magazine(p, f)
-	if was.get("finish", "own") != f["finish"]:
+	if was.get("finish", "own") != f["finish"] or (f["finish"] != "own" and was.get("mag", "own") != f["mag"]):
 		_finish(p, f["finish"])
 	if done.is_valid():
 		for n: Node3D in fresh:
@@ -595,6 +599,8 @@ static func _magazine(p: Dictionary, f: Dictionary) -> void:
 	if not p.has("mag0"):
 		p["mag0"] = mi.mesh
 	var own: bool = f["mag"] == "own"
+	for i in mi.get_surface_override_material_count(): # (the other's pictures would stay on this one)
+		mi.set_surface_override_material(i, null)
 	mi.mesh = p["mag0"] if own else (_model(f["mag"], false).find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
 	Looks.gun(mi, p["camo"], p["held"])
 	for c in mi.get_children():
@@ -655,24 +661,24 @@ static func _sight(p: Dictionary, f: Dictionary, m: Dictionary) -> void:
 			if m.has("micro"):
 				t = Transform3D(Basis.IDENTITY, Vector3(0, m["micro"]["y"], m["micro"]["z"]))
 			else:
-				t = _rail(id, z)
+				t = _rail(id, z, f["sight"])
 				_add(p, "sight", "micro_mount", t)
 				t = t * Transform3D(Basis.IDENTITY, Vector3(0, 0.02, 0))
 			var o := _add(p, "sight", "micro", t, p["slide"] if m.has("micro") else null)
 			_glass(p, "sight", "dot", Optics.mark(o, Vector2(0.0110, 0.0093), Vector3(0, 0.017, -0.0092), 1, 2.08, 1))
 		"tube":
-			var o := _add(p, "sight", "tube", _rail(id, z))
+			var o := _add(p, "sight", "tube", _rail(id, z, f["sight"]))
 			_glass(p, "sight", "dot", Optics.mark(o, Vector2.ONE * 0.0174, Vector3(0, LINE, -0.0262), 3, 0.27))
 		"holo":
-			var o := _add(p, "sight", "holo", _rail(id, z).scaled_local(Vector3.ONE * HOLO_SIZE))
+			var o := _add(p, "sight", "holo", _rail(id, z, f["sight"]).scaled_local(Vector3.ONE * HOLO_SIZE))
 			_glass(p, "sight", "holo", Optics.mark(o, HOLO_WINDOW * 0.5, HOLO_GLASS - HOLO_FOOT + Vector3(0, 0, 0.0004), 1, 1.25))
 		"scope":
-			var o := _add(p, "sight", "scope", _rail(id, z))
+			var o := _add(p, "sight", "scope", _rail(id, z, f["sight"]))
 			for g: Array in Optics.telescope(o, -SCOPE_FOOT):
 				_glass(p, "sight", g[0], g[1])
 		_:
 			var x := mod(f, "sight")
-			var t := _rail(id, z)
+			var t := _rail(id, z, f["sight"])
 			var o := _add(p, "sight", f["sight"], t)
 			var glass := o
 			if x.has("hinge"):

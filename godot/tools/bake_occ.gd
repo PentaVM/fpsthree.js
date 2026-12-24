@@ -18,10 +18,12 @@ func _init() -> void:
 		same.clear()
 		var w: Node = load(MAPS[m][0]).instantiate()
 		var left := {}
-		for n: Node in w.find_children("*", "GeometryInstance3D", true, false):
+		# (what throws the shadows is all that is solid, joined, in the largest faces there are: tools/unreal/thin.py)
+		var from: Node = w.get_node("Shades") if w.has_node("Shades") else w
+		for n: Node in from.find_children("*", "GeometryInstance3D", true, false):
 			var g := n as GeometryInstance3D
 			var me: Mesh = g.mesh if g is MeshInstance3D else (g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else null)
-			if not me or (g is MeshInstance3D and g.skin) or not g.visible or g.transparency > 0.0:
+			if not me or (g is MeshInstance3D and g.skin) or not g.visible or g.transparency > 0.0 or (from == w and g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY):
 				continue
 			var base := _whole(g, w)
 			var ts: Array[Transform3D] = []
@@ -94,7 +96,7 @@ func _add(a: Array, ts: Array[Transform3D]) -> void:
 		var q := v[ix[i + 1]]
 		var r := v[ix[i + 2]]
 		var far := maxf(p.distance_squared_to(q), maxf(q.distance_squared_to(r), r.distance_squared_to(p)))
-		if far * top * top < 0.81 or (q - p).cross(r - p).length() * 0.5 * top * top < 0.02:
+		if far * top * top < 0.36 or (q - p).cross(r - p).length() * 0.5 * top * top < 0.012:
 			continue
 		big.append(p)
 		big.append(q)
