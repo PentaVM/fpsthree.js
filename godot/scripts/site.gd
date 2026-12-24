@@ -8,12 +8,40 @@ extends Node3D
 ## ev: its middle, how far it may open and close from there, the light (log2) at which it does neither, how
 ## much of a difference it follows, and (the lighter renderer) how far above it the light is written
 ## night: how bright its sky is, of what it was made with
+## day: what is otherwise by day (tools/unreal/day.py), where a map is open to the sky
 ## rooms, dim: boxes lit by lamps (x z, half sizes, top) and how many stops less they are shown at
 const KINDS := {
 	"hospital": {"name": "Hospital Old Wenderley", "what": "Un psiquiátrico abandonado de dos plantas, casi a oscuras", "file": "res://maps/hospital/map.scn", "ev": [-2.6, 0.8, 1.6, -4.2], "sky": Color(0, 0, 0), "least": Color(0.01, 0.012, 0.014), "sound": "in"},
 	"forest": {"name": "Casa del bosque", "what": "Una casa de dos plantas entre abetos, de noche, con luz en las ventanas", "file": "res://maps/forest/map.scn", "ev": [-5.0, 0.5, 2.2, -1.0, 0.35, 1.6], "dim": 3.6,
-		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.002, 0.0026, 0.0032), "sound": "out", "night": 0.16, "fog": [Color(0.0017, 0.0024, 0.0032), 0.012]},
+		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.002, 0.0026, 0.0032), "sound": "out", "night": 0.16, "fog": [Color(0.0017, 0.0024, 0.0032), 0.012],
+		"day": {"what": "Una casa de dos plantas entre abetos, una mañana de sol, con las lámparas de dentro encendidas", "ev": [-7.0, 1.4, 1.2, 3.2, 0.5, 1.6], "dim": 0.0, "least": Color(0.02, 0.022, 0.024), "sun": 1.0, "fog": [Color(0.5, 0.62, 0.76), 0.6]}},
 }
+
+## The map as it is at the hour chosen.
+static func at_hour(id: String) -> Dictionary:
+	var k: Dictionary = KINDS[id].duplicate()
+	if by_day(id):
+		k.merge(k["day"], true)
+		k.erase("night")
+	k.erase("day")
+	return k
+
+static func by_day(id: String) -> bool:
+	return KINDS.has(id) and KINDS[id].has("day") and Settings.v.get("hour", "noche") == "dia" and ResourceLoader.exists("res://maps/%s/day.res" % id)
+
+## The files its light is in (boot.gd reads them with the rest).
+static func sheets(id: String) -> Array[String]:
+	var o: Array[String] = []
+	if not KINDS.has(id):
+		return o
+	if by_day(id):
+		o.append("res://maps/%s/day.res" % id)
+	for k in ["rgb", "lean"]:
+		var i := 0
+		while ResourceLoader.exists("res://maps/%s/%s_%s_%d.res" % [id, "day" if by_day(id) else "light", k, i]):
+			o.append("res://maps/%s/%s_%s_%d.res" % [id, "day" if by_day(id) else "light", k, i])
+			i += 1
+	return o
 
 static func file_of(place: String) -> String:
 	return KINDS[place]["file"] if KINDS.has(place) else "res://world/world.scn"
@@ -35,14 +63,18 @@ var _ax: Array = [] # the places along each way at which the air's light is know
 var _air := PackedVector3Array()
 
 func prepare() -> void:
-	kind = KINDS[get_meta("id")]
+	kind = at_hour(get_meta("id"))
+	var day: Resource = load("res://maps/%s/day.res" % get_meta("id")) if by_day(get_meta("id")) else null
+	set_meta("day", day != null)
 	get_tree().node_added.connect(_joins) # (whatever comes to be here takes its light from the air)
 	box = get_meta("box")
 	for f in get_meta("foes"):
 		foes.append(Vector3(f[0], f[1], f[2]))
 	var a: Dictionary = get_meta("air")
 	_ax = a["ax"]
-	_air = a["l"]
+	_air = day.get_meta("air") if day else a["l"]
+	if day:
+		_dawn(day)
 	var dim: Color = kind["least"]
 	_sh(func(sh: PackedColorArray) -> void:
 		for i in range(0, sh.size(), 9):
@@ -54,9 +86,10 @@ func prepare() -> void:
 	var s: Array = get_meta("start")[0]
 	spawn = {"pos": floor_at(Vector3(s[0], s[1], s[2])), "yaw": float(s[3])}
 	var maps := {}
-	for k: String in get_meta("light"):
+	var sheets_of: Dictionary = day.get_meta("light") if day else get_meta("light")
+	for k: String in sheets_of:
 		var im: Array[Image] = []
-		im.assign(get_meta("light")[k])
+		im.assign((sheets_of[k] as Array).map(func(i: Variant) -> Image: return i if i is Image else load(i)))
 		if not im.is_empty():
 			maps[k] = Texture2DArray.new()
 			(maps[k] as Texture2DArray).create_from_images(im)
@@ -73,6 +106,8 @@ func prepare() -> void:
 			if m and not done.has(m):
 				done[m] = true
 				m.set_shader_parameter("l_least", Vector3(dim.r, dim.g, dim.b))
+				if day:
+					m.set_shader_parameter("l_moon", day.get_meta("sun"))
 				if kind.has("dim"):
 					m.set_shader_parameter("l_dim", kind["dim"])
 					m.set_shader_parameter("l_box", kind["rooms"].map(func(b: Array) -> Vector4: return Vector4(b[0], b[1], b[2], b[3])))
@@ -81,6 +116,61 @@ func prepare() -> void:
 					m.set_shader_parameter("l_" + k, maps[k])
 	_shades()
 	_mirrors()
+
+## By day: the light that what moves takes from the air, that of the plants, and that of the doors (as bake_map.gd has it).
+func _dawn(day: Resource) -> void:
+	var g: LightmapGIData = (get_node("Air") as LightmapGI).light_data
+	var d: Dictionary = g.get("probe_data")
+	d["sh"] = day.get_meta("sh")
+	g.set("probe_data", d)
+	var hs: Array = day.get_meta("herds")
+	var k := 0
+	for n in get_node("Still").get_children():
+		var mi := n as MultiMeshInstance3D
+		if mi == null or k >= hs.size():
+			continue
+		var b := mi.multimesh.buffer
+		var foot: PackedFloat32Array = hs[k][0]
+		var top: PackedFloat32Array = hs[k][1]
+		k += 1
+		if foot.size() != mi.multimesh.instance_count * 4:
+			push_error("the day's plants are not these")
+			break
+		for i in mi.multimesh.instance_count:
+			for j in 4:
+				b[i * 20 + 12 + j] = top[i * 4 + j]
+				b[i * 20 + 16 + j] = foot[i * 4 + j]
+		mi.multimesh.buffer = b
+	if not has_node("Doors"):
+		return
+	k = 0
+	for q in get_node("Doors").get_children():
+		_door(q.get_node("Leaf"), q.get_meta("lo"), q.get_meta("hi"), day.get_meta("doors")[k])
+		k += 1
+
+func _door(leaf: MeshInstance3D, lo: Vector3, hi: Vector3, side: Array) -> void:
+	var thin := 0 if hi.x - lo.x < hi.z - lo.z else 2
+	var wide := 2 - thin
+	var mid := (lo[thin] + hi[thin]) * 0.5
+	var v := func(a: Array) -> Vector3: return Vector3(a[0], a[1], a[2])
+	var m := ArrayMesh.new()
+	for s in leaf.mesh.get_surface_count():
+		var a := leaf.mesh.surface_get_arrays(s)
+		var no: PackedVector3Array = a[Mesh.ARRAY_NORMAL]
+		var at: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+		var cu: PackedByteArray = a[Mesh.ARRAY_CUSTOM0]
+		for i in at.size():
+			var n := no[i]
+			var f: Array = side[1 if (n[thin] if absf(n[thin]) > 0.2 else at[i][thin] - mid) > 0.0 else 0]
+			var hand: float = n[wide] * (1.0 if f == side[1] else -1.0)
+			var l: Vector3 = v.call(f[0]) * n[thin] * n[thin] + v.call(f[1 if n.y > 0.0 else 2]) * n.y * n.y + v.call(f[3 if hand > 0.0 else 4]) * hand * hand
+			cu.encode_half(i * 8, l.x)
+			cu.encode_half(i * 8 + 2, l.y)
+			cu.encode_half(i * 8 + 6, l.z)
+		a[Mesh.ARRAY_CUSTOM0] = cu
+		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, a, [], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | (Mesh.ARRAY_CUSTOM_RGBA_HALF << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT))
+		m.surface_set_material(s, leaf.mesh.surface_get_material(s))
+	leaf.mesh = m
 
 ## What throws a shadow, near enough for it to be seen: the light that throws them is by the eye, and what is far
 ## hides its own from it. Of what is of leaves the engine draws each again with its picture: those nearer still.
@@ -98,8 +188,37 @@ func _shades() -> void:
 		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
 			_cast.append([g, g.global_transform * g.get_aabb(), LEAVES, true])
 
+## By day whoever moves stands in the way of a sun that is baked: the eight nearest, told to the ground.
+func _men(p: Vector3) -> void:
+	var g := (get_parent().get("game") as Game) if get_parent() else null
+	if g == null:
+		return
+	var who: Array[Node3D] = []
+	for e: Node3D in g.enemies:
+		if is_instance_valid(e) and e.is_inside_tree() and e.global_position.distance_squared_to(p) < 1600.0:
+			who.append(e)
+	who.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_squared_to(p) < b.global_position.distance_squared_to(p))
+	who.push_front(g.player)
+	for k in 2:
+		var x := Vector4.ZERO
+		var y := Vector4.ONE * -1e6
+		var z := Vector4.ZERO
+		var h := Vector4.ONE
+		for i in 4:
+			var j := k * 4 + i
+			if j < who.size():
+				var at := who[j].get_global_transform_interpolated().origin
+				var low: bool = who[j].get("dead") == true
+				x[i] = at.x
+				y[i] = at.y
+				z[i] = at.z
+				h[i] = 0.35 if low else 1.8 - 0.6 * float(who[j].get("crouch") if who[j].get("crouch") != null else 0.0)
+		RenderingServer.global_shader_parameter_set("g_men" if k == 0 else "g_men_too", Projection(x, y, z, h))
+
 func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
+	if cam and get_meta("day", false):
+		_men(cam.global_position)
 	if cam == null or _cast.is_empty():
 		return
 	var p := cam.global_position

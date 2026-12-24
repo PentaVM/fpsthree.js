@@ -296,6 +296,8 @@ func can_see(e: Enemy, dist: float) -> bool:
 	# the dark and the rain hide him past the working floods' reach, unless he has just fired or it lightens
 	var lit := lamps.light_at(player.global_position) if not site else clampf(site.light_at(b).get_luminance() * 0.6, 0.0, 1.0)
 	var see := ((9.0 if site else 24.0) + 28.0 * lit) * (1.0 - 0.18 * player.crouch) * (1.2 - 0.2 * storm if not site else 1.0)
+	if site and site.get_meta("day", false): # (in the sun, as far as the trees let him)
+		see = maxf(see, lerpf(26.0, 62.0, lit) * (1.0 - 0.18 * player.crouch))
 	if beam.shows() and (lamps.on or site): # (a light of one's own at night)
 		see = maxf(see, 62.0)
 	if dist > see and time - _last_shot > 1.2 and flash < 0.25:

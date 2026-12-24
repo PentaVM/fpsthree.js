@@ -88,7 +88,7 @@ const WHAT := {
 	"mode": "Contra quién y con qué reglas. Se aplica al empezar en el mapa.",
 	"level": "Puntería, daño y número de enemigos, y lo que tardas en recuperarte.",
 	"life": "Los puntos de vida con los que empiezas. Más vida aguanta más impactos en cualquier modo.",
-	"hour": "De noche hay focos, linterna y poca vista; de día, sol y te ven de lejos. En el hospital siempre es de noche.",
+	"hour": "De noche hay focos, linterna y poca vista; de día, sol y te ven de lejos. La casa del bosque vuelve a empezar al cambiarla; el hospital está siempre a oscuras.",
 	"weather": "Con tormenta hay lluvia, truenos, suelo mojado y menos vista. Despejado también es lo más ligero.",
 	"quality": "«Alta» y «Ultra» dibujan el mismo juego con dos motores. En el móvil «Alta» va mucho más rápido; «Ultra» es el de PC. Entra al reiniciar.",
 	"resolution": "Cuántos puntos se dibujan antes de llevarlos a la pantalla. Es lo que más pesa: al 80 % la gráfica trabaja un tercio menos y casi no se nota.",

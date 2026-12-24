@@ -164,13 +164,17 @@ func pause() -> void:
 	sky.add_theme_constant_override("separation", 6)
 	sky.alignment = BoxContainer.ALIGNMENT_CENTER
 	v.add_child(sky)
-	for k in ["hour", "weather"]:
+	# (a map of its own light has it baked: another hour is that map from the start again, where it has one)
+	var here: String = hud.game.site.get_meta("id") if hud.game.site else ""
+	for k in ["hour", "weather"] if here == "" else (["hour"] if Site.KINDS[here].has("day") else []):
 		var pair := []
 		for e in [["noche", "Noche"], ["dia", "Día"]] if k == "hour" else [["lluvia", "Lluvia"], ["seco", "Sin lluvia"]]:
 			var b := _btn(sky, e[1], func() -> void:
 				Settings.put(k, e[0])
 				for o in pair:
-					_tab_look(o[0], o[1] == e[0]), false, 40)
+					_tab_look(o[0], o[1] == e[0])
+				if here != "" and _elsewhere():
+					preload("res://scripts/main.gd").go_to(get_tree()), false, 40)
 			b.add_theme_font_size_override("font_size", 13)
 			pair.append([b, e[0]])
 			_tab_look(b, Settings.v[k] == e[0])
@@ -296,14 +300,14 @@ func _rows() -> void:
 			elif _elsewhere():
 				var h := HBoxContainer.new()
 				_list.add_child(h)
-				_btn(h, ("Ir a «%s» ahora" % Site.called(Settings.v["map"])) + {"zombies": " · zombis", "abierto": " · zombis libre"}.get(Settings.v["mode"], ""), func() -> void: preload("res://scripts/main.gd").go_to(get_tree()), true)
+				_btn(h, ("Ir a «%s» ahora" % Site.called(Settings.v["map"])) + (" · de día" if Site.by_day(Settings.v["map"]) else "") + {"zombies": " · zombis", "abierto": " · zombis libre"}.get(Settings.v["mode"], ""), func() -> void: preload("res://scripts/main.gd").go_to(get_tree()), true)
 			if Settings.v["mode"] == "zombies":
 				_note("Zombis: empiezas con la pistola. Cada impacto y cada baja pagan; con el dinero compras las armas colgadas en las paredes (con los accesorios que les pongas en el Arsenal), abres verjas y llenas la munición. Rompen las tablas para entrar: acércate y pulsa «Usar» para clavarlas de nuevo. Los lentos solo caen seguro de un tiro en la cabeza." if Outbreak.has(Settings.v["map"]) else "Este mapa todavía no tiene modo zombis: se jugará en combate.")
 			if Settings.v["mode"] == "abierto":
 				_note("Zombis libre: todo el mapa abierto desde el principio, sin verjas, sin tablas y sin comprar nada. Llevas las dos armas del Arsenal y puedes cambiarlas cuando quieras desde esta pausa. Llegan por todas partes y cada ronda son más.")
 			_note("Tu blindaje: hasta tres placas puestas, cada una para 50 de daño antes de que te quiten vida. Ponte otra con la tecla 4, el botón de la placa en pantalla o X en el mando con el arma llena. Las sueltan los caídos y te dan más al acabar cada oleada. La dificultad cambia la puntería y el daño del enemigo, cuántos vienen y lo que tardas en recuperarte.")
 			if hud.game.site:
-				_note("%s. La hora y el clima solo cuentan en el puerto." % hud.game.site.kind["what"])
+				_note("%s. %s" % [hud.game.site.kind["what"], "La hora se cambia aquí y el mapa vuelve a empezar; el clima solo cuenta en el puerto." if Site.KINDS[hud.game.site.get_meta("id")].has("day") else "Es un edificio cerrado: la hora y el clima no cuentan aquí."])
 			else:
 				_note("La hora y el clima cambian al momento, también en plena partida. De día los focos están apagados y los soldados te ven de lejos en todo el patio; de noche, donde rompas un foco te verán peor. Sin lluvia todos ven más lejos.")
 		"Rendimiento":
@@ -530,7 +534,7 @@ func _figures(id: String, v: VBoxContainer) -> void:
 
 ## Another map than the one there is was chosen.
 func _elsewhere() -> bool:
-	return Settings.v["map"] != (String(hud.game.site.get_meta("id")) if hud.game.site else "puerto") or (Settings.v["mode"] if Rules.dead_mode() and Outbreak.has(Settings.v["map"]) else "combate") != ("combate" if hud.game.undead == null else ("abierto" if hud.game.undead.free else "zombies"))
+	return Settings.v["map"] != (String(hud.game.site.get_meta("id")) if hud.game.site else "puerto") or (hud.game.site and Site.by_day(Settings.v["map"]) != hud.game.site.get_meta("day", false)) or (Settings.v["mode"] if Rules.dead_mode() and Outbreak.has(Settings.v["map"]) else "combate") != ("combate" if hud.game.undead == null else ("abierto" if hud.game.undead.free else "zombies"))
 
 func _need_restart() -> bool:
 	return (Settings.v["quality"] == "ultra") != (RenderingServer.get_current_rendering_method() == "forward_plus")
@@ -629,8 +633,9 @@ func _row(k: String) -> Control:
 				b.select(i)
 		b.item_selected.connect(func(i: int) -> void:
 			Settings.put(k, b.get_item_metadata(i))
-			if k in ["quality", "primary", "secondary", "map", "mode"]:
-				_shown_gun = k
+			if k in ["quality", "primary", "secondary", "map", "mode", "hour"]:
+				if k in ["primary", "secondary"]:
+					_shown_gun = k
 				_rows.call_deferred())
 		h.add_child(b)
 	else: # a slider with its value

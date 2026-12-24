@@ -24,6 +24,7 @@ struct Tri { V a, e1, e2; int two; };
 struct Node { V lo, hi; int32_t left, n; }; // n > 0: triangles from left
 static std::vector<Tri> T;
 static std::vector<Node> N;
+static std::vector<int> O; // which of those given each triangle is
 
 extern "C" void build(int n, const float *v, const uint8_t *two) {
 	std::vector<V> c(n), lo(n), hi(n);
@@ -107,6 +108,7 @@ extern "C" void build(int n, const float *v, const uint8_t *two) {
 		todo.push_back(l + 1);
 	}
 	T.resize(n);
+	O = ix;
 #pragma omp parallel for
 	for (int i = 0; i < n; i++) {
 		const V *p = (const V *)(v + ix[i] * 9);

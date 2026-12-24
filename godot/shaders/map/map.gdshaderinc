@@ -15,6 +15,18 @@ global uniform float g_pre;
 #include "res://shaders/map/rooms.gdshaderinc"
 uniform vec3 l_moon = vec3(0.0); // what the moon sends, and where it is: its shadows are in the lean's fourth
 uniform vec3 l_moon_to = vec3(0.0, 1.0, 0.0);
+// who stands about in the sun (site.gd), four to each: x, the height of their feet, z, how tall
+global uniform mat4 g_men;
+global uniform mat4 g_men_too;
+float men(vec3 p, mat4 m) { // how much of the sun four of them leave at p: each a post, narrower at the legs and the head
+	vec4 dx = m[0] - p.x, dz = m[2] - p.z;
+	vec3 l = l_moon_to;
+	vec4 t = max((dx * l.x + dz * l.z) / (l.x * l.x + l.z * l.z), 0.0);
+	vec4 ex = dx - t * l.x, ez = dz - t * l.z, y = (p.y + t * l.y - m[1]) / m[3];
+	vec4 r = 0.17 + 0.1 * smoothstep(0.38, 0.62, y) - 0.14 * smoothstep(0.8, 0.9, y);
+	vec4 w = (1.0 - smoothstep(r * r * 0.5, r * r * 1.7, ex * ex + ez * ez)) * smoothstep(-0.02, 0.03, y) * (1.0 - smoothstep(0.97, 1.03, y));
+	return 1.0 - max(max(w.x, w.y), max(w.z, w.w));
+}
 varying vec2 v_uv3;
 varying flat float v_layer;
 varying float v_fine; // 0: one texel is the light of the whole piece, all round
@@ -89,7 +101,9 @@ vec3 baked(vec2 uv2, vec3 n, vec3 face, out vec3 from) {
 	vec3 c = texture(l_rgb, at).rgb * max(dot(from, n - face * v_fine) + 1.0, 0.0);
 	if (l_moon.z > 0.0) {
 		float seen = clamp(l.a * 20.0 - 9.5, 0.0, 1.0);
-		c += l_moon * (seen * seen * max(dot(n, l_moon_to), 0.0) * v_room);
+		seen *= seen * max(dot(n, l_moon_to), 0.0) * v_room;
+		if (l_moon.x > 1.0 && seen > 0.0) seen *= men(v_at, g_men) * men(v_at, g_men_too); // (by day)
+		c += l_moon * seen;
 	}
 	return c * (l_gain * g_pre) + l_least * g_pre;
 #endif

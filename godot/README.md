@@ -29,6 +29,9 @@ La imagen no baja nunca de calidad; lo que se quita es trabajo repetido.
 - **La lluvia se ilumina por vértice** (`shaders/drops.gdshaderinc`) con las cuentas del motor y los mismos mapas de sombra. `--test=dropcal` compara las dos luces. Las gotas se eligen por celdas a la vista y las salpicaduras y los anillos se leen de `world/crowns.res` y `world/rings.res` (`tools/bake_rain.gd`); el espejo del suelo dibuja un patio aparte de una docena de piezas (`tools/bake_mirror.gd`). `--test=wet` mide lo que cuesta la tormenta.
 - **El cielo del espejo es otro recurso `Sky`** que el de la cámara: compartido, el motor recalculaba su luz ambiental entera en cada cuadro.
 
+- **La luz del cielo es propia** (`shaders/skylight.gdshaderinc`): cada hora y clima tiene su cielo ya difuminado en un cuadro (`world/sky_*.res`, `tools/bake_skylight.gd`) y el material lo lee una vez, en lugar de los tres mapas del motor. La suciedad y el óxido salen de tablas (`tools/bake_wear.py`).
+- **Lo que no se puede ver desde aquí no se manda** (`seen.gd`): cada mapa trae, celda a celda, qué piezas se alcanzan a ver desde ella (`tools/bake_seen.gd`, `seen.bin`).
+- **La resolución cede antes que la fluidez** (`main.gd _govern`): si el móvil no llega a los FPS elegidos, la escena se dibuja algo más pequeña (nunca por debajo del 60 %) y el acabado la agranda con un filtro bicúbico; la interfaz va siempre entera. Se apaga en Ajustes › Rendimiento.
 - **Un combate no rehace el patio.** Las piezas de un cuerpo caído se sueldan en una malla (`meld.gd`), los disparos no vuelven a dibujar las sombras de las farolas, y los casquillos, las chispas, el humo y la sangre los mueve la gráfica (`shaders/fly.gdshaderinc`), con la luz de su sitio ya pesada (`lit.gd`, `shaders/six.gdshaderinc`). `--test=strain` mide un combate por fases, y `--test=still` compara un mismo cuadro de antes y después.
 - **El fogonazo dura uno o dos cuadros** (`muzzle_flash.gd`): según el calibre, y casi todos los disparos enseñan poco. Alumbra el patio, y al arma y las manos solo les llega un reflejo. El gas de cada tiro se va en un tercio de segundo, y de la boca caliente sube un hilo de humo cuando acaba la ráfaga. `--test=burst --gun=m4a1 --aim --foe=6` dibuja una ráfaga y lo que queda de ella, y `--test=foeshot` los tiros de un soldado.
 - **Lo que arde no pasa del blanco** (`g_full`): la curva de Forward+ trabaja en dieciséis bits y devuelve negro o rojo puro de lo que brilla cientos de veces más, y el motor ligero recorta canal a canal y lo tiñe de verde. Y `PROJECTION_MATRIX[1][1]` llega negativa a los sombreadores: para medir un píxel, `abs()`.
@@ -59,9 +62,18 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 - El puerto es `world/`. Los demás son un `maps/<id>/map.scn` que hace `tools/bake_map.gd` con lo que saca `tools/unreal/` del mod: geometría por celdas, luz horneada de Unreal, sólidos, malla de caminos y sitios de enemigos. `scripts/site.gd` los presenta al juego y su tabla `KINDS` dice cómo se expone cada uno. `tools/bake_occ.gd` guarda las caras que tapan la vista (`occ.res`): lo que queda detrás no se dibuja.
 - La cadena es `tools/unreal/maps.py` → `lamps.py` (la luz de cada lámpara, y cuánta queda de la del cielo de noche) → `thin.py` (menos triángulos donde no se nota) → `tools/bake_map.gd` → importar. `bake_map.gd` necesita un controlador gráfico: con `--headless` las sondas del aire se guardan vacías y todo lo que se mueve (armas, manos, soldados) sale negro.
 - De noche solo alumbra lo que tiene lámpara: `KINDS` dice cuánto se abre el ojo (`ev`) y lo mínimo que se distingue (`least`). La linterna (`beam.gd`) baja cuando ilumina algo cercano, también si son hojas (`site.gd leaves`). `--test=eyes --see="x,y,z,ax,ay,az,light;…" --to=<archivo>` fotografía lo que ve el jugador (`light`, `laser`, `both`, `off`).
+- **El día de la casa del bosque** lo calcula `tools/unreal/day.py` (con `day.cpp`, un trazador propio): el sol está donde la luna, así que sus sombras horneadas son las mismas, y el cielo y los rebotes se siguen rayo a rayo hasta dentro de las habitaciones. `tools/bake_day.gd` lo deja en `maps/<id>/day*.res`; solo se carga la luz de la hora elegida (`site.gd at_hour`, `_dawn`). Lo que se mueve tapa ese sol con una cuenta por píxel (`_men`).
 - Sus archivos no están en el repositorio (ver `CREDITS.md`). Lo que falta, falta: `Packs.has`, `Weapons.boot` y `Mounts.boot` solo ofrecen lo que hay.
 - `tools/tight.py` aprieta una copia del proyecto sin perder nada, para que el juego entero quepa en un APK de menos de 2 GB.
 - `tools/packs.py` los guarda, junto con las armas de los mods, en paquetes `.pck` de menos de 400 MB, y `scripts/packs.gd` los abre: al lado del `.exe`, o añadidos desde Ajustes › Escenario o Arsenal. Un mapa o las armas solo aparecen cuando están todas sus partes.
+
+## Actualizaciones pequeñas
+
+Lo que pesa (texturas, mapas, sonidos) casi nunca cambia. `tools/update.py` lo separa del juego:
+
+- **Android**: el primer APK entero lleva la lista de lo que hay que guardar (`packs/datos.json`), y al abrirse por primera vez el juego lo copia a su propia carpeta (`packs.gd keep`), que sobrevive a las actualizaciones. Los siguientes APK salen sin lo que no haya cambiado: unas decenas de MB.
+- **Windows**: el `.exe` va aparte de `operacion-tifon-datos-1.pck`, que se deja a su lado; al actualizar solo se cambia el `.exe`.
+- Lo que el juego trae consigo manda siempre sobre los datos guardados, así que un archivo cambiado viaja en la actualización y basta. Si faltan los datos, la pantalla de carga los pide.
 
 ## Modos, dificultad y blindaje
 
@@ -85,7 +97,7 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 | Parte | Scripts |
 | --- | --- |
 | Arranque, entorno y exposición | `boot`, `main`, `world`, `quality`, `meter`, `mirror`, `weigh` |
-| Luz y detalle | `floods`, `lods` |
+| Luz y detalle | `floods`, `lods`, `spark`, `seen`, `eye`, `programs` |
 | Tiempo y aire | `weather`, `storm`, `rain`, `air` |
 | Cuerpos y animación | `rig`, `gait`, `legs`, `hero`, `soldier`, `own_body`, `viewmodel`, `looks` |
 | Armas | `weapons`, `mounts`, `beam`, `optics`, `bullets`, `muzzle_flash`, `armor`, `showcase` |
@@ -122,6 +134,8 @@ godot --headless --path godot --fixed-fps 60 -- --test=combat
 ```
 
 `undead`, `perch` (zombis), `vault`, `drill`, `hop` (cuerpos), `leaks` (nadie se sale del mapa), `hides` (lo mismo con y sin descartar lo tapado) y `bench` (la prueba de rendimiento) prueban lo nuevo. `combat`, `waves`, `nades`, `nades2`, `doors`, `doors2`, `arsenal`, `walk`, `slide`, `loose`, `darkness`, `hurtai`, `tpaim` y `robot` prueban las reglas del juego; `lookvm`, `lookhero`, `looksoldier`, `lookui`, `skies` y `fxlook` dibujan y guardan imágenes. `seen`, `casters`, `cpu`, `strain`, `prof` y `proftrace` (estas dos con `--gpu-profile`) miden el coste.
+
+Para mirar y medir sin volver a arrancar, `tools/live.gd` deja el juego abierto (`--test=live --live=<carpeta>`): ejecuta lo que se le deje en `ask.gd` y recarga los sombreadores al vuelo (`L.look`, `L.shot`, `L.fresh`, `L.cost`). `tools/price.gd` cuenta lo que cuesta cada material en una gráfica Adreno de verdad (con el compilador de Mesa), y `tools/whose.gd`, quién se lleva los píxeles de un cuadro.
 
 `worker_pool/max_threads=24` en `project.godot` es necesario: con cuatro hilos, las tareas del renderizador se esperan unas a otras y el juego se queda congelado en el primer fotograma en primera persona.
 

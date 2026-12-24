@@ -390,7 +390,7 @@ var _mist_was := Vector4.INF
 func _mist() -> void:
 	var e := env if site else mirror_env
 	var c := e.fog_light_color.srgb_to_linear() * e.fog_light_energy
-	var now := Vector4(c.r, c.g, c.b, e.fog_density if e.fog_enabled else 0.0)
+	var now := Vector4(c.r, c.g, c.b, e.fog_density if e.fog_enabled and e.fog_mode == Environment.FOG_MODE_EXPONENTIAL else 0.0)
 	if now != _mist_was:
 		_mist_was = now
 		RenderingServer.global_shader_parameter_set("g_mist", now)
@@ -413,6 +413,29 @@ func _indoors() -> void:
 		site.weigh(pre)
 	RenderingServer.global_shader_parameter_set("g_pre", _weight())
 	RenderingServer.global_shader_parameter_set("g_day", Vector4.ZERO)
+	if site.get_meta("day"): # (the yard's own sky, with the sun where the shadows are baked for)
+		var m := ShaderMaterial.new()
+		m.shader = preload("res://shaders/sky.gdshader")
+		m.set_shader_parameter("kind", 2)
+		m.set_shader_parameter("airy", 0.0)
+		m.set_shader_parameter("seen", 900.0)
+		var to: Vector3 = site.get_meta("moon", Vector3.UP)
+		RenderingServer.global_shader_parameter_set("g_sun", Vector4(to.x, to.y, to.z, 1.0))
+		env.sky = Sky.new()
+		env.sky.sky_material = m
+		env.sky.radiance_size = Sky.RADIANCE_SIZE_32
+		env.background_mode = Environment.BG_SKY
+		env.background_energy_multiplier = _weight()
+		env.fog_enabled = true
+		env.fog_mode = Environment.FOG_MODE_DEPTH # (none of it within the house, which is far darker)
+		env.fog_depth_begin = 28.0
+		env.fog_depth_end = 420.0
+		env.fog_depth_curve = 0.8
+		env.fog_light_color = (site.kind["fog"][0] as Color).linear_to_srgb()
+		env.fog_light_energy = 80.0 * _weight()
+		env.fog_density = site.kind["fog"][1]
+		env.fog_sun_scatter = 0.0
+		env.fog_sky_affect = 0.0
 	if site.kind.has("night"): # (open to the sky)
 		var m := ShaderMaterial.new()
 		m.shader = load("res://shaders/map/night.gdshader")

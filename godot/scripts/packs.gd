@@ -8,6 +8,7 @@ const HEAD := "operacion-tifon-"
 const GUNS := "armas"
 const CALLED := {"forest": "Casa del bosque", "hospital": "Hospital Old Wenderley", GUNS: "Armas y accesorios de los mods"}
 const THEIRS := ["ak105", "l119a2", "p2011", "urgi"]
+const DATA := HEAD + "datos-%d.pck"
 static var _in := false
 
 static func gather() -> void:
@@ -22,6 +23,70 @@ static func gather() -> void:
 		for f in DirAccess.get_files_at(d):
 			if f.begins_with(HEAD) and f.ends_with(".pck"):
 				print("pack ", f, " ", ProjectSettings.load_resource_pack(d.path_join(f), false))
+
+# ---- what is heavy in the game and seldom changes, in a file of its own that outlives the updates (tools/update.py)
+
+## What this build says of it: {} (nothing), {"n", "keep": files} (it has it all) or {"n", "needs"} (it comes without).
+static func data() -> Dictionary:
+	var d: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://packs/datos.json")) if FileAccess.file_exists("res://packs/datos.json") else null
+	return d if d is Dictionary else {}
+
+## Whether this build comes without what it needs and that is not here either.
+static func bare() -> bool:
+	var d := data()
+	return d.has("needs") and not FileAccess.file_exists("res://packs/datos.%d.json" % int(d["n"]))
+
+## Why it cannot be kept, or nothing. (a phone's: a computer has it beside the game)
+static func to_keep() -> bool:
+	var d := data()
+	return d.has("keep") and (OS.has_feature("android") or OS.get_cmdline_user_args().has("--keep")) and not FileAccess.file_exists("user://" + DATA % int(d["n"]))
+
+## The heavy part of a whole game copied to where the next updates, that come without it, will find it.
+static func keep(tree: SceneTree, told: Callable) -> bool:
+	var d := data()
+	var n := int(d["n"])
+	var here := DirAccess.open("user://")
+	for f in here.get_files(): # (that of an older game is of no more use)
+		if f.begins_with(HEAD + "datos-") and f != DATA % n:
+			here.remove(f)
+	var files: Array = d["keep"]
+	var all := 0
+	for f: String in files:
+		var a := FileAccess.open("res://" + f, FileAccess.READ)
+		if a == null:
+			push_warning("not to be read: " + f)
+			return false
+		all += a.get_length()
+	if here.get_space_left() < all + (600 << 20):
+		return false
+	var part := "user://" + HEAD + "datos.part"
+	var job := {"at": 0, "ok": false}
+	var t := Thread.new()
+	t.start(func() -> void:
+		var p := PCKPacker.new()
+		var e := p.pck_start(part)
+		for f: String in files:
+			if e == OK:
+				e = p.add_file("res://" + f, "res://" + f)
+				job["at"] += 1
+		var mark := FileAccess.open("user://datos.mark", FileAccess.WRITE)
+		mark.store_string("{}")
+		mark.close()
+		if e == OK:
+			e = p.add_file("res://packs/datos.%d.json" % n, "user://datos.mark")
+		job["ok"] = e == OK and p.flush() == OK)
+	while t.is_alive():
+		var b := FileAccess.open(part, FileAccess.READ)
+		told.call(0.4 * job["at"] / files.size() + 0.6 * clampf(float(b.get_length()) / all, 0.0, 1.0) if b else 0.0)
+		b = null
+		for i in 6:
+			await tree.process_frame
+	t.wait_to_finish()
+	here.remove("datos.mark")
+	if not job["ok"]:
+		here.remove(part.get_file())
+		return false
+	return here.rename(part.get_file(), DATA % n) == OK
 
 static func _outside() -> String:
 	return "/storage/emulated/0/Android/data/com.pentavm.operaciontifon.godot/files"

@@ -58,7 +58,8 @@ func apply() -> void:
 		Sfx.I.rain = false
 		RenderingServer.global_shader_parameter_set("g_wet", 0.0)
 		RenderingServer.global_shader_parameter_set("g_skylight", Vector4.ZERO)
-		RenderingServer.global_shader_parameter_set("g_sun", Vector4(0, 1, 0, 0))
+		if not main.site.get_meta("day", false):
+			RenderingServer.global_shader_parameter_set("g_sun", Vector4(0, 1, 0, 0))
 		main.wet_lens()
 		return
 	day = Settings.v["hour"] == "dia"

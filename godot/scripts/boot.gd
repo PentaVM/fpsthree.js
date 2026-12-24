@@ -5,7 +5,7 @@ extends CanvasLayer
 ## nothing to tell it from a game that has hung.
 
 var FILES := [Site.file_of(Settings.place()), "res://assets/character.glb", "res://assets/soldier.glb", "res://assets/fp_arms.glb", "res://assets/shades.res",
-	"res://assets/guns/ar15.glb", "res://assets/guns/g18.glb", "res://assets/frag.glb", "res://assets/smoke.glb", "res://main.tscn"]
+	"res://assets/guns/ar15.glb", "res://assets/guns/g18.glb", "res://assets/frag.glb", "res://assets/smoke.glb"] + Site.sheets(Settings.place()) + ["res://main.tscn"]
 const BACK := Color(0.02, 0.016, 0.012)
 
 var _view: Control
@@ -78,6 +78,13 @@ func _run() -> void:
 	AudioServer.set_bus_mute(0, true) # (no rain to hear before there is one to see)
 	await _frame()
 	await _frame()
+	if Packs.bare(): # (an update alone, on a device that never had the whole game)
+		_ask_data()
+		return
+	if Packs.to_keep():
+		print("kept: ", await Packs.keep(get_tree(), func(k: float) -> void: _say("Guardando los datos del juego: las próximas actualizaciones ocuparán muy poco", k)))
+		_shown = 0.0
+		_say("Cargando: " + Site.called(Settings.place()), 0.0)
 	for f: String in FILES:
 		ResourceLoader.load_threaded_request(f, "", true)
 	for i in FILES.size():
@@ -107,6 +114,26 @@ func _run() -> void:
 			get_tree().quit()
 			return
 	queue_free()
+
+func _ask_data() -> void:
+	var n := int(Packs.data()["n"])
+	_what = "Esto es solo la actualización. Falta el archivo de datos «%s»" % (Packs.DATA % n)
+	_t0 = Time.get_ticks_msec() + (1 << 40)
+	var b := Button.new()
+	b.text = "Elegir el archivo de datos"
+	b.add_theme_font_override("font", _font)
+	b.add_theme_font_size_override("font_size", 22)
+	b.custom_minimum_size = Vector2(380, 60)
+	b.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 70)
+	add_child(b)
+	b.pressed.connect(func() -> void:
+		b.disabled = true
+		Packs.ask(get_tree(), func(say: String, _done: bool) -> void:
+			_what = say
+			b.disabled = false
+			if not Packs.bare():
+				b.queue_free()
+				_what = "Datos listos: cierra el juego y vuelve a abrirlo"))
 
 ## Every material before the driver, a few a frame, with the bar moving in between.
 func _warm(main: Node3D, vp: SubViewport) -> void:
