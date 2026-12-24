@@ -15,6 +15,8 @@ uniform float moss_painted = 0.0;
 #ifdef GLOW
 uniform sampler2D t_e : source_color, filter_linear_mipmap, repeat_enable;
 uniform vec4 glow_tint : source_color = vec4(1.0);
+uniform vec4 glow_two : source_color = vec4(0.0); // (what glows is its own colour behind a lit sheet: t_e says how much of glow_tint, r, and of this, g; else t_e is the light itself)
+uniform bool lit_sheet = false;
 uniform float glow = 1.0;
 #endif
 #ifdef WALL
@@ -139,7 +141,9 @@ void fragment() {
 #endif
 #ifdef GLOW
 	// (held to what the lighter renderer's short numbers can carry: beyond it they turn to nothing, black)
-	EMISSION = off + min(texture(t_e, UV).rgb * glow_tint.rgb * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
+	vec3 e = texture(t_e, UV).rgb;
+	e = lit_sheet ? c * (e.r * glow_tint.rgb + e.g * glow_two.rgb) : e * glow_tint.rgb;
+	EMISSION = off + min(e * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
 #endif
 	SPARKS
 }

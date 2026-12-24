@@ -567,9 +567,11 @@ func material(d: Dictionary, how := "") -> Material:
 	if kind in ["layers", "blend"] and not d.get("o") is String:
 		var w: Vector4 = v4.call(d.get("orm", [1.0, 1.0, 1.0, 1.0]))
 		put.call("orm", Vector4(w.x, w.y * 0.8, 0.0, w.w))
-	for k: Array in [["tint", "tint"], ["tint2", "tint2"], ["glow_tint", "glow_tint"], ["tint_worn", "tintB"], ["dirt_c", "dirt_c"], ["color", "color"]]:
+	for k: Array in [["tint", "tint"], ["tint2", "tint2"], ["glow_tint", "glow_tint"], ["glow_two", "glow_two"], ["tint_worn", "tintB"], ["dirt_c", "dirt_c"], ["color", "color"]]:
 		if d.has(k[1]) and kind != "flat":
 			put.call(k[0], col.call(d[k[1]]))
+	if d.has("glow_two"):
+		put.call("lit_sheet", true)
 	if d.get("dirt") is Dictionary:
 		var q: Dictionary = d["dirt"]
 		put.call("dirt_c", col.call(q["color"]))

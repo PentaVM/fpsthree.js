@@ -241,7 +241,7 @@ def hospital_mat(name, m, px):
             o["wet"] = {"rough": n.get("Water Roughness", 0.0), "opacity": n.get("WaterOpacity", 0.5), "color": v.get("Wetness - Water Color", [0.85, 0.85, 0.85, 0])}
         return o
     if root == "M_ReflectionVectorEmissive":
-        return {"kind": "layers", "b": px.want(t.get("BaseColor"), "b"), "n": px.want(t.get("Normal"), "n"), "o": px.want(t.get("ORMH"), "orm"), "e": px.want(t.get("EmissiveMap"), "b"), "glow": n.get("Emissive Intensity", 1.0), "glow_tint": v.get("EmissiveColor", [1, 1, 1, 1])}
+        return {"kind": "layers", "b": px.want(t.get("BaseColor"), "b"), "n": px.want(t.get("Normal"), "n"), "o": px.want(t.get("ORMH"), "orm"), "e": px.want(t.get("EmissiveMap"), "b"), "glow": n.get("Emissive Intensity", 1.0), "glow_tint": v.get("EmissiveColor", [1, 1, 1, 1]), "glow_two": v.get("EmissiveColor02", [0, 0, 0, 0])}
     if root == "M_Unique_AlphaBlend":
         return {"kind": "alpha", "b": px.want(t.get("BaseColor"), "ba", t.get("T_Opacity")), "n": px.want(t.get("Normal"), "n"), "o": px.want(t.get("ORMH"), "orm"), "tint": v.get("Color", [1, 1, 1, 1])}
     if root == "M_FlickeringEmissive":
