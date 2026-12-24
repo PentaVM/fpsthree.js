@@ -342,8 +342,11 @@ func arrays(c: Dictionary) -> Array:
 	var arr := []
 	arr.resize(Mesh.ARRAY_MAX)
 	arr[Mesh.ARRAY_VERTEX] = v3(c["v"], n)
-	arr[Mesh.ARRAY_NORMAL] = v3(c["n"], n)
-	arr[Mesh.ARRAY_TANGENT] = f32(c["t"], n * 4)
+	var no := v3(c["n"], n)
+	var ta := f32(c["t"], n * 4)
+	preload("res://tools/square.gd").all(no, ta)
+	arr[Mesh.ARRAY_NORMAL] = no
+	arr[Mesh.ARRAY_TANGENT] = ta
 	arr[Mesh.ARRAY_TEX_UV] = v2(c["uv"], n)
 	var l := f32(c["uv2"], n * 3)
 	var u3 := v2(c["uv3"], n)

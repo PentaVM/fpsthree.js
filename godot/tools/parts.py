@@ -510,4 +510,6 @@ for i, n in enumerate(names):
 bpy.data.objects.remove(whole)
 bpy.ops.object.select_all(action="SELECT")
 bpy.ops.export_scene.gltf(filepath=OUT, export_format="GLB", use_selection=True, export_image_format="WEBP", export_image_quality=95, export_tangents=True, export_apply=True, export_yup=True, export_attributes=False)
+import square
+square.square(OUT)  # (what the engine makes of its tangents otherwise: tools/square.gd)
 print("WROTE", OUT, os.path.getsize(OUT))
