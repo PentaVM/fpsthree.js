@@ -74,6 +74,8 @@ func apply() -> void:
 	main.game.lamps.burn(not day)
 	RenderingServer.global_shader_parameter_set("g_sky", load("res://world/sky_%s_%s.res" % ["dia" if day else "noche", "lluvia" if wet else "seco"]))
 	main.storm.wet = wet
+	main.storm.sky = 1.12 if day and RenderingServer.get_current_rendering_method() != "mobile" else 1.0
+	main.storm.from_sky() # (the sky's light for the materials: where nothing is weighed, no one else tells it)
 	main.game.beam.wet = wet
 	Sfx.I.rain = wet
 	for e: Environment in [main.env, main.mirror_env]:

@@ -57,8 +57,9 @@ def res(b):
 root, part, parts = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
 os.chdir(root)
 assert not os.path.exists('.git') and not os.path.exists('../.git'), 'only on a copy'
+SINCE = os.path.getmtime('.tight') if os.path.exists('.tight') else 0 # (touch it once all is done: the next time, only what is newer)
 fs = [f for g in ('.godot/imported/*.ctex', '.godot/imported/*.ctexarray', '.godot/imported/*.scn', 'maps/**/*.res', 'maps/**/*.scn') for f in glob.glob(g, recursive=True)]
-fs = sorted((f for f in fs if os.path.getsize(f) > 20000), key=lambda f: (-os.path.getsize(f), f))[part::parts]
+fs = sorted((f for f in fs if os.path.getsize(f) > 20000 and os.path.getmtime(f) > SINCE), key=lambda f: (-os.path.getsize(f), f))[part::parts]
 was = now = left = 0
 for f in fs:
     b = open(f, 'rb').read()

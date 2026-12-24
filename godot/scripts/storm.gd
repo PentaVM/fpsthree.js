@@ -91,6 +91,8 @@ func _channel(st: SurfaceTool, a: Vector3, b: Vector3, side: Vector3, w: float, 
 			_channel(st, q, q + (Vector3.DOWN * randf_range(0.5, 1.0) + side * randf_range(-1, 1)).normalized() * l, side, w0 * 0.5, k * 0.45, depth + 1)
 		p = q
 
+var sky := 1.0 # (weather.gd: the skies were told by the lighter renderer; the other's day is a little brighter)
+
 ## The lit cloud over everything, not only what it throws a shadow from: k of its blue added
 ## to what the sky already gives.
 func from_sky() -> void:
@@ -99,7 +101,7 @@ func from_sky() -> void:
 		if not v.has_meta("own"):
 			v.set_meta("own", v.background_energy_multiplier)
 		v.background_energy_multiplier = float(v.get_meta("own")) * (1.0 + k) * Weigh.k
-	RenderingServer.global_shader_parameter_set("g_skylight", Vector4(0.7 * k, 0.8 * k, k, Weigh.k)) # (skylight.gdshaderinc)
+	RenderingServer.global_shader_parameter_set("g_skylight", Vector4(0.7 * k, 0.8 * k, k, Weigh.k * sky)) # (skylight.gdshaderinc)
 
 func _process(dt: float) -> void:
 	time += dt

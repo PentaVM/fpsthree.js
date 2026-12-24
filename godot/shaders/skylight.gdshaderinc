@@ -23,7 +23,7 @@ vec3 tt_lit(vec3 all, vec3 shine, float nv, vec3 albedo, float metal, float roug
 }
 vec3 tt_skylight(vec3 n, vec3 v, vec3 albedo, float metal, float rough, float spec, float ao) {
 	vec3 r = mix(reflect(-v, n), n, rough * rough);
-	float over = min(1.0 + dot(r, n), 1.0);
+	float over = clamp(1.0 + dot(r, n), 0.0, 1.0); // (on a thin rail's edge n is longer than one: unbounded, that was a white spark)
 	vec3 shine = textureLod(g_sky, tt_fold(r), sqrt(rough) * 4.0).rgb * (over * over * (1.0 + g_skylight.b));
 	return tt_lit(tt_round(n) * ao, shine, clamp(dot(n, v), 0.0, 1.0), albedo, metal, rough, spec);
 }

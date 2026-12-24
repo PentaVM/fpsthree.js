@@ -488,14 +488,18 @@ func _govern(dt: float) -> void:
 			k = was - (0.15 if mean > goal * 1.5 else 0.08)
 		elif card > mean * 0.7: # (or it is the processor, and fewer points would not help it)
 			k = was * clampf(sqrt(goal * 0.88 / card), 0.75, 0.95)
-		if k != was and _gov.up > 0: # it had just gone up: longer until the next try
-			_gov.wait = mini(40, _gov.wait * 2)
+		if k != was and _gov.up > 0: # it had just gone up: back to where it went well, and longer until the next try
+			k = was - 0.05
+			_gov.up = 0
+			_gov.wait = mini(80, _gov.wait * 2)
 	elif was < 1.0:
 		_gov.calm += 1
 		if _gov.calm >= _gov.wait:
 			_gov.calm = 0
 			k = was + 0.05
 			_gov.up = 4
+	if _gov.up == 1: # (it held: the next step may come sooner)
+		_gov.wait = maxi(5, _gov.wait / 2)
 	_gov.up = maxi(0, _gov.up - 1)
 	k = clampf(snappedf(k, 0.05), 0.6, 1.0)
 	if k != was:
