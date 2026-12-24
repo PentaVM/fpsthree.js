@@ -60,7 +60,7 @@ def sheet(raw):
     turn = np.arange(len(v), dtype="<u4") & 1
     for s in (0, 9, 18):
         m = (v >> s) & 511
-        out |= np.minimum((m + (m & turn)) & 510, 510) << s  # (up or down by turns: no darker for it)
+        out |= (np.minimum(m + (m & turn), 511) & 510) << s  # (up or down by turns: no darker for it; and the most stays the most: past it there is nothing, a colour gone and a green or purple spot on the wall)
     v[:] = out
 
 
