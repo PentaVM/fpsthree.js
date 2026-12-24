@@ -26,8 +26,8 @@ func _go() -> void:
 	w.environment.background_mode = Environment.BG_SKY
 	w.environment.sky = Sky.new()
 	w.environment.sky.sky_material = ProceduralSkyMaterial.new()
-	w.environment.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	w.environment.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	w.environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR # (as the game has it everywhere)
+	w.environment.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	root.add_child(w)
 	var cam := Camera3D.new()
 	cam.position = Vector3(0, 0, 3)

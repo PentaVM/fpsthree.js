@@ -10,4 +10,12 @@ func _init() -> void:
 		if d[2] == Image.FORMAT_RH:
 			i.generate_mipmaps()
 		print(d[0], " ", ResourceSaver.save(ImageTexture.create_from_image(i), "res://world/%s.res" % d[0], ResourceSaver.FLAG_COMPRESS))
+	for d: Array in [["noise_block", Image.FORMAT_RG8, 2], ["noise_lean", Image.FORMAT_RGBA8, 4]]: # (these need a graphics driver: read back from it)
+		var all := FileAccess.get_file_as_bytes(from + "/" + d[0] + ".raw")
+		var im: Array[Image] = []
+		for k in 64:
+			im.append(Image.create_from_data(64, 64, false, d[1], all.slice(k * 4096 * d[2], (k + 1) * 4096 * d[2])))
+		var t := ImageTexture3D.new()
+		t.create(d[1], 64, 64, 64, false, im)
+		print(d[0], " ", ResourceSaver.save(t, "res://world/%s.res" % d[0], ResourceSaver.FLAG_COMPRESS))
 	quit()

@@ -131,3 +131,12 @@ func run() -> void:
 		f.store_string("\n".join(_said) + "\n")
 		f.close()
 		DirAccess.rename_absolute(dir + "/said.part", dir + "/said.txt")
+
+## As at a true start: what a fight shows, and every program for every light (scripts/programs.gd). What it took, in ms.
+func warm(most := 20.0) -> int:
+	var t := Time.get_ticks_msec()
+	var frame := func() -> void:
+		await get_tree().process_frame
+		await RenderingServer.frame_post_draw
+	await G.rehearse(frame, func() -> void: await Programs.all(main, frame, func(_k: float) -> void: pass, most))
+	return Time.get_ticks_msec() - t

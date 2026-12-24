@@ -1183,7 +1183,8 @@ func debug_spawn(x: float, z: float, y := 0.0) -> Node3D:
 ## Behind the loading screen: everything that only a fight shows, before the eye for a few frames, so
 ## that the first shot and the first man down find their drawing ready made. (Each new kind of it
 ## stopped the game at the worst moment, for as long as the driver took to make it.)
-func rehearse(frame: Callable) -> void:
+## (then: what else has to be seen while they stand there)
+func rehearse(frame: Callable, then := Callable()) -> void:
 	var back := held_back
 	var was := player.third
 	var view: Variant = Settings.v["view"]
@@ -1233,6 +1234,9 @@ func rehearse(frame: Callable) -> void:
 				e.body._s_flash = 0.05
 			Fx.I.streak(p + f * 4.0, f * 2.0 + side, 0.02, Vector3.ONE, 1.0)
 			await frame.call()
+	if then.is_valid():
+		beam.trial = false
+		await then.call()
 	Settings.v["view"] = view
 	player.third = was
 	held_back = back

@@ -7,6 +7,7 @@ global uniform float g_wet;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
+#include "res://shaders/skylight.gdshaderinc"
 uniform sampler2D poses : filter_linear, repeat_disable;
 uniform sampler2D live : filter_nearest, repeat_disable;
 uniform sampler2DArray skins : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -213,11 +214,13 @@ void fragment() {
 	rough = mix(rough, max(0.12, rough * 0.62), film);
 	if (kind > 3.5 && kind < 4.5) rough = 0.10;
 	ALBEDO = col;
-	NORMAL_MAP = vec3(nm.rg, 0.5);
+	vec2 lean = nm.rg * 2.0 - 1.0; // (as the engine leans it by the picture, here already: the sky's light asks for it)
+	NORMAL = normalize(TANGENT * lean.x + BINORMAL * lean.y + NORMAL * sqrt(max(0.0, 1.0 - dot(lean, lean))));
 	ROUGHNESS = clamp(rough, 0.05, 1.0);
 	SPECULAR = 0.45;
 	AO = v_open * ao;
 	AO_LIGHT_AFFECT = 0.25 * (1.0 - g_day.w);
+	SKYLIGHT
 	SPARKS
 	HAZE
 }

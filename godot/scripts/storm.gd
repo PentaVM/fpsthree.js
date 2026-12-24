@@ -92,16 +92,14 @@ func _channel(st: SurfaceTool, a: Vector3, b: Vector3, side: Vector3, w: float, 
 		p = q
 
 ## The lit cloud over everything, not only what it throws a shadow from: k of its blue added
-## to what the sky already gives. The engine: mix(colour * ambient energy, sky * background energy, part).
+## to what the sky already gives.
 func from_sky() -> void:
 	var k := power * 0.09
 	for v: Environment in [env] + others:
 		if not v.has_meta("own"):
 			v.set_meta("own", v.background_energy_multiplier)
-			v.ambient_light_color = Color(0.7, 0.8, 1.0)
-		v.ambient_light_sky_contribution = 1.0 / (1.0 + k)
 		v.background_energy_multiplier = float(v.get_meta("own")) * (1.0 + k) * Weigh.k
-		v.ambient_light_energy = v.background_energy_multiplier
+	RenderingServer.global_shader_parameter_set("g_skylight", Vector4(0.7 * k, 0.8 * k, k, Weigh.k)) # (skylight.gdshaderinc)
 
 func _process(dt: float) -> void:
 	time += dt

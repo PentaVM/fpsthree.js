@@ -8,6 +8,7 @@
 // before the eye. The engine's own lights are left with the flashes, the sun and the lightning.
 shader_type spatial;
 render_mode depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, skip_vertex_transform;
+#include "res://shaders/skylight.gdshaderinc"
 uniform sampler2D ta : filter_linear_mipmap, repeat_disable;
 uniform sampler2D tb : filter_linear_mipmap, repeat_disable;
 #if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
@@ -96,6 +97,7 @@ void fragment() {
 	e = mix(e, vec3(e.r), smoothstep(4.0, 40.0, much));
 	e += tint * 0.32 * (s1.rgb * lp.x + s2.rgb * ln.x + s3.rgb * lp.y + s4.rgb * ln.y + s5.rgb * ln.z + vec3(s1.w, s2.w, s3.w) * lp.z * 1.5);
 	EMISSION = min(e * g_pre, vec3(40.0 * g_full)); // (far over white; Forward+ gives back black for more)
+	SKYLIGHT_DULL
 }
 void light() {
 	// the lamp's way in the picture's own turn

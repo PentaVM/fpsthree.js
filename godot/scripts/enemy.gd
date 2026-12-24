@@ -863,9 +863,58 @@ func _draw(dt: float) -> void:
 		o["aim_at"] = player.eye() - Vector3(0, 0.25, 0)
 	body.update(dt, vf, vs, aim, pitch, o)
 
+## The eye now, for all of them: where, which way, the cosine of what it takes in (and somewhat more).
+static var _eye_at := Vector3.ZERO
+static var _eye_to := Vector3.FORWARD
+static var _eye_cos := -1.0
+static var _eye_f := -1
+static func _look(n: Node) -> void:
+	_eye_f = Engine.get_process_frames()
+	var c := n.get_viewport().get_camera_3d()
+	_eye_cos = -1.0
+	if c:
+		var s := c.get_viewport().get_visible_rect().size
+		var h := tan(deg_to_rad(c.fov * 0.5))
+		_eye_at = c.global_position
+		_eye_to = -c.global_basis.z
+		_eye_cos = cos(minf(atan(h * sqrt(1.0 + pow(s.x / maxf(s.y, 1.0), 2.0))) + 0.12, PI * 0.5))
+
+var _due := 0.0 # what has gone by since he was last moved as he looks
+var _skip := 0
+var _hid := false
+
+## How often he has to be moved as he looks, his place apart: 1 each frame. Behind a wall, out of the
+## picture or a dot in it, nobody can tell.
+func _pace() -> int:
+	if Engine.get_process_frames() != _eye_f:
+		_look(self)
+	var to := global_position + Vector3(0, 0.9, 0) - _eye_at
+	var d := to.length()
+	var hid := is_instance_valid(Seen.I) and not Seen.I.sees(global_position + Vector3(0, 0.95, 0), 1.0)
+	if hid != _hid:
+		_hid = hid
+		body.visible = not hid
+	if body._s_flash > 0.0:
+		return 1
+	if hid:
+		return 6
+	if d > 3.0 and to.dot(_eye_to) < d * _eye_cos:
+		return 3
+	return 2 if d > 45.0 else 1
+
 func _process(dt: float) -> void:
 	if alive:
-		_draw(minf(dt, 0.05))
+		_due += minf(dt, 0.05)
+		_skip += 1
+		if _skip >= _pace():
+			_draw(minf(_due, 0.1))
+			_skip = 0
+			_due = 0.0
+		elif not _hid:
+			body.global_position = get_global_transform_interpolated().origin
 	elif dying:
+		if _hid:
+			_hid = false
+			body.visible = true
 		dead_t += dt
 		body.update(dt, 0, 0, 0, 0)

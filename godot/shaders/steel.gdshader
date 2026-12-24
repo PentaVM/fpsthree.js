@@ -1,12 +1,13 @@
 // Weathered painted steel (structures.js steelMaterial): rust streaks and
 // blotches in world space, grime, wet sheen.
 shader_type spatial;
-render_mode cull_back;
+render_mode ambient_light_disabled, cull_back;
 #include "res://shaders/noise.gdshaderinc"
 #include "res://shaders/day.gdshaderinc"
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
+#include "res://shaders/skylight.gdshaderinc"
 uniform vec3 color : source_color = vec3(1.0);
 uniform float rough = 0.55;
 uniform float metal = 0.2;
@@ -50,6 +51,7 @@ void fragment() {
 	ROUGHNESS = mix(r, r * 0.55, g_wet);
 	METALLIC = v_mr.x;
 	AO = tt_open(wp, nw);
+	SKYLIGHT
 	SPARKS
 	HAZE
 }

@@ -3,6 +3,7 @@ shader_type spatial;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
+#include "res://shaders/skylight.gdshaderinc"
 uniform vec4 albedo : source_color = vec4(1.0);
 uniform sampler2D map : source_color, filter_linear_mipmap, repeat_enable;
 uniform float cut = 0.5;
@@ -17,6 +18,7 @@ void fragment() {
 	METALLIC = metallic;
 	ROUGHNESS = roughness;
 	SPECULAR = specular;
+	SKYLIGHT
 	SPARKS
 	HAZE
 }

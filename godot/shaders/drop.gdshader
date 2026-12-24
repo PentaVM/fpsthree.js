@@ -2,6 +2,7 @@
 // (water bright against the light like the rain, grit and blood by their colour).
 shader_type spatial;
 render_mode depth_draw_never, cull_disabled, shadows_disabled, skip_vertex_transform;
+#include "res://shaders/skylight.gdshaderinc"
 // Each is told once, when it is thrown: from where, how fast, when; the rest is fly.gdshaderinc.
 uniform float now = 0.0;
 #include "res://shaders/fly.gdshaderinc"
@@ -53,6 +54,7 @@ void fragment() {
 	ALBEDO = col.rgb;
 	ROUGHNESS = mix(0.5, 0.08, water);
 	SPECULAR = mix(0.4, 0.7, water);
+	SKYLIGHT
 	BACKLIGHT = col.rgb * (0.4 + water);
 	ALPHA = col.a * smoothstep(1.0, 0.6, r2);
 }

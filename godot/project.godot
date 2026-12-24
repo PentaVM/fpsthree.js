@@ -34,7 +34,7 @@ lights_and_shadows/positional_shadow/atlas_16_bits=true
 lights_and_shadows/directional_shadow/size=4096
 lights_and_shadows/directional_shadow/size.mobile=4096
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=3
+lights_and_shadows/directional_shadow/soft_shadow_filter_quality.mobile=2
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality=3
 lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile=3
 shading/overrides/force_lambert_over_burley.mobile=false
@@ -106,6 +106,34 @@ g_pre={
 g_full={
 "type": "float",
 "value": 2.0
+}
+g_wear_a={
+"type": "sampler2D",
+"value": "res://world/wear_a.res"
+}
+g_wear_b={
+"type": "sampler2D",
+"value": "res://world/wear_b.res"
+}
+g_ribs={
+"type": "sampler3D",
+"value": "res://world/ribs.res"
+}
+g_sky={
+"type": "sampler2D",
+"value": "res://world/sky_noche_lluvia.res"
+}
+g_skylight={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
+g_block={
+"type": "sampler3D",
+"value": "res://world/noise_block.res"
+}
+g_lean={
+"type": "sampler3D",
+"value": "res://world/noise_lean.res"
 }
 g_rings={
 "type": "sampler3D",

@@ -15,7 +15,7 @@ var only := "" # of one that has both: "" both, or which
 var wet := true # it rains (weather.gd)
 var spot := Vector3.ZERO # where the laser ends
 var _light: SpotLight3D
-var _back: SpotLight3D # what the thing it shines on gives back to the room, and to the gun
+var _back: Spark # what the thing it shines on gives back to the room, and to the gun
 var _full := CANDELA / 60.0 # (world.gd LIGHT_DIV)
 var _met := 4.0 # how far off what it shines on is
 var _dot: MeshInstance3D
@@ -55,18 +55,14 @@ func _ready() -> void:
 	_light.visible = false
 	add_child(_light)
 	Weigh.add(_light, 7.0)
-	_back = SpotLight3D.new()
+	_back = Spark.new()
 	_back.light_color = Color(0.96, 0.96, 0.93)
 	_back.light_energy = _full * 0.03
-	_back.spot_angle = 86.0
-	_back.spot_angle_attenuation = 1.0
-	_back.spot_range = 13.0
-	_back.spot_attenuation = 1.6
-	_back.light_specular = 0.25
-	_back.shadow_enabled = false
+	_back.held = -1.0
+	_back.omni_range = 13.0
 	_back.visible = false
 	add_child(_back)
-	Weigh.add(_back, 3.0)
+	Lit.sparks.append(_back)
 	for thread in [false, true]:
 		var q := QuadMesh.new()
 		q.size = Vector2.ONE
@@ -147,7 +143,9 @@ func _give_back(dt: float) -> void:
 	n = (n - d * 0.6).normalized()
 	_back.visible = not h.is_empty()
 	_back.light_energy = _light.light_energy * 0.05 / maxf(1.0, _met / 6.0)
-	_back.look_at_from_position(o + d * maxf(0.2, _met - 0.12), o + d * maxf(0.2, _met - 0.12) + n, Vector3.UP if absf(n.y) < 0.95 else Vector3.RIGHT)
+	var at := o + d * maxf(0.2, _met - 0.12)
+	_back.global_position = at
+	_back.set_meta("cut", Vector4(-n.x, -n.y, -n.z, -n.dot(at)))
 
 func _shine(dt: float) -> void:
 	if trial:

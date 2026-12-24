@@ -195,7 +195,7 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)
 	get_tree().paused = was
 	_say("Ensayando el combate", 0.97)
-	await main.game.rehearse(_frame)
+	await main.game.rehearse(_frame, func() -> void: await Programs.all(main, _frame, func(k: float) -> void: _say("Preparando las luces", 0.97 + 0.03 * k)))
 	_say("Listo", 1.0)
 	var t0 := Time.get_ticks_msec()
 	for n in 24:

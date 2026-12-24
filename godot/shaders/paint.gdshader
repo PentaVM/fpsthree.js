@@ -6,6 +6,7 @@ shader_type spatial;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
+#include "res://shaders/skylight.gdshaderinc"
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.5;
 uniform float metal = 0.0;
@@ -28,33 +29,41 @@ void vertex() {
 	up = (MODEL_MATRIX * vec4(NORMAL, 0.0)).y;
 	v_open = tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, normalize(mat3(MODEL_MATRIX) * NORMAL));
 }
-#define pn(p) tt_noise3(p)
-float pf(vec3 p) { return pn(p) * 0.5 + pn(p * 2.03) * 0.26 + pn(p * 4.1) * 0.15 + pn(p * 8.2) * 0.09; }
+// (a block of the noise and of how it leans, read: tools/bake_noise.py)
+global uniform sampler3D g_block : filter_linear, repeat_enable;
+global uniform sampler3D g_lean : filter_linear, repeat_enable;
+float pn(vec3 p) { return textureLod(g_block, p / 16.0, 0.0).g; }
+float pf(vec3 p) { return textureLod(g_block, p / 16.0, 0.0).r * 0.76 + textureLod(g_block, p * 0.25625 + 0.37, 0.0).r * 0.24; }
 void fragment() {
 	vec3 p = lp * scale;
 	vec3 base = vcolor ? pow(vc, vec3(2.2)) : color;
 	float big = pf(p * 2.3);
 	float fine = pf(p * 17.0);
-	float chips = smoothstep(0.62, 0.70, pf(p * 6.0 + 3.0) * 0.7 + fine * 0.35) * wear;
-	float rust = smoothstep(0.50, 0.66, pf(p * 6.0 + 3.0) * 0.7 + fine * 0.3) * wear;
+	float worn = pf(p * 6.0 + 3.0) * 0.7;
+	float chips = smoothstep(0.62, 0.70, worn + fine * 0.35) * wear;
+	float rust = smoothstep(0.50, 0.66, worn + fine * 0.3) * wear;
 	vec3 c = base * (0.72 + 0.5 * big);
 	// grain, knots and gaps darkened by the wet
-	float g = pn(vec3(p.x * 4.0, p.y * 55.0, p.z * 55.0)) * 0.6 + pn(vec3(p.x * 9.0, p.y * 140.0, p.z * 140.0)) * 0.4;
+	float g = 0.5;
+	if (wood > 0.0) g = pn(vec3(p.x * 4.0, p.y * 55.0, p.z * 55.0)) * 0.6 + pn(vec3(p.x * 9.0, p.y * 140.0, p.z * 140.0)) * 0.4;
 	c = mix(c, base * (0.45 + 0.75 * g) * (0.8 + 0.4 * big), wood);
 	c = mix(c, vec3(0.17, 0.062, 0.025) * (0.6 + fine), rust * (1.0 - wood));
 	c = mix(c, vec3(0.33, 0.32, 0.30), chips * 0.6 * (1.0 - wood));
 	// dirt gathers low and in the big stains
 	c *= 1.0 - grime * 0.55 * smoothstep(0.42, 0.72, big + 0.12 * (1.0 - up));
-	float bead = smoothstep(0.62, 0.74, pn(lp * 260.0)) * g_wet;
-	float film = g_wet * smoothstep(-0.6, 0.6, up + (pf(p * 5.0) - 0.5));
+	float bead = 0.0, film = 0.0;
+	if (g_wet > 0.0) {
+		bead = smoothstep(0.62, 0.74, pn(lp * 260.0)) * g_wet;
+		film = g_wet * smoothstep(-0.6, 0.6, up + (pf(p * 5.0) - 0.5));
+	}
 	ALBEDO = c * mix(1.0, 0.72, film * (0.4 + 0.6 * wood));
 	METALLIC = max(metal * (1.0 - rust), chips * 0.8 * (1.0 - wood));
 	float r = mix(rough, 0.85, rust * (1.0 - wood));
 	ROUGHNESS = mix(clamp(r + (fine - 0.5) * 0.25, 0.05, 1.0), 0.14, film * 0.65 + bead * 0.3);
-	float e = 0.004;
-	vec3 gn = vec3(pn((p + vec3(e, 0, 0)) * 90.0) - pn((p - vec3(e, 0, 0)) * 90.0), pn((p + vec3(0, e, 0)) * 90.0) - pn((p - vec3(0, e, 0)) * 90.0), pn((p + vec3(0, 0, e)) * 90.0) - pn((p - vec3(0, 0, e)) * 90.0));
+	vec3 gn = textureLod(g_lean, p * 5.625, 0.0).rgb * 2.0 - 1.0;
 	NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(gn * (0.10 + 0.25 * rust + 0.2 * wood), 0.0)).xyz);
 	AO = v_open;
+	SKYLIGHT
 	SPARKS
 	HAZE
 }

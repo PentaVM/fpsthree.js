@@ -89,16 +89,16 @@ func _process(_dt: float) -> void:
 		var l := sparks[i]
 		if not is_instance_valid(l):
 			sparks.remove_at(i)
-		elif l.light_energy > 0.001 and l.is_visible_in_tree():
+		elif l.light_energy > 0.001 and l.visible and l.is_inside_tree() and (l is Spark or l.is_visible_in_tree()): # (a shot round the corner lights the corner)
 			lit.append(l)
 	if lit.is_empty() and _dark:
 		return
 	_dark = lit.is_empty()
-	if lit.size() > 4:
+	if lit.size() > 3:
 		var c := get_viewport().get_camera_3d()
 		var eye := c.global_position if c else Vector3.ZERO
 		lit.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
-		lit.resize(4)
+		lit.resize(mini(lit.size(), 4))
 	var at := PackedVector4Array()
 	var col := PackedVector4Array()
 	var cut := PackedVector4Array()

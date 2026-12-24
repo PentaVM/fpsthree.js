@@ -3,7 +3,8 @@ shader_type spatial;
 // paint and its long streaks, and all the floods in one sum, with the very maps their shadows are made
 // of. No more is left of them once the wet ground has smeared them. What else shines (a shot, a torch,
 // the lightning, the sky) the engine lights them by.
-render_mode cull_back;
+render_mode ambient_light_disabled, cull_back;
+#include "res://shaders/skylight.gdshaderinc"
 #include "res://shaders/noise.gdshaderinc"
 #include "res://shaders/day.gdshaderinc"
 vec3 phase(vec3 got, float c) { return got * max(c, 0.0) * 0.3183; }
@@ -55,4 +56,8 @@ void fragment() {
 	METALLIC = v_mr.x;
 	EMISSION = col * (1.0 - 0.9 * v_mr.x) * lamps(v_p, n) * g_pre;
 	AO = tt_open(v_p, n);
+	// (the sky over the mirror is one of its own, the same all round, and by day five times the yard's: that is the shine
+	// of the wet ground under the clouds)
+	vec3 all = mix(vec3(0.0036, 0.003, 0.0018), vec3(0.221, 0.244, 0.263), g_day.w) + g_skylight.rgb * 0.5;
+	EMISSION += tt_lit(all * AO, all, clamp(dot(NORMAL, VIEW), 0.0, 1.0), ALBEDO, METALLIC, ROUGHNESS, SPECULAR) * g_skylight.w;
 }

@@ -11,6 +11,7 @@ extends Node3D
 var world: Node3D
 var site: Site # the world, if it is one of the migrated maps and not the yard
 var env: Environment
+var seen: Seen
 var mirror_env: Environment
 var mobile := false
 var args := {}
@@ -66,9 +67,16 @@ func _ready() -> void:
 		world.prepare()
 		_sky_lights()
 	print("world built in ", Time.get_ticks_msec() - t0, " ms")
-	# (what stands behind the walls is not drawn: only real faces hide, so nothing that shows is lost)
+	# (what stands behind the walls is not drawn: known beforehand, or else by the engine, from real faces alone)
 	var occ := world.scene_file_path.get_base_dir() + "/occ.res"
-	if site and ResourceLoader.exists(occ) and not args.has("noocc"):
+	if site and Seen.has(world) and not args.has("noocc") and not args.has("raysocc"):
+		seen = Seen.new()
+		seen.name = "Seen"
+		if seen.setup(world):
+			add_child(seen)
+		else:
+			seen = null
+	if site and seen == null and ResourceLoader.exists(occ) and not args.has("noocc"):
 		var oi := OccluderInstance3D.new()
 		oi.name = "Hides"
 		oi.occluder = load(occ)
@@ -634,9 +642,10 @@ func setup_environment() -> void:
 	env.sky = sky
 	sm.set_shader_parameter("airy", 1.0)
 	env.background_mode = Environment.BG_SKY
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = float(args.get("amb", "1.0"))
-	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	# (what the sky gives each material asks for itself: skylight.gdshaderinc)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color.BLACK
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	# (the curve of the web's camera, Hable's, fitted: post.js tt_tonemap)
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.tonemap_white = 2.4

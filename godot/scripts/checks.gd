@@ -2482,6 +2482,8 @@ func hides() -> void:
 	Settings.put("view", 0)
 	P.third = 0.0
 	await frames(10)
+	if main.seen:
+		main.seen._wait = 0
 	var v: Viewport = main.eye
 	var vps := [v.get_viewport_rid()]
 	if main.mirror:
@@ -2515,7 +2517,10 @@ func hides() -> void:
 		var pics: Array[Image] = []
 		var row := []
 		for on: bool in [false, true, false]:
-			v.use_occlusion_culling = on
+			if main.seen:
+				main.seen.off = not on
+			else:
+				v.use_occlusion_culling = on
 			await frames(2)
 			await RenderingServer.frame_post_draw
 			pics.append(v.get_texture().get_image())

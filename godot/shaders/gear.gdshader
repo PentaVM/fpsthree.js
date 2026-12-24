@@ -10,6 +10,7 @@ global uniform float g_wet;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
+#include "res://shaders/skylight.gdshaderinc"
 uniform float studio = 0.0;   // on the arsenal's turntable: a light of its own
 global uniform float g_camo;
 global uniform vec4 g_camo_a : source_color;
@@ -116,7 +117,9 @@ void fragment() {
 		metal = mix(metal, metal * 0.7, m);
 	}
 	NORMAL = n;
-	NORMAL_MAP = nm;
+	// (as the engine leans it by the picture, here already: the sky's light asks for it)
+	nm.xy = nm.xy * 2.0 - 1.0;
+	NORMAL = normalize(TANGENT * nm.x + BINORMAL * nm.y + n * sqrt(max(0.0, 1.0 - dot(nm.xy, nm.xy))));
 	ALBEDO = col;
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
@@ -124,6 +127,7 @@ void fragment() {
 	AO = v_open;
 	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }
 	EMISSION = (emission + col * fill * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0))) * mix(g_pre, 1.0, studio);
+	if (studio < 0.5) { SKYLIGHT }
 	SPARKS
 	if (studio < 0.5) { HAZE } else { FOG = vec4(0.0); }
 }

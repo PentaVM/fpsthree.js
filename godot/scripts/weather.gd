@@ -42,7 +42,7 @@ func setup(m: Node3D) -> void:
 	_sun.directional_shadow_split_1 = 0.06
 	_sun.directional_shadow_split_2 = 0.17
 	_sun.directional_shadow_split_3 = 0.42
-	_sun.directional_shadow_blend_splits = true
+	_sun.directional_shadow_blend_splits = RenderingServer.get_current_rendering_method() == "forward_plus" # (on a phone a third of what the sun costs, for a seam nobody finds)
 	_sun.directional_shadow_fade_start = 0.9
 	_sun.visible = false
 	add_child(_sun)
@@ -57,6 +57,7 @@ func apply() -> void:
 		main.game.beam.wet = false
 		Sfx.I.rain = false
 		RenderingServer.global_shader_parameter_set("g_wet", 0.0)
+		RenderingServer.global_shader_parameter_set("g_skylight", Vector4.ZERO)
 		RenderingServer.global_shader_parameter_set("g_sun", Vector4(0, 1, 0, 0))
 		main.wet_lens()
 		return
@@ -70,7 +71,7 @@ func apply() -> void:
 	RenderingServer.global_shader_parameter_set("g_wet", now["wet"])
 	_sun.visible = now["sun"] > 0.0 and not main.args.has("nosun")
 	main.game.lamps.burn(not day)
-	main.env.ambient_light_energy = float(main.args.get("amb", "1.0")) * (1.0 if day else 0.5) # (a night's own light is next to none: what is lit there is by its floods)
+	RenderingServer.global_shader_parameter_set("g_sky", load("res://world/sky_%s_%s.res" % ["dia" if day else "noche", "lluvia" if wet else "seco"]))
 	main.storm.wet = wet
 	main.game.beam.wet = wet
 	Sfx.I.rain = wet
