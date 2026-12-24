@@ -14,7 +14,7 @@ const KINDS := {
 	"hospital": {"name": "Hospital Old Wenderley", "what": "Un psiquiátrico abandonado de dos plantas, casi a oscuras", "file": "res://maps/hospital/map.scn", "ev": [-2.6, 0.8, 1.6, -4.2], "sky": Color(0, 0, 0), "least": Color(0.01, 0.012, 0.014), "sound": "in"},
 	"forest": {"name": "Casa del bosque", "what": "Una casa de dos plantas entre abetos, de noche, con luz en las ventanas", "file": "res://maps/forest/map.scn", "ev": [-5.0, 0.5, 2.2, -1.0, 0.35, 1.6], "dim": 3.6,
 		"rooms": [[-92.8, -0.07, 6.0, 9.03, 15.75], [-89.83, -12.05, 6.08, 3.03, 15.75], [-100.35, -0.05, 1.6, 3.0, 12.75]], "sky": Color(0, 0, 0), "least": Color(0.002, 0.0026, 0.0032), "sound": "out", "night": 0.16, "fog": [Color(0.0017, 0.0024, 0.0032), 0.012],
-		"day": {"what": "Una casa de dos plantas entre abetos, una mañana de sol, con las lámparas de dentro encendidas", "ev": [-7.0, 1.4, 1.2, 3.2, 0.5, 1.6], "dim": 0.0, "least": Color(0.02, 0.022, 0.024), "sun": 1.0, "fog": [Color(0.5, 0.62, 0.76), 0.6]}},
+		"day": {"what": "Una casa de dos plantas entre abetos, una mañana de sol, con las lámparas de dentro encendidas", "ev": [-6.75, 1.3, 1.2, 3.2, 0.5, 1.6], "dim": 0.0, "least": Color(0.02, 0.022, 0.024), "sun": 1.0, "fog": [Color(0.5, 0.62, 0.76), 0.6]}},
 }
 
 ## The map as it is at the hour chosen.
