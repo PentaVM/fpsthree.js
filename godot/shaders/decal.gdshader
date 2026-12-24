@@ -5,44 +5,56 @@
 // comes ready made in two small tables (fx.gd), and the floods' light, with their shadow,
 // from its corners (six.gdshaderinc): in the dark blood is dark.
 shader_type spatial;
-render_mode depth_draw_never, cull_back, shadows_disabled, skip_vertex_transform;
+render_mode depth_draw_never, cull_back, skip_vertex_transform; // (in the shade of the stacks they are in the shade)
+#include "res://shaders/day.gdshaderinc"
 #include "res://shaders/six.gdshaderinc"
-varying flat vec4 cust; // kind, seed, time it was made, -
-varying flat vec3 vx;
-varying flat vec3 vy;
-varying vec2 q;
-varying vec3 s_xp;
-varying vec3 s_xn;
-varying vec3 s_yp;
-varying vec3 s_yn;
-varying vec3 s_zp;
-varying vec3 s_zn;
-varying flat vec3 a_way; // the two floods that shine on it the most: their way (before the eye), their light
-varying flat vec3 a_col;
-varying flat vec3 b_way;
-varying flat vec3 b_col;
+// (what goes from its corners to its pixels is packed: a phone's card takes few such things from one shader, and
+// where they are too many the engine draws a plain white square: tools/limits.py)
+varying flat vec4 cust; // kind, seed, time it was made; its own x axis (before the eye) in the three that are left over
+varying flat vec4 ways; // the two floods that shine on it the most: their way, folded in two numbers each
+varying flat vec4 a_col; // and their light
+varying flat vec4 b_col;
+varying vec4 s1; // the light of five of its sides: x, -x, y, -y, z (its back is on the wall)
+varying vec4 s2;
+varying vec4 s3;
+varying vec4 s4; // (and how much of the day's sky reaches it)
+vec2 fold(vec3 d) {
+	d /= abs(d.x) + abs(d.y) + abs(d.z);
+	return d.z >= 0.0 ? d.xy : (1.0 - abs(d.yx)) * vec2(d.x >= 0.0 ? 1.0 : -1.0, d.y >= 0.0 ? 1.0 : -1.0);
+}
+vec3 unfold(vec2 e) {
+	vec3 d = vec3(e, 1.0 - abs(e.x) - abs(e.y));
+	float t = max(-d.z, 0.0);
+	return normalize(vec3(d.x - (d.x >= 0.0 ? t : -t), d.y - (d.y >= 0.0 ? t : -t), d.z));
+}
 void vertex() {
 	mat3 own = mat3(normalize(MODEL_MATRIX[0].xyz), normalize(MODEL_MATRIX[1].xyz), normalize(MODEL_MATRIX[2].xyz));
 	vec3 at = MODEL_MATRIX[3].xyz;
-	SIX(at, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, transpose(own), 0.3);
-	a_way = b_way = vec3(0.0, 0.0, 1.0);
-	a_col = b_col = vec3(0.0);
+	vec3 xp, xn, yp, yn, zp, zn;
+	six(at, (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, transpose(own), 0.3, xp, xn, yp, yn, zp, zn);
+	s1 = vec4(xp, zp.r);
+	s2 = vec4(xn, zp.g);
+	s3 = vec4(yp, zp.b);
+	s4 = vec4(yn, tt_open(at, own[2]));
+	vec3 a_way = vec3(0.0, 0.0, 1.0), b_way = a_way, a = vec3(0.0), b = a;
 	float most = 0.0, next = 0.0;
 	for (int i = 0; i < lamp_count; i++) {
 		vec3 l;
 		vec3 col = flood(i, at, at + own[0] * 1e-3, 0.3, l);
 		float k = dot(col, vec3(0.3333)) * max(0.0, dot(normalize(l), own[2]));
 		l = normalize((VIEW_MATRIX * vec4(l, 0.0)).xyz);
-		if (k > most) { next = most; b_way = a_way; b_col = a_col; most = k; a_way = l; a_col = col; }
-		else if (k > next) { next = k; b_way = l; b_col = col; }
+		if (k > most) { next = most; b_way = a_way; b = a; most = k; a_way = l; a = col; }
+		else if (k > next) { next = k; b_way = l; b = col; }
 	}
 	vec4 v = MODELVIEW_MATRIX * vec4(VERTEX, 1.0);
 	VERTEX = v.xyz * 0.9988;
 	NORMAL = normalize((MODELVIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
-	vx = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
-	vy = normalize((MODELVIEW_MATRIX * vec4(0.0, 1.0, 0.0, 0.0)).xyz);
-	q = (UV * 2.0 - 1.0) * vec2(1.0, -1.0);
-	cust = INSTANCE_CUSTOM;
+	vec3 vx = normalize((MODELVIEW_MATRIX * vec4(1.0, 0.0, 0.0, 0.0)).xyz);
+	UV = (UV * 2.0 - 1.0) * vec2(1.0, -1.0);
+	cust = vec4(INSTANCE_CUSTOM.xyz, vx.x);
+	a_col = vec4(a, vx.y);
+	b_col = vec4(b, vx.z);
+	ways = vec4(fold(a_way), fold(b_way));
 }
 uniform float now = 0.0;
 uniform sampler2D chance : filter_linear, repeat_enable; // 256 x 256 numbers by chance
@@ -82,6 +94,7 @@ float splat(vec2 p, float grow) {
 }
 void fragment() {
 	float kind = cust.x;
+	vec2 q = UV;
 	float r = length(q);
 	if (r > 1.0) discard;
 	float age = max(0.0, now - cust.z);
@@ -151,10 +164,13 @@ void fragment() {
 		ALPHA = m * mix(0.55, 0.96, edge) * (1.0 - wash * 0.75);
 	}
 	if (ALPHA < 0.01) discard;
-	NORMAL = normalize(vx * n.x + vy * n.y + NORMAL * n.z);
+	vec3 vx = vec3(cust.w, a_col.w, b_col.w);
+	NORMAL = normalize(vx * n.x + cross(NORMAL, vx) * n.y + NORMAL * n.z);
 	vec3 w = n * n;
-	vec3 got = (n.x > 0.0 ? s_xp : s_xn) * w.x + (n.y > 0.0 ? s_yp : s_yn) * w.y + (n.z > 0.0 ? s_zp : s_zn) * w.z;
+	vec3 got = (n.x > 0.0 ? s1.rgb : s2.rgb) * w.x + (n.y > 0.0 ? s3.rgb : s4.rgb) * w.y + vec3(s1.w, s2.w, s3.w) * w.z;
 	vec3 f0 = mix(vec3(0.16 * SPECULAR * SPECULAR), ALBEDO, METALLIC);
-	vec3 shine = a_col * ggx(NORMAL, VIEW, a_way, ROUGHNESS) + b_col * ggx(NORMAL, VIEW, b_way, ROUGHNESS);
+	vec3 shine = a_col.rgb * ggx(NORMAL, VIEW, unfold(ways.xy), ROUGHNESS) + b_col.rgb * ggx(NORMAL, VIEW, unfold(ways.zw), ROUGHNESS);
 	EMISSION = (ALBEDO * (1.0 - METALLIC) * got / PI + f0 * shine) * AO * g_pre;
+	AO *= s4.w;
+	SPECULAR *= 1.0 - 0.75 * g_day.w; // (what it would mirror by day is the stacks round it, not the bare sky)
 }

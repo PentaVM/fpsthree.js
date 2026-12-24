@@ -27,6 +27,16 @@ func run(name: String) -> void:
 	get_tree().quit()
 	OS.kill(OS.get_process_id())
 
+## The game kept open, told what to do from outside (tools/live.gd; not in what is given out).
+func live() -> void:
+	var l: Node = load("res://tools/live.gd").new()
+	l.set("main", main)
+	l.set("G", G)
+	l.set("P", P)
+	l.set("dir", main.args["live"])
+	add_child(l)
+	await l.call("run")
+
 var _n := 0
 func snap(name := "") -> void:
 	if DisplayServer.get_name() == "headless":

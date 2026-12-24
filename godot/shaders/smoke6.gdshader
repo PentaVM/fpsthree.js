@@ -14,33 +14,36 @@ uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable
 global uniform float g_full; // what comes out as white (main.gd _expose)
 uniform float density = 1.0;
 #include "res://shaders/six.gdshaderinc"
+// (few things go from its corners to its pixels, or a phone's card refuses it: tools/limits.py)
 varying flat vec4 cust; // frame 0..1, alpha, heat, seed
-varying flat vec2 cs;
-varying flat vec3 tint;
-varying flat vec2 size_lod; // half its size, the level of its picture
-varying vec3 s_xp;
-varying vec3 s_xn;
-varying vec3 s_yp;
-varying vec3 s_yn;
-varying vec3 s_zp;
-varying vec3 s_zn;
+varying vec4 s1; // the light of its six sides, and its turn in the two numbers left over
+varying vec4 s2;
+varying vec4 s3;
+varying vec4 s4;
+varying vec4 s5;
 void vertex() {
 	vec3 at = MODEL_MATRIX[3].xyz;
 	vec3 c = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
 	float s = MODEL_MATRIX[0].x, r = MODEL_MATRIX[0].y;
-	cs = vec2(cos(r), sin(r));
+	vec2 cs = vec2(cos(r), sin(r));
 	vec2 q = VERTEX.xy;
 	q = vec2(q.x * cs.x - q.y * cs.y, q.x * cs.y + q.y * cs.x) * s;
 	VERTEX = c + vec3(q, 0.0);
 	NORMAL = vec3(0.0, 0.0, 1.0);
 	cust = INSTANCE_CUSTOM;
-	tint = COLOR.rgb;
-	size_lod = vec2(s * 0.5, log2(max(1.0, float(textureSize(ta, 0).x) / 8.0 * -c.z * 2.0 / max(s * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y, 1e-3))));
+	UV2 = vec2( // half its size, the level of its picture
+		s * 0.5, log2(max(1.0, float(textureSize(ta, 0).x) / 8.0 * -c.z * 2.0 / max(s * PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y, 1e-3))));
 	mat3 mine = mat3(vec3(cs.x, -cs.y, 0.0), vec3(cs.y, cs.x, 0.0), vec3(0.0, 0.0, 1.0)); // (into the picture's own turn)
-	SIX(at, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, mine * mat3(VIEW_MATRIX), 0.0);
+	vec3 xp, xn, yp, yn, zp, zn;
+	six(at, (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, mine * mat3(VIEW_MATRIX), 0.0, xp, xn, yp, yn, zp, zn);
+	s1 = vec4(xp, zn.r);
+	s2 = vec4(xn, zn.g);
+	s3 = vec4(yp, zn.b);
+	s4 = vec4(yn, cs.x);
+	s5 = vec4(zp, cs.y);
 }
-vec4 frame(sampler2D t, vec2 uv, float f) {
-	return textureLod(t, (vec2(mod(f, 8.0), floor(f / 8.0)) + clamp(uv, 0.01, 0.99)) / 8.0, size_lod.y);
+vec4 frame(sampler2D t, vec2 uv, float f, float lod) {
+	return textureLod(t, (vec2(mod(f, 8.0), floor(f / 8.0)) + clamp(uv, 0.01, 0.99)) / 8.0, lod);
 }
 varying vec3 lp; // right, top, back
 varying vec3 ln; // left, bottom, front
@@ -49,7 +52,7 @@ void fragment() {
 	float i = floor(f), k = fract(f);
 	vec2 uv = UV;
 	if (cust.w > 0.5) uv.x = 1.0 - uv.x;
-	vec4 a = mix(frame(ta, uv, i), frame(ta, uv, i + 1.0), k);
+	vec4 a = mix(frame(ta, uv, i, UV2.y), frame(ta, uv, i + 1.0, UV2.y), k);
 	// (the picture's heart is full: capped, or the faintest breath would be a solid lump there)
 	float alpha = clamp(1.0 - pow(1.0 - min(a.a, 0.97), density * cust.y), 0.0, 1.0);
 	if (alpha < 0.003) discard;
@@ -58,13 +61,14 @@ void fragment() {
 	vec4 w = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
 	float scene = -w.z / w.w;
 	float mine = -VERTEX.z;
-	alpha *= clamp((scene - mine) / max(size_lod.x * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(size_lod.x * 0.6, 0.8), 0.05), 0.0, 1.0);
+	alpha *= clamp((scene - mine) / max(UV2.x * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(UV2.x * 0.6, 0.8), 0.05), 0.0, 1.0);
 	if (alpha < 0.003) discard;
 	ALPHA = alpha;
-	vec4 b = mix(frame(tb, uv, i), frame(tb, uv, i + 1.0), k);
+	vec4 b = mix(frame(tb, uv, i, UV2.y), frame(tb, uv, i + 1.0, UV2.y), k);
 	if (cust.w > 0.5) { float t = a.r; a.r = b.r; b.r = t; }
 	lp = a.rgb;
 	ln = b.rgb;
+	vec3 tint = COLOR.rgb;
 	ALBEDO = tint;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
@@ -76,14 +80,14 @@ void fragment() {
 	float much = h * g_pre / (1.5 * g_full);
 	e = min(e, h * vec3(1.0, 0.74, 0.5)) / max(1.0, much);
 	e = mix(e, vec3(e.r), smoothstep(4.0, 40.0, much));
-	e += tint * 0.32 * (s_xp * lp.x + s_xn * ln.x + s_yp * lp.y + s_yn * ln.y + s_zp * ln.z + s_zn * lp.z * 1.5);
+	e += tint * 0.32 * (s1.rgb * lp.x + s2.rgb * ln.x + s3.rgb * lp.y + s4.rgb * ln.y + s5.rgb * ln.z + vec3(s1.w, s2.w, s3.w) * lp.z * 1.5);
 	EMISSION = min(e * g_pre, vec3(40.0 * g_full)); // (far over white; Forward+ gives back black for more)
 }
 void light() {
 	// the lamp's way in the picture's own turn
 	vec3 l = LIGHT;
+	vec2 cs = vec2(s4.w, s5.w);
 	l.xy = vec2(l.x * cs.x + l.y * cs.y, -l.x * cs.y + l.y * cs.x);
-	if (cust.w > 0.5) l.x = l.x;
 	vec3 w = l * l;
 	float lit = (l.x > 0.0 ? lp.x : ln.x) * w.x + (l.y > 0.0 ? lp.y : ln.y) * w.y + (l.z > 0.0 ? ln.z : lp.z * 1.5) * w.z;
 	// (no nearer than a metre: the gas a shot leaves lies right on its flash, and would burn white;
