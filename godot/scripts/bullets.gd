@@ -259,9 +259,16 @@ func _thing(r: Round, d: Vector3, w: Dictionary) -> void:
 		Fx.I.impact(p, n, of, d)
 	if _loud(r):
 		Sfx.at("impact_ground" if ground else ("impact_wood" if of == "wood" else "impact_metal"), p, -1.0, randf_range(0.9, 1.1), 6.0, 90.0)
+	if of == "glass" and r.hits < 6: # (a pane takes little from it)
+		r.hits += 1
+		r.keep *= 0.95
+		r.v *= 0.97
+		r.p = p + d * 0.02
+		return
 	if not ground and not r.pierced and (n.y < 0.5 or game.site) and game.pierces(w):
 		# a box is two skins of thin steel with air between: through its width, not its length
-		var back := Phys.ray(self, p + d * 3.4, p + d * 0.02, Phys.WORLD)
+		# (in a migrated map, only what is no thicker than a board, and out right behind it)
+		var back: Dictionary = game.through(p, d, 0.06 / maxf(cosi, 0.3)) if game.site else Phys.ray(self, p + d * 3.4, p + d * 0.02, Phys.WORLD)
 		if not back.is_empty() and (game.site or back["shape"] == w["shape"]) and float(r.def.get("pellets", 1)) < 2.0:
 			var ex: Vector3 = back["position"]
 			if close:
@@ -271,6 +278,6 @@ func _thing(r: Round, d: Vector3, w: Dictionary) -> void:
 			r.v *= 0.74
 			r.v += Fx.rv(-1, 1) * 9.0
 			r.gone += p.distance_to(ex)
-			r.p = ex + d * 0.02
+			r.p = ex + d * (0.001 if game.site else 0.02)
 			return
 	r.far = 0.0

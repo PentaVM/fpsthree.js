@@ -2102,6 +2102,88 @@ func wallscan() -> void:
 			print(">> %.1f %s" % [y, row])
 			y -= 0.15
 
+## Where a round would go through what is seen: rays from wherever one can stand, against the drawn faces and against
+## the solid ones. Says what was drawn there, the most first. --n=rays from each place
+func gaps() -> void:
+	var w := G.site
+	while not w.ready_ways():
+		await frames(2)
+	const SEEN := 1 << 20
+	var who := {}
+	for g: GeometryInstance3D in w.find_children("*", "GeometryInstance3D", true, false):
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY or not (g is MeshInstance3D or g is MultiMeshInstance3D):
+			continue
+		var me: Mesh = g.mesh if g is MeshInstance3D else g.multimesh.mesh
+		var ats: Array = [g.global_transform] if g is MeshInstance3D else range(g.multimesh.instance_count).map(func(i: int) -> Transform3D: return g.global_transform * g.multimesh.get_instance_transform(i))
+		for i in me.get_surface_count():
+			var m := (g.get_active_material(i) if g is MeshInstance3D else me.surface_get_material(i)) as ShaderMaterial
+			var a := me.surface_get_arrays(i)
+			var v: PackedVector3Array = a[Mesh.ARRAY_VERTEX]
+			var f := PackedVector3Array()
+			if a[Mesh.ARRAY_INDEX]:
+				for k: int in a[Mesh.ARRAY_INDEX]:
+					f.append(v[k])
+			else:
+				f = v
+			var c := ConcavePolygonShape3D.new()
+			c.backface_collision = true
+			c.set_faces(f)
+			var b := StaticBody3D.new()
+			b.collision_layer = SEEN
+			b.collision_mask = 0
+			who[b] = "%s · %s · %s" % [g.name, m.resource_name if m else "?", m.shader.resource_path.get_file() if m and m.shader else "?"]
+			w.add_child(b)
+			for t: Transform3D in ats:
+				var cs := CollisionShape3D.new()
+				cs.shape = c
+				b.add_child(cs)
+				cs.global_transform = t
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var rnd := RandomNumberGenerator.new()
+	rnd.seed = int(main.args.get("seed", "5"))
+	var miss := {}
+	var all := 0
+	var n := int(main.args.get("n", "24"))
+	var places := w.places()
+	for p: Vector3 in places:
+		var from := w.floor_at(p + Vector3(0, 0.3, 0)) + Vector3(0, 1.5, 0)
+		for k in n:
+			var d := Vector3(rnd.randfn(), rnd.randfn() * 0.45, rnd.randfn()).normalized()
+			var h := Phys.ray(P, from, from + d * 60.0, SEEN)
+			if h.is_empty():
+				continue
+			all += 1
+			var at: Vector3 = h["position"]
+			var s := Phys.ray(P, from, at + d * 0.35, Phys.SOLID)
+			if s.is_empty():
+				var id: String = who[h["collider"]]
+				if not miss.has(id):
+					miss[id] = [0, []]
+				miss[id][0] += 1
+				if miss[id][1].size() < 3:
+					miss[id][1].append(at.snapped(Vector3.ONE * 0.1))
+			elif not s["collider"] is RigidBody3D:
+				# and a round itself, sent that way: what it goes on through, and how far beyond it ends
+				var r := Bullets.I.shoot(from, d, G.gun, null, from)
+				for i in 40:
+					if r.far > 0.0:
+						Bullets.I._step(r, 0.02)
+				Bullets.I.live.erase(r)
+				var on := from.distance_to(r.p) - from.distance_to(s["position"])
+				if on > 0.2 and (r.p - from).normalized().dot(d) > 0.995:
+					var id: String = "THROUGH " + Site.made(s) + " " + who[h["collider"]]
+					if not miss.has(id):
+						miss[id] = [0, []]
+					miss[id][0] += 1
+					if miss[id][1].size() < 3:
+						miss[id][1].append([at.snapped(Vector3.ONE * 0.1), snappedf(on, 0.1)])
+	var ks := miss.keys()
+	ks.sort_custom(func(a: String, b: String) -> bool: return miss[a][0] > miss[b][0])
+	say("rays %d places %d" % [all, places.size()], "through", ks.reduce(func(t: int, k: String) -> int: return t + miss[k][0], 0))
+	for k: String in ks.slice(0, int(main.args.get("top", "60"))):
+		say("gap", miss[k][0], k, miss[k][1])
+
 ## Free walls to hang a gun on: --y=floor heights,... ; each found: where one would stand, the way to the wall.
 func freewalls() -> void:
 	var w := G.site

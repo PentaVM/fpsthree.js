@@ -246,10 +246,44 @@ func pierces(w: Dictionary) -> bool:
 	return s != null and s.get_meta("pen", false)
 
 func _thin(w: Dictionary) -> bool:
-	var n: Vector3 = w["normal"]
-	var p: Vector3 = w["position"]
-	var b := Phys.ray(self, p - n * 0.09, p - n * 0.002, Phys.SOLID)
-	return not b.is_empty() and not Phys.ray(self, p - n * 0.09, p - n * 0.4, Phys.SOLID).size() > 0
+	return not through(w["position"], -w["normal"], 0.06).is_empty()
+
+## Where a round that comes in at p, going d, is out again, if what it met is no thicker than `most` ({} if it is).
+## A board on a wall is no way through the wall: every face on the way in is counted, and every one on the way out,
+## and it is out when there are as many of these as of those.
+func through(p: Vector3, d: Vector3, most: float) -> Dictionary:
+	var sp := get_world_3d().direct_space_state
+	var q := PhysicsRayQueryParameters3D.create(p, p, Phys.SOLID)
+	q.hit_back_faces = false
+	q.hit_from_inside = false
+	var ins := [0.0]
+	var outs := []
+	var at := 0.002
+	while ins.size() < 8:
+		q.from = p + d * at
+		q.to = p + d * (most + 0.004)
+		var h := sp.intersect_ray(q)
+		if h.is_empty():
+			break
+		at = p.distance_to(h["position"])
+		ins.append(at - 0.004) # (what lies flat against another begins where that one ends)
+		at += 0.001
+	at = most
+	while outs.size() < 8:
+		q.from = p + d * at
+		q.to = p + d * 0.001
+		var h := sp.intersect_ray(q)
+		if h.is_empty():
+			break
+		at = p.distance_to(h["position"])
+		outs.push_front([at, h])
+		at -= 0.001
+		if at <= 0.001:
+			break
+	for i in outs.size():
+		if ins.filter(func(x: float) -> bool: return x <= outs[i][0]).size() <= i + 1:
+			return outs[i][1]
+	return {}
 
 # ------------------------------------------------------------------- the soldiers' senses
 func can_see(e: Enemy, dist: float) -> bool:
@@ -402,6 +436,9 @@ func enemy_shoot(e: Enemy, dist: float) -> void:
 		var side := d.cross(Vector3.UP).normalized()
 		var off := 0.5 + dist * 0.02 + randf() * 0.7
 		at += side * off * (1.0 if randf() < 0.5 else -1.0) + Vector3(0, randf_range(-0.5, 0.75), 0)
+	# (the barrel's end may be past a wall he stands against)
+	if not Phys.ray(self, e.eye(), m, Phys.SOLID).is_empty():
+		m = e.eye()
 	d = (at - m).normalized()
 	Bullets.I.shoot(m, d, HIS, e, m, 1.0 if randf() < 0.38 else (0.35 if dist < 25.0 else 0.0))
 
@@ -845,6 +882,8 @@ func _fire() -> void:
 	var f := -c.basis.z
 	if third: # behind the body the round starts level with it: nothing between the lens and the back is hit
 		o += f * maxf(0.0, (player.eye() - o).dot(f))
+		if not Phys.ray(self, player.eye(), o, Phys.SOLID).is_empty(): # (the shoulder past a corner)
+			o = player.eye()
 	# the sight is set so the round crosses its line at fifty metres
 	var up := Bullets.holdover(gun, 25.0 if gun["kind"] in ["pistol", "shotgun"] else 50.0)
 	var muzzle: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], player.cam).origin
