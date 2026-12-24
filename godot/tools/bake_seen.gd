@@ -3,7 +3,7 @@ extends SceneTree
 ## (scripts/seen.gd). This asks tools/seen/seen.cpp, built beside it:
 ##   (needs a graphics driver) godot --path godot -s tools/bake_seen.gd -- <seen> <a folder to work in> [hospital,forest] [rays a cell]
 
-const HOW := {"hospital": [1.5, 1.25, 60.0, 0.25], "forest": [2.0, 1.5, 90.0, 0.5]} # a cell's side and height, how far, a bit of air
+const HOW := {"hospital": [1.5, 1.25, 60.0, 0.25], "forest": [2.0, 1.5, 480.0, 0.5]} # a cell's side and height, how far, a bit of air
 
 func _init() -> void:
 	var a := OS.get_cmdline_user_args()
