@@ -18,6 +18,7 @@ uniform float suppress = 0.0;
 uniform float scope = 0.0;
 uniform float scope_r = 1.0;
 uniform float bloom = 1.0;
+uniform bool grown = false; // the picture is drawn smaller than it is shown
 global uniform vec4 g_day;
 
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -54,8 +55,27 @@ void fragment() {
 	}
 	// the glass spreads the colours a little toward the edges
 	vec2 ca = (uv - 0.5) * 0.0022 * r2;
-	vec3 col = vec3(see(uv + ca).r, see(uv).g, see(uv - ca).b);
-	if (sharpen > 0.0) {
+	vec3 col;
+	if (grown) { // drawn smaller than it is shown: Catmull and Rom's curve through sixteen of its points, in five readings
+		vec2 at = uv / px, mid = floor(at - 0.5) + 0.5, f = at - mid;
+		vec2 w0 = f * (f * (1.0 - 0.5 * f) - 0.5), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
+		vec2 wm = 1.0 - w0 - w3;
+		vec2 t0 = (mid - 1.0) * px, tm = (mid + w2 / wm) * px, t3 = (mid + 2.0) * px;
+		vec3 c0 = see(tm), c1 = see(vec2(tm.x, t0.y)), c2 = see(vec2(t0.x, tm.y)), c3 = see(vec2(t3.x, tm.y)), c4 = see(vec2(tm.x, t3.y));
+		vec4 k = vec4(wm.x * w0.y, w0.x * wm.y, w3.x * wm.y, wm.x * w3.y);
+		float km = wm.x * wm.y;
+		col = (c0 * km + c1 * k.x + c2 * k.y + c3 * k.z + c4 * k.w) / (km + k.x + k.y + k.z + k.w);
+		vec3 lo = min(c0, min(min(c1, c2), min(c3, c4))), hi = max(c0, max(max(c1, c2), max(c3, c4)));
+		col = clamp(col, lo, hi); // (no dark ring about a lamp)
+		vec3 plain = see(uv);
+		col += vec3(see(uv + ca).r - plain.r, 0.0, see(uv - ca).b - plain.b);
+		float e0 = luma(c1), e1 = luma(c2), e2 = luma(c3), e3 = luma(c4);
+		float s = clamp((luma(col) - (e0 + e1 + e2 + e3) * 0.25) * 0.7 * sharpen, -0.05, 0.05);
+		col += s * (1.0 - smoothstep(0.6, 0.95, max(max(e0, e1), max(e2, e3))));
+	} else {
+		col = vec3(see(uv + ca).r, see(uv).g, see(uv - ca).b);
+	}
+	if (!grown && sharpen > 0.0) {
 		float e0 = luma(see(uv + vec2(px.x, 0.0))), e1 = luma(see(uv - vec2(px.x, 0.0)));
 		float e2 = luma(see(uv + vec2(0.0, px.y))), e3 = luma(see(uv - vec2(0.0, px.y)));
 		float s = clamp((luma(col) - (e0 + e1 + e2 + e3) * 0.25) * 0.8 * sharpen, -0.05, 0.05);

@@ -245,7 +245,8 @@ void fragment() {
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
 	AO = tt_open(vWp, vec3(0.0, 1.0, 0.0));
 	SPECULAR = 0.35;
-	SKYLIGHT_DULL // (the mirror stands in for what would shine on it)
+	if (mirror_on < 0.5 && g_wet > 0.5) { SKYLIGHT } // (no mirror: the sky shines on the water in its place)
+	else { SKYLIGHT_DULL }
 	SPARKS
 	HAZE
 }

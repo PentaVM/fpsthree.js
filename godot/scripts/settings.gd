@@ -33,9 +33,16 @@ static var SPEC := {
 	"life": [100, "Escenario", "Tu vida", [[100, "100 · normal"], [200, "200 · resistente"], [300, "300 · duro"], [500, "500 · acorazado"]]],
 	"hour": ["noche", "Escenario", "Hora", [["noche", "Noche"], ["dia", "Día"]]],
 	"weather": ["lluvia", "Escenario", "Clima", [["lluvia", "Tormenta · con lluvia"], ["seco", "Despejado · sin lluvia"]]],
-	"quality": ["ultra", "Gráficos", "Calidad gráfica", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
-	"resolution": [1.0, "Gráficos", "Resolución de la escena", [0.6, 1.5, 0.05, "%"]],
-	"dynamicRes": [false, "Gráficos", "Resolución dinámica (la baja solo si no llega a 60 FPS)", null],
+	"quality": ["ultra", "Rendimiento", "Motor gráfico", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
+	"resolution": [1.0, "Rendimiento", "Resolución de la escena", [0.5, 1.5, 0.05, "%"]],
+	"dynamicRes": [false, "Rendimiento", "Resolución automática", null],
+	"goal": [60, "Rendimiento", "FPS que debe sostener", [[60, "60"], [90, "90"], [120, "120"], [30, "30"]]],
+	"edges": [4, "Rendimiento", "Suavizado de bordes", [[4, "4× · bordes limpios"], [2, "2× · más ligero"], [0, "Solo filtro (FXAA)"]]],
+	"wetMirror": [true, "Rendimiento", "Reflejos del suelo mojado", null],
+	"torchShadow": [true, "Rendimiento", "Sombras de la linterna", null],
+	"maxFps": [0, "Rendimiento", "Límite de FPS", [[0, "El de la pantalla"], [30, "30"], [60, "60"], [90, "90"], [120, "120"]]],
+	"fps": [false, "Rendimiento", "Mostrar FPS", null],
+	"res": [1.0, "", "", null], # how much of the resolution the automatic one had to leave it at, for the next start
 	"sharpen": [0.8, "Gráficos", "Nitidez", [0.0, 2.0, 0.05, "%"]],
 	"brightness": [0.0, "Gráficos", "Brillo", [-1.0, 1.5, 0.05, "ev"]],
 	"clarity": [0.25, "Gráficos", "Claridad (menos niebla y sombras más abiertas)", [0.0, 1.0, 0.05, "%"]],
@@ -72,11 +79,65 @@ static var SPEC := {
 	"crosshair": [true, "Interfaz", "Retícula de cadera", null],
 	"hudScale": [1.0, "Interfaz", "Tamaño de la interfaz", [0.6, 1.5, 0.05, "%"]],
 	"hudOpacity": [0.9, "Interfaz", "Opacidad de los botones", [0.25, 1.0, 0.05, "%"]],
-	"fps": [false, "Interfaz", "Mostrar FPS", null],
 	"camo": ["none", "Desafíos", "Camuflaje del arma", []],
 	"reticle": ["cross", "Desafíos", "Retícula de cadera", []],
 }
-const SECTIONS := ["Escenario", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
+# what each does, in the player's words: written under its name in the menu
+const WHAT := {
+	"map": "Dónde se juega. El puerto es abierto y grande; el hospital, pasillos a oscuras; la casa, un bosque con una cabaña en medio.",
+	"mode": "Contra quién y con qué reglas. Se aplica al empezar en el mapa.",
+	"level": "Puntería, daño y número de enemigos, y lo que tardas en recuperarte.",
+	"life": "Los puntos de vida con los que empiezas. Más vida aguanta más impactos en cualquier modo.",
+	"hour": "De noche hay focos, linterna y poca vista; de día, sol y te ven de lejos. En el hospital siempre es de noche.",
+	"weather": "Con tormenta hay lluvia, truenos, suelo mojado y menos vista. Despejado también es lo más ligero.",
+	"quality": "«Alta» y «Ultra» dibujan el mismo juego con dos motores. En el móvil «Alta» va mucho más rápido; «Ultra» es el de PC. Entra al reiniciar.",
+	"resolution": "Cuántos puntos se dibujan antes de llevarlos a la pantalla. Es lo que más pesa: al 80 % la gráfica trabaja un tercio menos y casi no se nota.",
+	"dynamicRes": "Si los FPS caen, baja la resolución lo justo y la vuelve a subir en cuanto puede. La imagen se reescala con un filtro que conserva los bordes.",
+	"goal": "Los FPS que la resolución automática intenta no perder.",
+	"edges": "Quita los dientes de sierra de los bordes. Menos es más ligero, sobre todo en móviles modestos.",
+	"wetMirror": "El suelo mojado del puerto refleja contenedores, focos y soldados. Sin ellos se dibuja la escena una vez menos cuando llueve.",
+	"torchShadow": "Lo que ilumina tu linterna proyecta sombra. Sin ellas la linterna pesa menos.",
+	"maxFps": "Un tope calienta menos el móvil y gasta menos batería, y así los FPS no caen al rato de jugar.",
+	"fps": "Enseña arriba los fotogramas por segundo y lo que tarda cada imagen.",
+	"sharpen": "Realza los detalles finos. Muy alta marca los bordes.",
+	"brightness": "Aclara u oscurece toda la imagen.",
+	"clarity": "Menos niebla y sombras más abiertas: se ve más, con menos ambiente.",
+	"bloom": "El halo de los focos, los disparos y las explosiones.",
+	"grain": "El ruido fino de una cámara de verdad, más visible a oscuras.",
+	"wetLens": "Gotas y regueros sobre el objetivo cuando llueve. A 0 no se dibujan y la imagen es algo más ligera.",
+	"vignette": "Oscurece un poco las esquinas.",
+	"lens": "Curva la imagen como una cámara de pecho.",
+	"scopeBlur": "Al apuntar con visor, desenfoca lo que queda fuera de él.",
+	"primary": "La primera arma con la que sales.",
+	"secondary": "La que llevas en la funda.",
+	"view": "Tercera persona ves a tu soldado; al apuntar la cámara se acerca. Primera persona, desde sus ojos.",
+	"tpDist": "Lo lejos que queda la cámara de tu soldado.",
+	"shoulder": "Sobre qué hombro mira la cámara. En partida se cambia con X.",
+	"fov": "Cuánto abarca la vista. Más grados ven más a los lados y todo parece más lejos.",
+	"carry": "Dónde sostienes el arma sin apuntar. Más baja tapa menos.",
+	"headBob": "Cuánto se mueve la vista al andar y correr. A 0 marea menos.",
+	"weaponSway": "Cuánto se mecen las manos y el arma al moverte y al girar.",
+	"sens": "Lo rápido que gira la vista con el dedo, el ratón o el mando.",
+	"aimSens": "Lo mismo mientras apuntas, respecto a la normal.",
+	"invertY": "Arrastrar hacia arriba mira hacia abajo.",
+	"aimAssist": "Frena un poco la mira al pasar sobre un enemigo. No afecta al ratón.",
+	"vibration": "Fuerza de la vibración al disparar y al recibir.",
+	"gyro": "Mueve la mira inclinando el teléfono.",
+	"gyroSens": "Cuánto gira la vista al inclinar el teléfono.",
+	"touchCurve": "Un gesto rápido gira más que uno lento con el mismo recorrido.",
+	"crouchToggle": "Un toque te agacha y otro te levanta. Si no, solo mientras pulsas.",
+	"sprintToggle": "Un toque empieza a correr y otro para. Si no, solo mientras pulsas.",
+	"volume": "El de todo el juego.",
+	"minimap": "El plano de la esquina, con los enemigos que se han dejado oír.",
+	"minimapSize": "Lo grande que es ese plano.",
+	"minimapRotate": "Arriba siempre es hacia donde miras. Si no, arriba es el norte.",
+	"crosshair": "La marca del centro cuando no apuntas.",
+	"hudScale": "Tamaño de botones, vida, munición y avisos.",
+	"hudOpacity": "Lo visibles que son los botones táctiles.",
+	"camo": "La pintura de tus armas. Se ganan con los desafíos de abajo.",
+	"reticle": "La forma de la marca del centro. Se ganan con los desafíos.",
+}
+const SECTIONS := ["Escenario", "Rendimiento", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
 
 static var again := false # (this is not the first ground of this run: what was chosen in the menu counts, not the command line)
 
@@ -105,6 +166,7 @@ static func boot(mobile: bool) -> void:
 		SPEC["reticle"][3].append([k, Progress.RETICLES[k]])
 	if mobile: # (the same picture from the renderer made for phones; Ultra is there to be chosen)
 		SPEC["quality"][0] = "alta"
+		SPEC["dynamicRes"][0] = true # (sixty frames first: a phone's points are too small to miss a few of them)
 	for k in SPEC:
 		v[k] = SPEC[k][0]
 	if not kept:
@@ -127,10 +189,13 @@ static func boot(mobile: bool) -> void:
 		if mobile and int(d.get("since", 0)) < 36:
 			v["quality"] = "alta"
 			write_json(PATH, kept_as())
+		if mobile and int(d.get("since", 0)) < 47: # (it was off unless asked for, and now it is on unless refused)
+			v["dynamicRes"] = true
+			write_json(PATH, kept_as())
 
 static func kept_as() -> Dictionary:
 	var d := v.duplicate()
-	d["since"] = 36
+	d["since"] = 47
 	return d
 
 static func read_json(p: String) -> Variant:

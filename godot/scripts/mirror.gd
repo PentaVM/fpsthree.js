@@ -51,7 +51,7 @@ func _process(_dt: float) -> void:
 	var main := get_parent().get_viewport().get_camera_3d()
 	if main == null or ground == null:
 		return
-	var vs := Vector2(get_window().size)
+	var vs := Vector2((Eye.I.size if Eye.I else get_window().size).min(get_window().size))
 	var want := Vector2i(maxi(64, int(vs.x * scale_k)), maxi(36, int(vs.y * scale_k)))
 	if size != want:
 		size = want

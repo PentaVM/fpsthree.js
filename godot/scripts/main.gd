@@ -436,15 +436,16 @@ func _indoors() -> void:
 		env.ssao_intensity = 1.2
 	_plain = false
 
-## «Resolución dinámica» (main.js govern): off unless the player asks for it. A step down when
-## the frames come late, a step up after a calm spell; the picture's own size is never touched.
-var _gov := {"k": 1.0, "n": 0, "sum": 0.0, "skip": 2, "calm": 0, "wait": 4}
+## «Resolución automática»: a step down when the frames come late and it is the card that is late, by as much as it is
+## late; up again after a calm spell. Where the card says nothing of its time, by small steps.
+var _gov := {"k": 1.0, "n": 0, "sum": 0.0, "skip": 2, "calm": 0, "wait": 4, "up": 0}
 func _govern(dt: float) -> void:
-	if not Settings.v["dynamicRes"] or dt <= 0.0 or dt > 0.25 or args.has("shot"):
+	if not Settings.v["dynamicRes"] or dt <= 0.0 or dt > 0.25 or args.has("shot") or args.has("live") or (bench and bench.on):
 		return
+	var goal := 1000.0 / minf(float(Settings.v["goal"]), maxf(30.0, DisplayServer.screen_get_refresh_rate() if DisplayServer.screen_get_refresh_rate() > 0.0 else 60.0))
 	_gov.n += 1
-	_gov.sum += dt
-	if _gov.sum < 1.2:
+	_gov.sum += minf(dt * 1000.0, goal * 2.5) # (one frame held up by something else is not the card's doing)
+	if _gov.sum < 900.0:
 		return
 	var mean: float = _gov.sum / _gov.n
 	_gov.n = 0
@@ -452,22 +453,39 @@ func _govern(dt: float) -> void:
 	if _gov.skip > 0:
 		_gov.skip -= 1
 		return
+	var card := 0.0
+	for v in [eye.get_viewport_rid(), get_viewport().get_viewport_rid()] + ([mirror.get_viewport_rid()] if mirror else []):
+		RenderingServer.viewport_set_measure_render_time(v, true)
+		card += RenderingServer.viewport_get_measured_render_time_gpu(v)
 	var was: float = _gov.k
-	if mean > 0.0182:
+	var k := was
+	if mean > goal * 1.07:
 		_gov.calm = 0
-		_gov.k = maxf(0.7, was - (0.15 if mean > 0.025 else 0.08))
-	elif mean < 0.0172:
+		if card < 1.0:
+			k = was - (0.15 if mean > goal * 1.5 else 0.08)
+		elif card > mean * 0.7: # (or it is the processor, and fewer points would not help it)
+			k = was * clampf(sqrt(goal * 0.88 / card), 0.75, 0.95)
+		if k != was and _gov.up > 0: # it had just gone up: longer until the next try
+			_gov.wait = mini(40, _gov.wait * 2)
+	elif was < 1.0:
 		_gov.calm += 1
-		if _gov.calm >= _gov.wait and was < 1.0:
+		if _gov.calm >= _gov.wait:
 			_gov.calm = 0
-			_gov.wait = mini(20, _gov.wait * 2)
-			_gov.k = minf(1.0, was + 0.08)
-	if _gov.k != was:
+			k = was + 0.05
+			_gov.up = 4
+	_gov.up = maxi(0, _gov.up - 1)
+	k = clampf(snappedf(k, 0.05), 0.6, 1.0)
+	if k != was:
+		_gov.k = k
 		_gov.skip = 1
+		Settings.v["res"] = k # (the next start begins here)
 		_scale()
 
 func _scale() -> void:
-	eye.sized(Settings.v["resolution"] * (_gov.k if Settings.v["dynamicRes"] else 1.0))
+	if not Settings.v["dynamicRes"]:
+		_gov.k = 1.0
+	eye.sized(Settings.v["resolution"] * _gov.k)
+	_post_m.set_shader_parameter("grown", eye.grown())
 
 func _process(dt: float) -> void:
 	if _lens.get_meta("on", false) and Engine.get_process_frames() % 2 == 0: # (it creeps: every other frame will do)
@@ -512,6 +530,7 @@ func _notification(what: int) -> void:
 		if hud and game and Settings.kept and hud.playing() and not game.dead:
 			hud.menu.pause()
 		if what == NOTIFICATION_APPLICATION_PAUSED:
+			Settings.write_json(Settings.PATH, Settings.kept_as())
 			AudioServer.set_bus_mute(0, true)
 	elif what in [NOTIFICATION_APPLICATION_RESUMED, NOTIFICATION_APPLICATION_FOCUS_IN]:
 		AudioServer.set_bus_mute(0, false)
@@ -532,8 +551,18 @@ func apply(k: String) -> void:
 		_post_m.set_shader_parameter("lift", v["clarity"])
 	if all or k in ["hour", "weather"]:
 		weather.apply()
+	if all:
+		_gov.k = clampf(v["res"], 0.6, 1.0)
 	if all or k in ["resolution", "dynamicRes"]:
 		_scale()
+	if all or k == "edges":
+		eye.msaa_3d = {4: Viewport.MSAA_4X, 2: Viewport.MSAA_2X}.get(v["edges"], Viewport.MSAA_DISABLED)
+	if all or k == "maxFps":
+		Engine.max_fps = v["maxFps"] if not args.has("fixed-fps") else 0
+	if all or k == "torchShadow":
+		game.beam.shades(v["torchShadow"])
+	if k == "wetMirror":
+		weather.apply()
 	for p in [["sharpen", "sharpen"], ["grain", "grain"], ["vignette", "vig"], ["lens", "lens"]]:
 		_post_m.set_shader_parameter(p[1], v[p[0]])
 	wet_lens()

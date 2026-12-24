@@ -85,6 +85,10 @@ func _ready() -> void:
 
 ## Has the gun in the hands one of the two, and which. Within dark walls who has none lights a lamp
 ## on his helmet.
+## Whether what it lights throws a shadow (Ajustes, Rendimiento).
+func shades(yes: bool) -> void:
+	_light.shadow_enabled = yes
+
 func kind() -> String:
 	var k := Mounts.shines(Mounts.build(game.gun["id"])) if not game.gun.is_empty() else ""
 	return "light" if k == "" and game.site else k

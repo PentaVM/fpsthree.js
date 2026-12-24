@@ -85,7 +85,7 @@ func apply() -> void:
 		main.air.m.set_shader_parameter("curtain", now["curtain"])
 	# the wet ground's mirror and the rain: only where there is water
 	var mirror: SubViewport = main.mirror
-	mirror.on(wet and not main.args.has("nomirror"))
+	mirror.on(wet and Settings.v["wetMirror"] and not main.args.has("nomirror"))
 	var rain := main.get_node_or_null("Rain") as Rain
 	if rain:
 		rain.visible = wet

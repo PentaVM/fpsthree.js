@@ -72,6 +72,10 @@ func sized(k: float) -> void:
 	_k = k
 	_sized()
 
+## Whether the window shows it larger than it is drawn.
+func grown() -> bool:
+	return _k < 0.995
+
 func _sized() -> void:
 	var w := _root.get_visible_rect().size
 	if _root is Window:

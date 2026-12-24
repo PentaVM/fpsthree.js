@@ -10,7 +10,7 @@ var _t: Theme
 var _page: Control
 var _kind := "" # "pause", "settings", "death", "bench"
 var _back := "pause" # where the settings return to
-var _sec := "Gráficos"
+var _sec := "Rendimiento"
 var _list: Container
 var bench: Bench
 
@@ -251,10 +251,11 @@ func close_settings() -> void:
 
 ## Quick profiles (menu.js): only what weighs on the frame rate; the look stays as the player left it.
 const PROFILES := [
-	["Rendimiento", {"resolution": 0.8, "dynamicRes": true, "scopeBlur": 0.5, "bloom": 0.8}],
-	["Equilibrado", {"resolution": 1.0, "dynamicRes": true, "scopeBlur": 1.0, "bloom": 1.0}],
-	["Calidad (de serie)", {"resolution": 1.0, "dynamicRes": false, "scopeBlur": 1.0, "bloom": 1.0}],
-	["Máxima", {"resolution": 1.25, "dynamicRes": false, "scopeBlur": 1.0, "bloom": 1.0}],
+	["Máximos FPS", {"resolution": 0.75, "dynamicRes": true, "edges": 2, "wetMirror": false, "torchShadow": false, "scopeBlur": 0.0, "wetLens": 0.0}],
+	["Rendimiento", {"resolution": 0.85, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": false, "scopeBlur": 1.0, "wetLens": 0.0}],
+	["Equilibrado", {"resolution": 1.0, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
+	["Calidad fija", {"resolution": 1.0, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
+	["Máxima", {"resolution": 1.25, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
 ]
 func _profiles() -> void:
 	var h := HBoxContainer.new()
@@ -272,7 +273,8 @@ func _profiles() -> void:
 func _rows() -> void:
 	for c in _list.get_children():
 		c.queue_free()
-	if _sec == "Gráficos":
+	if _sec == "Rendimiento":
+		_note("Un perfil cambia de golpe las opciones de esta página. «Equilibrado» se ve como «Calidad fija» y solo baja la resolución cuando hace falta para sostener los FPS.")
 		_profiles()
 	var grid := GridContainer.new()
 	grid.columns = 2 if size.x > 700 else 1
@@ -304,8 +306,11 @@ func _rows() -> void:
 				_note("%s. La hora y el clima solo cuentan en el puerto." % hud.game.site.kind["what"])
 			else:
 				_note("La hora y el clima cambian al momento, también en plena partida. De día los focos están apagados y los soldados te ven de lejos en todo el patio; de noche, donde rompas un foco te verán peor. Sin lluvia todos ven más lejos.")
-		"Gráficos":
-			_note("«Alta» y «Ultra» dibujan el mismo juego con dos motores: «Alta» es el pensado para móviles y el más rápido; «Ultra», el de PC. El cambio entra al reiniciar el juego." + (" Ahora: %s." % ("Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta")))
+		"Rendimiento":
+			var ey: Eye = Eye.I
+			if ey:
+				_note("Ahora: motor %s · escena a %d × %d de una pantalla de %d × %d." % ["Ultra" if RenderingServer.get_current_rendering_method() == "forward_plus" else "Alta", ey.size.x, ey.size.y, get_window().size.x, get_window().size.y])
+			_note("La prueba recorre el mapa 20 segundos y dice qué te frena y qué quitar. Si algo va lento, haz la prueba y comparte el informe.")
 			var h := HBoxContainer.new()
 			_list.add_child(h)
 			_btn(h, "Prueba de rendimiento (20 s)", func() -> void:
@@ -574,7 +579,18 @@ func _row(k: String) -> Control:
 	l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	l.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	h.add_child(l)
+	if Settings.WHAT.has(k): # (its name, and under it what it does)
+		var both := VBoxContainer.new()
+		both.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		both.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		both.add_theme_constant_override("separation", 1)
+		both.add_child(l)
+		var w := label(Settings.WHAT[k], 11, Color(INK, 0.55))
+		w.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		both.add_child(w)
+		h.add_child(both)
+	else:
+		h.add_child(l)
 	if s[3] == null: # a switch
 		var b := Button.new()
 		b.toggle_mode = true
