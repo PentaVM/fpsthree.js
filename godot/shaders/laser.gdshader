@@ -27,7 +27,7 @@ void vertex() {
 	} else {
 		vec3 c = (VIEW_MATRIX * vec4(to, 1.0)).xyz;
 		c *= 1.0 - min(0.06 / max(length(c), 0.1), 0.5); // (off the wall it is on)
-		float r = max(0.007 + 0.0006 * -c.z, -c.z * px * 2.6);
+		float r = max(0.007 + 0.0006 * -c.z, -c.z * px * max(2.6, VIEWPORT_SIZE.y * 0.0045)); // (its glare in the eye: as wide on any screen)
 		off = 0.0;
 		VERTEX = c + vec3(q * r * 3.0, 0.0);
 	}
@@ -42,6 +42,6 @@ void fragment() {
 		ALBEDO = vec3(1.0, 0.06, 0.03) * exp(-q.y * q.y * 3.0) * 0.0022 / max(0.0022, off) * full * air * (0.3 * haze + 1.6 * drops);
 	} else {
 		float r2 = dot(q, q);
-		ALBEDO = (vec3(1.0, 0.05, 0.03) * (exp(-r2 * 18.0) * 2.0 + exp(-r2 * 4.0) * 0.16) + vec3(0.9, 0.7, 0.6) * exp(-r2 * 60.0)) * full * (0.9 + 0.1 * hash(floor(t * 60.0)));
+		ALBEDO = (vec3(1.0, 0.05, 0.03) * (exp(-r2 * 18.0) * 2.0 + exp(-r2 * 4.0) * 0.24) + vec3(0.9, 0.7, 0.6) * exp(-r2 * 60.0)) * full * (0.9 + 0.1 * hash(floor(t * 60.0)));
 	}
 }

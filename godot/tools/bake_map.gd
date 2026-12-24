@@ -213,6 +213,9 @@ func _initialize() -> void:
 		amb.append(Vector3(raw[i * 27], raw[i * 27 + 1], raw[i * 27 + 2]) * (0.282095 * K))
 	w.set_meta("air", {"ax": ax, "l": amb})
 	_own(w, w)
+	for f in DirAccess.get_files_at(dir): # (none of an earlier bake's)
+		if f.begins_with("piece_") or f.begins_with("solid_"):
+			DirAccess.remove_absolute(dir + f)
 	# (the biggest pieces of a big map in files of their own too)
 	if tri > 3000000:
 		var i := 0
@@ -596,8 +599,17 @@ func air(d: Dictionary) -> LightmapGIData:
 	var hi := pts[pts.size() - 1]
 	var raw := f32(d["sh"], pts.size() * 27)
 	var sh := PackedColorArray()
-	for i in pts.size() * 9:
-		sh.append(Color(raw[i * 3], raw[i * 3 + 1], raw[i * 3 + 2]) * K)
+	# (where it comes from is told once for the three colours, and the finer of it softened: each by itself, a
+	# lamp near by went under nothing in one of them, and what faced away from it was magenta or green)
+	var soft := [0.0, 0.9, 0.9, 0.9, 0.55, 0.55, 0.55, 0.55, 0.55]
+	for i in pts.size():
+		var o := i * 27
+		var c := Color(maxf(raw[o], 0.0), maxf(raw[o + 1], 0.0), maxf(raw[o + 2], 0.0)) * K
+		var l := c.get_luminance() / K
+		sh.append(c)
+		for q in range(1, 9):
+			var u := o + q * 3
+			sh.append(c * ((raw[u] * 0.2126 + raw[u + 1] * 0.7152 + raw[u + 2] * 0.0722) * float(soft[q]) / maxf(l, 1e-9)))
 	var tet := PackedInt32Array()
 	var bsp := PackedInt32Array()
 	var plane := func(p: Plane, over: int, under: int) -> int:

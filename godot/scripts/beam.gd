@@ -5,7 +5,7 @@ extends Node3D
 ## it is seen, in either view, and goes where the gun goes: down in a reload, aside in a run.
 
 const CANDELA := 30000.0
-const REACH := 60.0 # m
+const REACH := 120.0 # m
 const EVERYTHING := 0x1FFFFF # the render layers it lights (the yard's still pieces too, the last: tools/lit.gd)
 
 var game: Game
@@ -142,7 +142,7 @@ func _give_back(dt: float) -> void:
 		far = lerpf(far, game.site.leaves(o, d, far), 0.7)
 	_met += (far - _met) * (1.0 - exp(-dt * (9.0 if far < _met else 4.0)))
 	# (an eye closes before a near wall and opens to a far one: the camera's own does so only by a little)
-	_light.light_energy = _full * (clampf(pow(_met / 7.0, 1.7), 0.03, 1.8) if game.site else clampf(pow(_met / 13.0, 1.7), 0.02, 1.0))
+	_light.light_energy = _full * (clampf(pow(_met / 7.0, 1.7), 0.005, 1.8) if game.site else clampf(pow(_met / 13.0, 1.7), 0.002, 1.0))
 	var n: Vector3 = h["normal"] if not h.is_empty() else -d
 	n = (n - d * 0.6).normalized()
 	_back.visible = not h.is_empty()
@@ -208,6 +208,9 @@ func _shine(dt: float) -> void:
 		# (from ahead of the gun: its own barrel and hands do not stand in the light)
 		var m: Vector3 = player.hero.muzzle.global_position if third else vm.to_world(vm.parts["muzzle"], cam).origin
 		m += way * 0.06
+		var wall := Phys.ray(self, eye if not third else m - way * 0.9, m + way * 0.25, Phys.WORLD | Phys.DOOR) # (its muzzle against a wall: the light stays on this side of it)
+		if not wall.is_empty():
+			m = (wall["position"] as Vector3) - way * 0.25
 		_light.look_at_from_position(m, m + way, Vector3.UP if absf(way.y) < 0.98 else Vector3.RIGHT)
 	if k == "light":
 		return
