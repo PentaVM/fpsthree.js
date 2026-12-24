@@ -16,4 +16,5 @@ void fragment() {
 	SPECULAR = 0.6;
 	vec3 from = vec3(0.0);
 	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * NORMAL, mat3(INV_VIEW_MATRIX) * NORMAL, from);
+	SPARKS
 }

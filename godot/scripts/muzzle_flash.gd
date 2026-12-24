@@ -15,8 +15,7 @@ var size := 1.0 # of what is drawn (the gun it hangs from may be scaled)
 var power := 1.0 # of the light too
 var _last := -9.0
 var vm := false # the first person's: drawn through its lens
-var light: OmniLight3D
-var near: OmniLight3D # what the first person's own gun and hands get of it: a sheen, not a coat of gold
+var light: Spark
 var _star: MeshInstance3D
 var _side: Array[MeshInstance3D] = []
 var _mats: Array[ShaderMaterial] = []
@@ -33,36 +32,20 @@ func _ready() -> void:
 	_side.append(_quad(true, Vector2(0.17, 0.44), Vector3(0, 0, -0.2)))
 	_side[0].basis = Basis(Vector3.RIGHT, -PI / 2)
 	_side[1].basis = Basis(Vector3.BACK, PI / 2) * Basis(Vector3.RIGHT, -PI / 2)
-	light = OmniLight3D.new()
+	light = Spark.new()
 	light.light_color = Color(1.0, 0.68, 0.36)
 	light.omni_attenuation = 1.6
-	hush(suppressed)
+	light.held = 0.16 if vm else 1.0 # (a sheen on the gun and the hands, not a coat of gold)
 	light.light_energy = 0.0
 	light.position = Vector3(0, 0.04, -0.4) # (ahead of the gun: it does not burn white what it leaves)
 	light.visible = false
 	add_child(light)
-	if vm:
-		var held := ViewModel.VM_LAYERS | Floods.HELD
-		light.light_cull_mask = 0x1FFFFF & ~held # (without the floods' own bits: the gun has those too)
-		near = OmniLight3D.new()
-		near.light_color = light.light_color
-		near.omni_range = 1.6
-		near.omni_attenuation = 1.6
-		near.light_cull_mask = held
-		near.position = light.position
-		near.visible = false
-		add_child(near)
-		Weigh.add(near)
-	Weigh.add(light)
 	Lit.sparks.append(light)
 	visible = false
 
 ## A suppressor on the muzzle, or off it.
 func hush(on: bool) -> void:
 	suppressed = on
-	if light:
-		light.omni_range = 9.0
-		light.shadow_enabled = true
 
 func _quad(plume: bool, sz: Vector2, at: Vector3) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
@@ -102,13 +85,9 @@ func shot(lit := true) -> void:
 	light.visible = lit and not suppressed
 	light.set_meta("k", ENERGY * power * much)
 	light.light_energy = light.get_meta("k")
-	_share()
+	if light.visible and not vm:
+		light.walled()
 	visible = true
-
-func _share() -> void:
-	if near:
-		near.visible = light.visible
-		near.light_energy = light.light_energy * 0.16
 
 ## Called every frame with what is left of the flash (s).
 func show_for(left: float) -> void:
@@ -117,11 +96,9 @@ func show_for(left: float) -> void:
 			visible = false
 			light.visible = false
 			light.light_energy = 0.0
-			_share()
 		return
 	var k := clampf(left / LIFE, 0.0, 1.0)
 	k *= k
 	light.light_energy = light.get_meta("k", 0.0) * k
-	_share()
 	for m in _mats:
 		m.set_shader_parameter("fade", k)

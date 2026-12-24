@@ -141,4 +141,5 @@ void fragment() {
 	// (held to what the lighter renderer's short numbers can carry: beyond it they turn to nothing, black)
 	EMISSION = off + min(texture(t_e, UV).rgb * glow_tint.rgb * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
 #endif
+	SPARKS
 }

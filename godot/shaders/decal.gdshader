@@ -7,6 +7,7 @@
 shader_type spatial;
 render_mode depth_draw_never, cull_back, skip_vertex_transform; // (in the shade of the stacks they are in the shade)
 #include "res://shaders/day.gdshaderinc"
+#include "res://shaders/spark.gdshaderinc"
 #include "res://shaders/six.gdshaderinc"
 // (what goes from its corners to its pixels is packed: a phone's card takes few such things from one shader, and
 // where they are too many the engine draws a plain white square: tools/limits.py)
@@ -173,4 +174,5 @@ void fragment() {
 	EMISSION = (ALBEDO * (1.0 - METALLIC) * got / PI + f0 * shine) * AO * g_pre;
 	AO *= s4.w;
 	SPECULAR *= 1.0 - 0.75 * g_day.w; // (what it would mirror by day is the stacks round it, not the bare sky)
+	SPARKS
 }

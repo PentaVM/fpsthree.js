@@ -43,4 +43,5 @@ void fragment() {
 	NORMAL = nv;
 	vec3 from = vec3(0.0);
 	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * nv, face, from);
+	SPARKS
 }

@@ -6,6 +6,7 @@ render_mode cull_back;
 #include "res://shaders/day.gdshaderinc"
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
+#include "res://shaders/spark.gdshaderinc"
 uniform sampler2D atlas : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform float len = 12.192;
 global uniform float g_wet;
@@ -222,5 +223,6 @@ void fragment() {
 	NORMAL = normalize(NORMAL + tt_nofs);
 	AO = tt_ao * tt_open((INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, mat3(INV_VIEW_MATRIX) * NORMAL);
 	AO_LIGHT_AFFECT = 0.0;
+	SPARKS
 	HAZE
 }

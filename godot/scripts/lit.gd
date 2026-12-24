@@ -5,7 +5,7 @@ extends Node
 ## In that way every flood reaches them, with its shadow, for next to nothing.
 
 ## What flares and goes (shots, blasts, the work lamp): whoever makes one tells it here.
-static var sparks: Array[OmniLight3D] = []
+static var sparks: Array[Node3D] = [] # (Spark, or a lamp of the engine's)
 static var _mats: Array[ShaderMaterial] = []
 static var _I: Lit
 
@@ -14,6 +14,10 @@ var _spots: Array[SpotLight3D] = []
 var _full: Array[float] = []
 var _burn := PackedFloat32Array()
 var _dark := false
+var _n := -1
+const SPARK: Array[StringName] = [&"g_spark0", &"g_spark1", &"g_spark2"]
+const TINT: Array[StringName] = [&"g_tint0", &"g_tint1", &"g_tint2"]
+const WALL: Array[StringName] = [&"g_wall0", &"g_wall1", &"g_wall2"]
 
 static func feed(m: ShaderMaterial) -> void:
 	_mats.append(m)
@@ -80,7 +84,7 @@ func _process(_dt: float) -> void:
 			at.append(Vector4(p.x, p.y, p.z, now[i]))
 		for m in _mats:
 			m.set_shader_parameter("lamp_at", at)
-	var lit: Array[OmniLight3D] = []
+	var lit: Array[Node3D] = []
 	for i in range(sparks.size() - 1, -1, -1):
 		var l := sparks[i]
 		if not is_instance_valid(l):
@@ -93,17 +97,18 @@ func _process(_dt: float) -> void:
 	if lit.size() > 4:
 		var c := get_viewport().get_camera_3d()
 		var eye := c.global_position if c else Vector3.ZERO
-		lit.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
+		lit.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
 		lit.resize(4)
 	var at := PackedVector4Array()
 	var col := PackedVector4Array()
 	var cut := PackedVector4Array()
 	for l in lit:
-		var p := l.global_position
-		var k := Weigh.own(l) * l.light_energy * PI
+		var p: Vector3 = l.global_position
+		var k: Color = Weigh.own(l) * l.light_energy * PI
 		at.append(Vector4(p.x, p.y, p.z, 1.0 / l.omni_range))
 		col.append(Vector4(k.r, k.g, k.b, l.omni_attenuation))
 		cut.append(l.get_meta("cut") if l.has_meta("cut") else Vector4(0, 0, 0, 1))
+	_burning(lit, at, col, cut)
 	for v: PackedVector4Array in [at, col, cut]:
 		v.resize(4)
 	for m in _mats:
@@ -111,3 +116,16 @@ func _process(_dt: float) -> void:
 		m.set_shader_parameter("spark_at", at)
 		m.set_shader_parameter("spark_col", col)
 		m.set_shader_parameter("spark_cut", cut)
+
+## The flares to the materials (spark.gdshaderinc), the nearest three.
+func _burning(lit: Array[Node3D], at: PackedVector4Array, col: PackedVector4Array, cut: PackedVector4Array) -> void:
+	var n := 0
+	for i in lit.size():
+		if lit[i] is Spark and n < 3:
+			RenderingServer.global_shader_parameter_set(SPARK[n], at[i])
+			RenderingServer.global_shader_parameter_set(TINT[n], Vector4(col[i].x, col[i].y, col[i].z, (lit[i] as Spark).held))
+			RenderingServer.global_shader_parameter_set(WALL[n], cut[i])
+			n += 1
+	if n != _n:
+		_n = n
+		RenderingServer.global_shader_parameter_set(&"g_sparks", float(n))

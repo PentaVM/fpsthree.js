@@ -33,7 +33,7 @@ static func drop() -> void:
 	_all.clear()
 	k = 1.0
 
-static func own(l: Light3D) -> Color:
+static func own(l: Node3D) -> Color:
 	for e: Array in _all:
 		if is_same(e[0], l):
 			return e[1]

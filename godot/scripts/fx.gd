@@ -104,7 +104,7 @@ var _decal_mat: ShaderMaterial
 var _decal_n := 0
 var _t := 0.0
 var wind := Vector3(0.483, 0, 1.335) * 0.35
-var _flash_light: OmniLight3D
+var _flash_light: OmniLight3D # (a blast is rare, and the shadows it throws are half of it)
 var _flash_k := 0.0
 var _fogs := [] # [Air.Blob, age, life, density, radius]
 

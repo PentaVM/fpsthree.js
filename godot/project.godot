@@ -59,6 +59,46 @@ g_fbm3={
 "type": "sampler2D",
 "value": "res://world/noise_fbm3.res"
 }
+g_sparks={
+"type": "float",
+"value": 0.0
+}
+g_spark0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_spark1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_spark2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_tint0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_tint1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_tint2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_wall0={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_wall1={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
+g_wall2={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 1)
+}
 g_pre={
 "type": "float",
 "value": 1.0

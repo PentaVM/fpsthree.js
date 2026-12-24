@@ -11,6 +11,7 @@ uniform sampler2DArray l_lean : filter_linear, repeat_disable;
 uniform float l_gain = 1.0;
 uniform vec3 l_least = vec3(0.0); // what the eye makes out where nothing was lit
 global uniform float g_pre;
+#include "res://shaders/spark.gdshaderinc"
 #include "res://shaders/map/rooms.gdshaderinc"
 uniform vec3 l_moon = vec3(0.0); // what the moon sends, and where it is: its shadows are in the lean's fourth
 uniform vec3 l_moon_to = vec3(0.0, 1.0, 0.0);
