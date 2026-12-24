@@ -12,7 +12,7 @@ import hashlib, json, struct, sys, zipfile, zlib
 HEAVY = 48 << 10  # what is lighter always comes with the game: it is read before anything else, and weighs nothing
 NEVER = ("project.binary", ".godot/uid_cache.bin", ".godot/global_script_class_cache.cfg", ".godot/extension_list.cfg",
          "world/crowns.res", "assets/shades.res", "world/noise_cells.res", "world/mirror.scn")  # (and what the scripts are read with)
-LIGHT = ("scripts/", "shaders/", "fonts/", "packs/", "tools/")
+LIGHT = ("scripts/", "shaders/", "fonts/", "packs/", "tools/", "icon/")
 
 
 def heavy(path, size):
