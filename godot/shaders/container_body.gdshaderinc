@@ -178,7 +178,7 @@ void fragment() {
     float drift = -dot(ttV, ttT) / max(dot(ttV, ttN), 0.04);
     float x0 = side ? vLoc.x + len * 0.5 - 0.16 : vLoc.z + 1.059;
     tt_nofs += ttT * textureLod(g_ribs, vec3(x0 / 0.278, (0.5 + clamp(2.0 * log2(fwidth(x0) * 1.25 / 0.004), 0.0, 16.0)) / 17.0,
-        (0.5 + clamp((drift + 3.9) / 7.8, 0.0, 1.0) * 23.0) / 24.0), 0.0).r - ttT;
+        (0.5 + clamp((drift + 3.9) / 7.8, 0.0, 1.0) * 23.0) / 24.0), 0.0).r * 2.0 - ttT;
   }
   if (endF && n.x > 0.0 && vPart > 1.5 && vPart < 2.5) {
     // far doors: the four locking bars and the three ribs of each leaf

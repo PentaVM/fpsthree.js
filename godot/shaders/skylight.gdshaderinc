@@ -17,9 +17,7 @@ vec3 tt_lit(vec3 all, vec3 shine, float nv, vec3 albedo, float metal, float roug
 	vec4 e = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
 	float a = min(e.x * e.x, exp2(-9.28 * nv)) * e.x + e.y;
 	vec3 f0 = mix(vec3(0.16 * spec * spec), albedo, metal);
-	float seen = min(dot(all, vec3(0.3, 0.59, 0.11)) * 8.0 * g_skylight.w, 1.0); // (where next to nothing gets in, nothing shines)
-	seen = max(min((1.0 - rough) * metal * seen * 10.0, 1.0), seen);
-	return all * albedo * (1.0 - metal) + shine * seen * (f0 * (e.z - 1.04 * a) + (e.w + 1.04 * a) * clamp(50.0 * f0.g, metal, 1.0));
+	return all * albedo * (1.0 - metal) + shine * (f0 * (e.z - 1.04 * a) + (e.w + 1.04 * a) * clamp(50.0 * f0.g, metal, 1.0));
 }
 vec3 tt_skylight(vec3 n, vec3 v, vec3 albedo, float metal, float rough, float spec, float ao) {
 	vec3 r = mix(reflect(-v, n), n, rough * rough);

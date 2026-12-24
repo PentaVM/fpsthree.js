@@ -110,7 +110,7 @@ func _run() -> void:
 			for i in 25: # (as it comes on, and once it has settled)
 				await _frame()
 				if i % 12 == 0:
-					print("boot frame %d: meter %s light %s exposure %s" % [i, main.meter.value, main._lum, main.env.tonemap_exposure])
+					print("boot frame %d: meter %s light %s exposure %s" % [i, main.meter.value if main.meter else 0.0, main._lum, main.env.tonemap_exposure])
 					get_viewport().get_texture().get_image().save_png(x.trim_prefix("--boot=").get_basename() + ("" if i == 0 else "_%d" % i) + ".png")
 			get_tree().quit()
 			return

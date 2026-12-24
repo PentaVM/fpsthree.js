@@ -94,6 +94,9 @@ static func keep(tree: SceneTree, told: Callable) -> bool:
 	return here.rename(part.get_file(), DATA % n) == OK
 
 static func _outside() -> String:
+	for part in OS.get_user_data_dir().split("/"): # (/data/user/0/<the app's own name>/files)
+		if part.begins_with("com.pentavm."):
+			return "/storage/emulated/0/Android/data/%s/files" % part
 	return "/storage/emulated/0/Android/data/com.pentavm.operaciontifon.godot/files"
 
 ## The parts of it that are still to come, when some are here: [2, 3].

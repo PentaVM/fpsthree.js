@@ -63,4 +63,4 @@ for d, dr in enumerate(D):
         s = (F(x + wide / 2, ld, lu) - F(x - wide / 2, ld, lu)) / wide
         o[d, w] = s[0] / np.maximum(s[1], 0.05)
 print('ribs from', o.min(), 'to', o.max())
-(o + 1).astype(np.float16).tofile(out + '/ribs.raw') # (one more: a graphics driver gave it back without what is below nothing)
+(o * 0.5 + 0.5).astype(np.float16).tofile(out + '/ribs.raw') # (between nothing and one: a graphics driver gave it back without what is past them)

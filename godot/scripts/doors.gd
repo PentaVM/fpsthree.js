@@ -26,7 +26,7 @@ class Box:
 
 var reach := 2.4 # from how far one opens them
 var boxes: Array[Box] = []
-var work: Spark
+var work: OmniLight3D
 var _t := 0.0
 
 func setup(world: Node3D) -> void:
@@ -43,10 +43,12 @@ func setup(world: Node3D) -> void:
 		for sd in [1.0, -1.0]:
 			b.leaves.append(_leaf(b.c, sd, PAINT[i]))
 		boxes.append(b)
-	work = Spark.new()
+	work = OmniLight3D.new() # (the engine's own, and not a Spark: the bars' shadows on the door are its work)
 	work.light_color = Color(1, 0.79, 0.57)
 	work.omni_range = 11.0
+	work.shadow_enabled = true
 	add_child(work)
+	Weigh.add(work)
 	Lit.sparks.append(work)
 
 func _leaf(c: Vector3, sd: float, col: Color) -> Leaf:
