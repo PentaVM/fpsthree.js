@@ -26,6 +26,7 @@ var meter: Meter
 var _lum := INF # the light the camera's exposure has settled on (log2)
 var assist: Assist
 var bench: Bench
+var eye: Eye # the picture of the world: the window itself only finishes it
 var _post_m: ShaderMaterial
 var _lens: SubViewport
 var _ran := 0.0
@@ -72,7 +73,6 @@ func _ready() -> void:
 		oi.name = "Hides"
 		oi.occluder = load(occ)
 		add_child(oi)
-		get_viewport().use_occlusion_culling = true
 	# ---- what lives in the yard
 	var fx := _add(Fx.new(), "Fx") as Fx
 	_add(Sfx.new(), "Sfx")
@@ -118,16 +118,14 @@ func _ready() -> void:
 	player = _add(Player.new(), "Player") as Player
 	player.yaw = world.spawn["yaw"]
 	player.rigs(self)
-	# (four samples an edge, on both renderers. Forward+ smoothed over time: that wiped the rain out of
-	# the air and the ribs off the containers, and the lighter one looked the better of the two)
-	get_viewport().msaa_3d = Viewport.MSAA_4X
+	eye.use_occlusion_culling = has_node("Hides")
 	if RenderingServer.get_rendering_device():
 		if RenderingServer.get_current_rendering_method() == "mobile" or args.has("pre"):
 			if not site:
 				pre = 32.0
 			if mirror:
 				mirror.use_debanding = true
-			get_viewport().use_debanding = true
+			eye.use_debanding = true
 			env.glow_hdr_threshold = 0.65
 		meter = Meter.new()
 		if site:
@@ -226,7 +224,7 @@ func _options() -> void:
 	if args.has("fire"):
 		hud.firing = true
 	if args.has("draw"): # (the engine's own views: 2 the light alone, 9 the shadow maps...)
-		get_viewport().debug_draw = int(args["draw"]) as Viewport.DebugDraw
+		eye.debug_draw = int(args["draw"]) as Viewport.DebugDraw
 	if args.has("nohud"):
 		hud.visible = false
 	if args.has("notorch"):
@@ -310,7 +308,7 @@ func shot(path: String) -> void:
 
 ## What the last picture asked of the card.
 func _asked() -> String:
-	var v := get_viewport().get_viewport_rid()
+	var v := eye.get_viewport_rid()
 	var o := ""
 	for t in [[" seen", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE], [" shadows", RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW]]:
 		o += "%s %d draws %d k triangles" % [t[0], RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME), RenderingServer.viewport_get_render_info(v, t[1], RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) / 1000]
@@ -377,6 +375,17 @@ func _expose_in(seen: float, dt: float) -> void:
 ## What the light is weighed by before it is written (one where the renderer needs none of that).
 func _weight() -> float:
 	return pre if pre > 0.0 else 1.0
+
+## The plain haze that the engine lays over its own materials, told to ours (haze.gdshaderinc): that of a map with
+## no sea air, or of the wet ground's mirror.
+var _mist_was := Vector4.INF
+func _mist() -> void:
+	var e := env if site else mirror_env
+	var c := e.fog_light_color.srgb_to_linear() * e.fog_light_energy
+	var now := Vector4(c.r, c.g, c.b, e.fog_density if e.fog_enabled else 0.0)
+	if now != _mist_was:
+		_mist_was = now
+		RenderingServer.global_shader_parameter_set("g_mist", now)
 
 ## The surroundings of a map with walls and a roof: no sky, no sea haze.
 func _indoors() -> void:
@@ -450,9 +459,7 @@ func _govern(dt: float) -> void:
 		_scale()
 
 func _scale() -> void:
-	var r: float = Settings.v["resolution"] * (_gov.k if Settings.v["dynamicRes"] else 1.0)
-	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR if r < 0.999 else Viewport.SCALING_3D_MODE_BILINEAR
-	get_viewport().scaling_3d_scale = r
+	eye.sized(Settings.v["resolution"] * (_gov.k if Settings.v["dynamicRes"] else 1.0))
 
 func _process(dt: float) -> void:
 	if _lens.get_meta("on", false) and Engine.get_process_frames() % 2 == 0: # (it creeps: every other frame will do)
@@ -466,11 +473,14 @@ func _process(dt: float) -> void:
 		_proven = true
 		Quality.proven()
 	_expose(dt)
+	_mist()
 	if air:
 		air.thick(Settings.v["clarity"], storm.swell)
 	var vm := player.vm
 	var third := player.third
-	_post_m.set_shader_parameter("scope", Settings.v["scopeBlur"] * smoothstep(0.55, 1.0, vm.aim) * vm.scope_share() * (1.0 - third) if not player.dead else 0.0)
+	var scope: float = Settings.v["scopeBlur"] * smoothstep(0.55, 1.0, vm.aim) * vm.scope_share() * (1.0 - third) if not player.dead else 0.0
+	_post_m.set_shader_parameter("scope", scope)
+	eye.soften(3 if _lens.get_meta("on", false) else (1 if scope > 0.0 else 0))
 	_post_m.set_shader_parameter("scope_r", vm.scope_radius())
 
 func _exit_tree() -> void:
@@ -559,6 +569,9 @@ func wet_lens() -> void:
 
 # ------------------------------------------------------------------- the picture
 func _post() -> void:
+	eye = Eye.new() # (after the wet ground's mirror and the haze: they are drawn in this order, and it reads them)
+	add_child(eye)
+	eye.setup(get_viewport())
 	var l := CanvasLayer.new()
 	l.name = "Post"
 	l.layer = 1
@@ -588,6 +601,8 @@ func _post() -> void:
 	_lens.add_child(g)
 	add_child(_lens)
 	_post_m.set_shader_parameter("water", _lens.get_texture())
+	_post_m.set_shader_parameter("screen", eye.get_texture())
+	eye.blurs(_post_m, self)
 	get_window().size_changed.connect(wet_lens)
 
 func _sky_lights() -> void:
@@ -617,6 +632,7 @@ func setup_environment() -> void:
 	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	sky.process_mode = Sky.PROCESS_MODE_QUALITY
 	env.sky = sky
+	sm.set_shader_parameter("airy", 1.0)
 	env.background_mode = Environment.BG_SKY
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = float(args.get("amb", "1.0"))
@@ -648,6 +664,7 @@ func setup_environment() -> void:
 	# work out the light it gives again for each of them, every frame: half of the whole frame)
 	mirror_env.sky = sky.duplicate()
 	mirror_env.sky.sky_material = sm.duplicate()
+	(mirror_env.sky.sky_material as ShaderMaterial).set_shader_parameter("airy", 0.0)
 	mirror_env.ssr_enabled = false
 	mirror_env.ssao_enabled = false
 	mirror_env.ssil_enabled = false

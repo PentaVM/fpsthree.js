@@ -119,6 +119,18 @@ g_time={
 "type": "float",
 "value": 0.0
 }
+g_air={
+"type": "sampler2D",
+"value": ""
+}
+g_air_on={
+"type": "float",
+"value": 0.0
+}
+g_mist={
+"type": "vec4",
+"value": Vector4(0, 0, 0, 0)
+}
 g_strike={
 "type": "vec4",
 "value": Vector4(0.3, 0.5, -0.8, 0)

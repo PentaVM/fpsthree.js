@@ -3,6 +3,8 @@
 shader_type spatial;
 #include "res://shaders/noise.gdshaderinc"
 #include "res://shaders/day.gdshaderinc"
+global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.5;
 uniform float metal = 0.0;
@@ -52,4 +54,5 @@ void fragment() {
 	vec3 gn = vec3(pn((p + vec3(e, 0, 0)) * 90.0) - pn((p - vec3(e, 0, 0)) * 90.0), pn((p + vec3(0, e, 0)) * 90.0) - pn((p - vec3(0, e, 0)) * 90.0), pn((p + vec3(0, 0, e)) * 90.0) - pn((p - vec3(0, 0, e)) * 90.0));
 	NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(gn * (0.10 + 0.25 * rust + 0.2 * wood), 0.0)).xyz);
 	AO = v_open;
+	HAZE
 }

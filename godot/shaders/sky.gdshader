@@ -6,6 +6,8 @@ global uniform vec2 g_wind;
 // (its own clock, not TIME: with TIME the light the sky gives would be worked out again every frame)
 global uniform float g_time;
 global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
+uniform float airy = 0.0; // the air of the yard before it (not in the wet ground's mirror)
 global uniform vec4 g_strike; // the lightning: where, and how much now
 // The light the yard's own surfaces get from all around (sky.js
 // bakeEnvironment): the storm sky plus every mast head, blazing, and the pool
@@ -123,5 +125,9 @@ void sky() {
 		col *= seen;
 	}
 	COLOR = col;
+	}
+	if (!AT_CUBEMAP_PASS && airy > 0.5 && g_air_on > 0.5) { // (the sky is drawn at the light's weight already)
+		vec4 c = tt_air_at(SCREEN_UV, 1e4);
+		COLOR = COLOR * c.a + c.rgb;
 	}
 }

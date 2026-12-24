@@ -58,9 +58,7 @@ func start() -> void:
 		for u in [0.3, 0.5, 0.7, 0.95]:
 			var q := _path[clampi(roundi(u * (_path.size() - 1)), 1, _path.size() - 1)]
 			game.debug_spawn(q.x + (0.0 if game.site else 2.0), q.z, q.y)
-	_vps = [main.get_viewport().get_viewport_rid()]
-	if main.mirror:
-		_vps.append(main.mirror.get_viewport_rid())
+	_vps = main.eye.all()
 	for v in _vps:
 		RenderingServer.viewport_set_measure_render_time(v, true)
 	on = true

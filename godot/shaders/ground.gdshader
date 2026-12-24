@@ -9,6 +9,7 @@ uniform sampler2D fields : filter_linear_mipmap, repeat_disable;
 uniform sampler2D grain_tex : filter_linear_mipmap, repeat_enable;
 uniform sampler2D labels : filter_linear_mipmap, repeat_disable;
 global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
 uniform sampler2D mirror_tex : source_color, filter_linear, repeat_disable, hint_default_black;
 uniform mat4 mirror_vp;
 uniform float mirror_on = 1.0;
@@ -315,4 +316,5 @@ void fragment() {
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)
 	AO = tt_open(vWp, vec3(0.0, 1.0, 0.0));
 	SPECULAR = 0.35;
+	HAZE
 }

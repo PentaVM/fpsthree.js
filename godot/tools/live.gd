@@ -77,15 +77,21 @@ func _all_shaders(d: String) -> Array:
 
 ## What a frame costs now: the middle of n of them, in ms: the drawing on the "card", the drawing's own work, the whole.
 func cost(n := 9, skip := 2) -> Array:
-	var v := get_viewport().get_viewport_rid()
-	RenderingServer.viewport_set_measure_render_time(v, true)
+	var vs: Array[RID] = main.eye.all()
+	for v in vs:
+		RenderingServer.viewport_set_measure_render_time(v, true)
 	await frames(skip)
 	var a := [[], [], []]
 	for i in n:
 		var t := Time.get_ticks_usec()
 		await get_tree().process_frame
-		a[0].append(RenderingServer.viewport_get_measured_render_time_gpu(v))
-		a[1].append(RenderingServer.viewport_get_measured_render_time_cpu(v))
+		var g := 0.0
+		var c := 0.0
+		for v in vs:
+			g += RenderingServer.viewport_get_measured_render_time_gpu(v)
+			c += RenderingServer.viewport_get_measured_render_time_cpu(v)
+		a[0].append(g)
+		a[1].append(c)
 		a[2].append((Time.get_ticks_usec() - t) / 1000.0)
 	var o := []
 	for x: Array in a:

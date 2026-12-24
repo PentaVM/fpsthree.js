@@ -5,6 +5,7 @@
 #include "res://shaders/day.gdshaderinc"
 global uniform float g_wet;
 global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
 uniform sampler2D poses : filter_linear, repeat_disable;
 uniform sampler2D live : filter_nearest, repeat_disable;
 uniform sampler2DArray skins : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -216,4 +217,5 @@ void fragment() {
 	SPECULAR = 0.45;
 	AO = v_open * ao;
 	AO_LIGHT_AFFECT = 0.25 * (1.0 - g_day.w);
+	HAZE
 }

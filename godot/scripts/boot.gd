@@ -94,7 +94,7 @@ func _run() -> void:
 	var main: Node3D = (_held.back() as PackedScene).instantiate()
 	get_tree().root.add_child(main)
 	get_tree().current_scene = main
-	await _warm(main, vp)
+	await _warm(main, main.eye)
 	AudioServer.set_bus_mute(0, false)
 	for x in OS.get_cmdline_user_args(): # (a check of this start alone: --boot=<picture>)
 		if x.begins_with("--boot="):
@@ -109,7 +109,8 @@ func _run() -> void:
 	queue_free()
 
 ## Every material before the driver, a few a frame, with the bar moving in between.
-func _warm(main: Node3D, vp: Viewport) -> void:
+func _warm(main: Node3D, vp: SubViewport) -> void:
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var was := get_tree().paused
 	get_tree().paused = true
 	var mirror: SubViewport = main.mirror
@@ -150,10 +151,10 @@ func _warm(main: Node3D, vp: Viewport) -> void:
 				l.visible = true
 		if mirror:
 			mirror.render_target_update_mode = mm
-		vp.disable_3d = false
+		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		get_tree().paused = was
 	_say("Preparando la imagen", 0.44)
-	vp.disable_3d = false
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	await _frame()
 	for q: String in parts:
 		_say("Preparando el cielo y el aire", _far + 0.005)

@@ -37,6 +37,7 @@ class Puff:
 	var cool := 6.0
 	var seed := 0.0
 	var fade := 0.03 # seconds to come in
+	var by: PackedFloat32Array # what it stands against: _by()
 
 ## What is thrown and then only falls: told to the shader once, as it is thrown (twenty numbers:
 ## fly.gdshaderinc), and never touched again.
@@ -215,7 +216,46 @@ func puff(p: Vector3, v: Vector3, s0: float, s1: float, c: Vector3, a: float, li
 	o.rot = randf() * TAU
 	o.spin = randf_range(-0.6, 0.6)
 	o.seed = randf()
+	o.by = _by(p)
 	puffs.append(o)
+	return o
+
+## What smoke let go at p will lie against: the floor's height, and the two nearest walls (each the
+## angle of its face and how far along that it stands). The smoke thins where it meets them, and reckons it from
+## these (smoke6.gdshader): it asked the picture how deep it was before, which a phone pays dearly for.
+const ROUND := 6
+const FAR_OFF := 5.0
+var _bys := [] # [where, when, what], the last few places
+func _by(p: Vector3) -> PackedFloat32Array:
+	for e: Array in _bys:
+		if p.distance_squared_to(e[0]) < 0.12 and _t - float(e[1]) < 2.0:
+			return e[2]
+	var got := []
+	for i in ROUND:
+		var a := i * TAU / ROUND + 0.26
+		var h := Phys.ray(self, p, p + Vector3(cos(a), 0, sin(a)) * FAR_OFF, Phys.SOLID)
+		if h and absf(h["normal"].y) < 0.6:
+			var n := Vector3(h["normal"].x, 0, h["normal"].z).normalized()
+			var c: float = n.dot(h["position"])
+			if not got.any(func(g: Array) -> bool: return absf(g[2] - c) < 0.05 and n.dot(Vector3(cos(g[1]), 0, sin(g[1]))) > 0.98):
+				got.append([n.dot(p) - c, atan2(n.z, n.x), c, h["position"], n])
+	got.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
+	var o := PackedFloat32Array([_low(p), 0.0, -1e4, 0.0, -1e4])
+	var k := 0
+	for g: Array in got:
+		# (a post or the end of a beam is no wall: it goes on to both sides)
+		var side := Vector3(-g[4].z, 0, g[4].x) * 0.9
+		if [side, -side].all(func(d: Vector3) -> bool:
+				var h := Phys.ray(self, p, p + (g[3] + d - p) * 1.05, Phys.SOLID)
+				return h and absf(g[4].dot(h["position"]) - g[2]) < 0.15):
+			o[1 + k * 2] = g[1]
+			o[2 + k * 2] = g[2]
+			k += 1
+			if k == 2:
+				break
+	_bys.push_front([p, _t, o])
+	if _bys.size() > 12:
+		_bys.resize(12)
 	return o
 
 ## blood: the stain it leaves where it lands (m).
@@ -506,6 +546,11 @@ func _do_puffs(dt: float) -> void:
 			a *= (1.0 - u) * (1.0 - u) * 1.2
 		# (3x4, row by row, then the colour and the custom data)
 		buf[at] = s
+		buf[at + 8] = o.by[0]
+		buf[at + 1] = o.by[1]
+		buf[at + 5] = o.by[2]
+		buf[at + 9] = o.by[3]
+		buf[at + 2] = o.by[4]
 		buf[at + 3] = o.p.x
 		buf[at + 4] = o.rot + o.spin * o.age
 		buf[at + 7] = maxf(o.p.y, 0.02)

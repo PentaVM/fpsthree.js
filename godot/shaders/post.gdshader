@@ -3,7 +3,10 @@
 // player's body adds to it: the blood at the edges when he is hurt, the dark of fire close by.
 shader_type canvas_item;
 #include "res://shaders/noise.gdshaderinc"
-uniform sampler2D screen : hint_screen_texture, repeat_disable, filter_linear_mipmap;
+uniform sampler2D screen : filter_linear, repeat_disable; // what the eye sees (scripts/eye.gd)
+uniform sampler2D soft0 : filter_linear, repeat_disable; // and that out of focus: a quarter of its size,
+uniform sampler2D soft1 : filter_linear, repeat_disable; // a sixteenth
+uniform sampler2D soft2 : filter_linear, repeat_disable; // and a sixty-fourth
 uniform float wet = 0.4;
 uniform float vig = 0.6;
 uniform float grain = 0.5;
@@ -21,10 +24,15 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 
 uniform sampler2D water : filter_linear, repeat_disable, hint_default_black; // (lens.gdshader)
 
-vec3 see(vec2 uv, float lod) { return textureLod(screen, uv, lod).rgb; }
+vec3 see(vec2 uv) { return textureLod(screen, uv, 0.0).rgb; }
+// (each lod is half the size of the one before)
+vec3 blur(vec2 uv, float lod) {
+	if (lod < 4.0) return mix(textureLod(soft0, uv, 0.0).rgb, textureLod(soft1, uv, 0.0).rgb, clamp(lod * 0.5 - 1.0, 0.0, 1.0));
+	return mix(textureLod(soft1, uv, 0.0).rgb, textureLod(soft2, uv, 0.0).rgb, clamp(lod * 0.5 - 2.0, 0.0, 1.0));
+}
 
 void fragment() {
-	vec2 px = SCREEN_PIXEL_SIZE;
+	vec2 px = 1.0 / vec2(textureSize(screen, 0));
 	float aspect = px.y / px.x;
 	vec2 uv = SCREEN_UV;
 	vec2 c = (uv - 0.5) * vec2(aspect, 1.0);
@@ -46,18 +54,18 @@ void fragment() {
 	}
 	// the glass spreads the colours a little toward the edges
 	vec2 ca = (uv - 0.5) * 0.0022 * r2;
-	vec3 col = vec3(see(uv + ca, 0.0).r, see(uv, 0.0).g, see(uv - ca, 0.0).b);
+	vec3 col = vec3(see(uv + ca).r, see(uv).g, see(uv - ca).b);
 	if (sharpen > 0.0) {
-		float e0 = luma(see(uv + vec2(px.x, 0.0), 0.0)), e1 = luma(see(uv - vec2(px.x, 0.0), 0.0));
-		float e2 = luma(see(uv + vec2(0.0, px.y), 0.0)), e3 = luma(see(uv - vec2(0.0, px.y), 0.0));
+		float e0 = luma(see(uv + vec2(px.x, 0.0))), e1 = luma(see(uv - vec2(px.x, 0.0)));
+		float e2 = luma(see(uv + vec2(0.0, px.y))), e3 = luma(see(uv - vec2(0.0, px.y)));
 		float s = clamp((luma(col) - (e0 + e1 + e2 + e3) * 0.25) * 0.8 * sharpen, -0.05, 0.05);
 		col += s * (1.0 - smoothstep(0.6, 0.95, max(max(e0, e1), max(e2, e3))));
 	}
 	if (w.z + w.w + film > 0.001) {
-		col = mix(col, see(uv, 4.5 + res) * 1.05, sqrt(w.z) * 0.9);
-		col = mix(col, see(uv, 3.0 + res), clamp(w.w * 0.6 + film * 0.12, 0.0, 1.0));
+		col = mix(col, blur(uv, 4.5 + res) * 1.05, sqrt(w.z) * 0.9);
+		col = mix(col, blur(uv, 3.0 + res), clamp(w.w * 0.6 + film * 0.12, 0.0, 1.0));
 		// each bead gathers a little of the floods about it, and the film streaks them down
-		vec3 glare = max(see(uv, 6.0 + res) - 0.12, 0.0);
+		vec3 glare = max(blur(uv, 6.0 + res) - 0.12, 0.0);
 		col += glare * (w.z * w.z * 0.35 + film * 0.25);
 	}
 	// at the riflescope the world round the eyepiece is out of focus, and its tube's edge dark
@@ -71,7 +79,7 @@ void fragment() {
 			for (int i = 0; i < 16; i++) {
 				float fi = float(i) + 0.5;
 				float a = fi * 2.39996 + rot;
-				acc += see(uv + vec2(cos(a), sin(a)) * rad * sqrt(fi / 16.0) / vec2(aspect, 1.0), 1.5 + res);
+				acc += blur(uv + vec2(cos(a), sin(a)) * rad * sqrt(fi / 16.0) / vec2(aspect, 1.0), 1.5 + res);
 			}
 			col = mix(col, acc / 17.0 * (1.0 - 0.12 * outside), outside);
 		}

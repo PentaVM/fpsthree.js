@@ -8,6 +8,7 @@ render_mode diffuse_burley, specular_schlick_ggx, cull_back;
 #include "res://shaders/day.gdshaderinc"
 global uniform float g_wet;
 global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
 uniform float studio = 0.0;   // on the arsenal's turntable: a light of its own
 global uniform float g_camo;
 global uniform vec4 g_camo_a : source_color;
@@ -122,4 +123,5 @@ void fragment() {
 	AO = v_open;
 	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }
 	EMISSION = (emission + col * fill * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0))) * mix(g_pre, 1.0, studio);
+	if (studio < 0.5) { HAZE } else { FOG = vec4(0.0); }
 }

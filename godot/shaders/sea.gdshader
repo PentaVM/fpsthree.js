@@ -1,6 +1,8 @@
 // The open water past the quay (structures.js buildSea).
 shader_type spatial;
 #include "res://shaders/noise.gdshaderinc"
+global uniform float g_pre;
+#include "res://shaders/haze.gdshaderinc"
 global uniform vec2 g_wind;
 varying vec3 ws;
 void vertex() { ws = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -21,4 +23,5 @@ void fragment() {
 	ALBEDO = mix(vec3(0.0030, 0.0048, 0.0052), vec3(0.55, 0.58, 0.56), foam);
 	ROUGHNESS = mix(0.07, 0.8, foam);
 	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(sn, 0.0)).xyz);
+	HAZE
 }

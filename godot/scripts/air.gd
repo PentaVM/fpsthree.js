@@ -11,6 +11,52 @@ var m: ShaderMaterial
 var lamps: Lamps
 var _n := 0
 var _at: Array[Vector4] = []
+var _view: SubViewport
+
+func _exit_tree() -> void:
+	RenderingServer.global_shader_parameter_set("g_air_on", 0.0)
+
+func _shown() -> void:
+	RenderingServer.global_shader_parameter_set("g_air_on", float(is_visible_in_tree()))
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+
+## From where the picture is about to be drawn, and which way its corners look.
+func _look() -> void:
+	var c := get_viewport().get_camera_3d()
+	if c == null or not is_visible_in_tree():
+		return
+	var t := c.get_global_transform_interpolated()
+	var p := c.get_camera_projection()
+	m.set_shader_parameter("eye", t.origin)
+	m.set_shader_parameter("rays", Basis(t.basis.x / p.x.x, t.basis.y / p.y.y, -t.basis.z))
+
+static var _plain := {} # the engine's own kind of material -> the same with the air before it
+## Of the yard's things, those in the engine's own material: it knows nothing of this air.
+func _airy(world: Node3D) -> void:
+	for g: GeometryInstance3D in world.find_children("*", "GeometryInstance3D", true, false):
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+			continue
+		var me: Mesh = g.mesh if g is MeshInstance3D else (g.multimesh.mesh if g is MultiMeshInstance3D and g.multimesh else null)
+		for i in range(-1, me.get_surface_count() if me else 0):
+			var was := g.material_override if i < 0 else me.surface_get_material(i)
+			if not was is StandardMaterial3D:
+				continue
+			if not _plain.has(was):
+				var n := ShaderMaterial.new()
+				n.shader = preload("res://shaders/black.gdshader") if was.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED else (preload("res://shaders/plain_cut.gdshader") if was.albedo_texture else preload("res://shaders/plain.gdshader"))
+				n.render_priority = was.render_priority
+				if was.albedo_texture:
+					n.set_shader_parameter("map", was.albedo_texture)
+					n.set_shader_parameter("cut", was.alpha_scissor_threshold)
+				n.set_shader_parameter("albedo", was.albedo_color)
+				n.set_shader_parameter("metallic", was.metallic)
+				n.set_shader_parameter("roughness", was.roughness)
+				n.set_shader_parameter("specular", was.metallic_specular)
+				_plain[was] = n
+			if i < 0:
+				g.material_override = _plain[was]
+			else:
+				me.surface_set_material(i, _plain[was])
 
 func setup(world: Node3D, l: Lamps) -> void:
 	I = self
@@ -18,21 +64,23 @@ func setup(world: Node3D, l: Lamps) -> void:
 	m = ShaderMaterial.new()
 	# (summed on a grid before the eye, on both renderers. Forward+ had it in the engine's volumes: a
 	# quarter of its frame, and a blur over four frames to hide how coarse they are)
-	m.shader = preload("res://shaders/airgrid.gdshader")
-	m.set_shader_parameter("dither", 0.002 if RenderingServer.get_current_rendering_method() == "mobile" else 0.0)
-	m.render_priority = -100 # (before the rain, the smoke and the sparks)
-	var q := PlaneMesh.new()
-	q.size = Vector2.ONE
-	q.orientation = PlaneMesh.FACE_Z
-	q.subdivide_width = 71
-	q.subdivide_depth = 39
-	var g := MeshInstance3D.new()
-	g.mesh = q
-	g.material_override = m
-	g.layers = 16 # (the eye's, not the mirror's)
-	g.custom_aabb = AABB(Vector3.ONE * -1e4, Vector3.ONE * 2e4)
-	g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(g)
+	m.shader = preload("res://shaders/haze.gdshader")
+	_view = SubViewport.new()
+	_view.name = "Haze"
+	_view.size = Vector2i(72 * 4, 40) # (haze.gdshaderinc HAZE_W, HAZE_H)
+	_view.disable_3d = true
+	_view.use_hdr_2d = true
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	var r := ColorRect.new()
+	r.size = _view.size
+	r.material = m
+	_view.add_child(r)
+	add_child(_view)
+	RenderingServer.global_shader_parameter_set("g_air", _view.get_texture())
+	visibility_changed.connect(_shown)
+	_shown()
+	RenderingServer.frame_pre_draw.connect(_look)
+	_airy(world)
 	m.set_shader_parameter("noise3", _noise())
 	m.set_shader_parameter("cover", world.cover_map())
 	var c: Rect2 = world.COVER
@@ -106,7 +154,6 @@ func _smoke(eye: Vector3) -> void:
 func _process(_dt: float) -> void:
 	var c := get_viewport().get_camera_3d()
 	if c:
-		m.set_shader_parameter("eye", c.global_position)
 		_smoke(c.global_position)
 	_n += 1
 	if _n % 3 == 0:

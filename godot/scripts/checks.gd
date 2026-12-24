@@ -633,7 +633,7 @@ func slide() -> void:
 ## What a frame asks of the card: draws, triangles, and each viewport's own time (add --gpu-profile
 ## before the "--" for the time of every pass).
 func prof() -> void:
-	var vps := {"main": main.get_viewport().get_viewport_rid()}
+	var vps := {"main": main.eye.get_viewport_rid()}
 	if main.mirror:
 		vps["mirror"] = main.mirror.get_viewport_rid()
 	for v: RID in vps.values():
@@ -694,7 +694,7 @@ func cpu() -> void:
 ## firing over the dead, each measured for --each frames. Headless it tells the game's own time; drawn, the
 ## card's too, and with --out= it keeps a picture of each.
 func strain() -> void:
-	var vps := {"main": main.get_viewport().get_viewport_rid()}
+	var vps := {"main": main.eye.get_viewport_rid()}
 	if main.mirror:
 		vps["mirror"] = main.mirror.get_viewport_rid()
 	for v: RID in vps.values():
@@ -964,8 +964,8 @@ func seq() -> void:
 				e.glow_enabled = false
 				undo = func() -> void: e.glow_enabled = true
 			"notaa":
-				main.get_viewport().use_taa = false
-				undo = func() -> void: main.get_viewport().use_taa = true
+				main.eye.use_taa = false
+				undo = func() -> void: main.eye.use_taa = true
 			"noao":
 				e.ssao_enabled = false
 				undo = func() -> void: e.ssao_enabled = true
@@ -985,7 +985,7 @@ func still() -> void:
 	Settings.put("view", 0)
 	P.third = 0.0
 	await frames(6)
-	var vp: RID = main.get_viewport().get_viewport_rid()
+	var vp: RID = main.eye.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(vp, true)
 	var f := Vector3(-sin(P.yaw), 0, -cos(P.yaw))
 	var side := Vector3(-f.z, 0, f.x)
@@ -2400,7 +2400,7 @@ func hides() -> void:
 	Settings.put("view", 0)
 	P.third = 0.0
 	await frames(10)
-	var v := main.get_viewport()
+	var v: Viewport = main.eye
 	var vps := [v.get_viewport_rid()]
 	if main.mirror:
 		vps.append(main.mirror.get_viewport_rid())
@@ -2586,9 +2586,9 @@ func addpacks() -> void:
 
 ## What each part of the picture takes of the card, standing still: each put away by itself. --at=x,z,yaw,y --only=
 func split() -> void:
-	var v: RID = main.get_viewport().get_viewport_rid()
+	var v: RID = main.eye.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(v, true)
-	var vp: Viewport = main.get_viewport()
+	var vp: Viewport = main.eye
 	var probes := G.site.find_children("*", "ReflectionProbe", false, false) if G.site else []
 	var lamps := G.site.find_children("*", "Light3D", false, false) if G.site else []
 	var show := func(a: Array, on: bool) -> void:
@@ -2634,7 +2634,7 @@ func split() -> void:
 ## What the storm takes of the card: the port as it rains, then each part of it put away in turn, then dry.
 func wet() -> void:
 	G.held_back = true
-	var vps := [main.get_viewport().get_viewport_rid(), main.mirror.get_viewport_rid()]
+	var vps := [main.eye.get_viewport_rid(), main.mirror.get_viewport_rid()]
 	for v: RID in vps:
 		RenderingServer.viewport_set_measure_render_time(v, true)
 	var rain: Node3D = main.get_node("Rain")

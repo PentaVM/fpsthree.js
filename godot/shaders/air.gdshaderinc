@@ -1,4 +1,4 @@
-// What fills the air (air.gdshader: the engine's volume; airgrid.gdshader: the lighter renderer's).
+// What fills the air (air.gdshader: the engine's volume; haze.gdshader: the lighter renderer's).
 uniform float density = 0.004;
 uniform sampler3D noise3 : filter_linear, repeat_enable;
 uniform sampler2D cover : filter_linear, repeat_disable, hint_default_black;

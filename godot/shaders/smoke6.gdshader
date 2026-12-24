@@ -10,17 +10,20 @@ shader_type spatial;
 render_mode depth_draw_never, cull_disabled, shadows_disabled, specular_disabled, skip_vertex_transform;
 uniform sampler2D ta : filter_linear_mipmap, repeat_disable;
 uniform sampler2D tb : filter_linear_mipmap, repeat_disable;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
+#endif
 global uniform float g_full; // what comes out as white (main.gd _expose)
 uniform float density = 1.0;
 #include "res://shaders/six.gdshaderinc"
 // (few things go from its corners to its pixels, or a phone's card refuses it: tools/limits.py)
 varying flat vec4 cust; // frame 0..1, alpha, heat, seed
-varying vec4 s1; // the light of its six sides, and its turn in the two numbers left over
+varying vec4 s1; // the light of its six sides, and in the two numbers left over its turn and the floor's height
 varying vec4 s2;
 varying vec4 s3;
 varying vec4 s4;
 varying vec4 s5;
+varying flat vec4 by; // the two walls it lies against (fx.gd _by): the way each faces, how far along that it stands
 void vertex() {
 	vec3 at = MODEL_MATRIX[3].xyz;
 	vec3 c = (VIEW_MATRIX * vec4(at, 1.0)).xyz;
@@ -39,9 +42,12 @@ void vertex() {
 	s1 = vec4(xp, zn.r);
 	s2 = vec4(xn, zn.g);
 	s3 = vec4(yp, zn.b);
-	s4 = vec4(yn, cs.x);
-	s5 = vec4(zp, cs.y);
+	s4 = vec4(yn, r);
+	s5 = vec4(zp, MODEL_MATRIX[0].z);
+	by = vec4(MODEL_MATRIX[1].xyz, MODEL_MATRIX[2].x);
 }
+// how much farther than x (its depth 1) the wall behind it is seen, from an eye e metres before that wall and x d metres
+float past(float e, float d) { return e <= 0.0 ? 1e3 : e / max(e - d, 1e-4) - 1.0; }
 vec4 frame(sampler2D t, vec2 uv, float f, float lod) {
 	return textureLod(t, (vec2(mod(f, 8.0), floor(f / 8.0)) + clamp(uv, 0.01, 0.99)) / 8.0, lod);
 }
@@ -57,11 +63,19 @@ void fragment() {
 	float alpha = clamp(1.0 - pow(1.0 - min(a.a, 0.97), density * cust.y), 0.0, 1.0);
 	if (alpha < 0.003) discard;
 	// soft where it meets the ground, the walls and the lens
+	float mine = -VERTEX.z;
+#if CURRENT_RENDERER == RENDERER_FORWARD_PLUS
 	float d = texture(depth_tex, SCREEN_UV).r;
 	vec4 w = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, d, 1.0);
-	float scene = -w.z / w.w;
-	float mine = -VERTEX.z;
-	alpha *= clamp((scene - mine) / max(UV2.x * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(UV2.x * 0.6, 0.8), 0.05), 0.0, 1.0);
+	float more = -w.z / w.w - mine;
+#else
+	vec3 x = (INV_VIEW_MATRIX * vec4(VERTEX, 1.0)).xyz, eye = CAMERA_POSITION_WORLD;
+	vec2 wa = vec2(cos(by.x), sin(by.x)), wb = vec2(cos(by.z), sin(by.z));
+	float more = past(eye.y - s5.w, x.y - s5.w);
+	more = min(more, past(dot(eye.xz, wa) - by.y, dot(x.xz, wa) - by.y));
+	more = min(more, past(dot(eye.xz, wb) - by.w, dot(x.xz, wb) - by.w)) * mine;
+#endif
+	alpha *= clamp(more / max(UV2.x * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(UV2.x * 0.6, 0.8), 0.05), 0.0, 1.0);
 	if (alpha < 0.003) discard;
 	ALPHA = alpha;
 	vec4 b = mix(frame(tb, uv, i, UV2.y), frame(tb, uv, i + 1.0, UV2.y), k);
@@ -86,7 +100,7 @@ void fragment() {
 void light() {
 	// the lamp's way in the picture's own turn
 	vec3 l = LIGHT;
-	vec2 cs = vec2(s4.w, s5.w);
+	vec2 cs = vec2(cos(s4.w), sin(s4.w));
 	l.xy = vec2(l.x * cs.x + l.y * cs.y, -l.x * cs.y + l.y * cs.x);
 	vec3 w = l * l;
 	float lit = (l.x > 0.0 ? lp.x : ln.x) * w.x + (l.y > 0.0 ? lp.y : ln.y) * w.y + (l.z > 0.0 ? ln.z : lp.z * 1.5) * w.z;

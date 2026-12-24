@@ -94,6 +94,9 @@ jobs:
           path: godot/.godot/imported
           key: imported-${{ env.GODOT_VERSION }}-${{ hashFiles('godot/**/*.import') }}
           restore-keys: imported-${{ env.GODOT_VERSION }}-
+      - name: What a phone's graphics can take
+        working-directory: godot
+        run: python3 tools/limits.py
       - name: Import the project
         working-directory: godot
         run: godot --headless --path . --import || godot --headless --path . --import

@@ -335,19 +335,26 @@ func _draw() -> void:
 	if editing:
 		_draw_editor(c)
 	if Settings.v["fps"]:
-		var vr := get_viewport().get_viewport_rid()
+		var vr: Array[RID] = Eye.I.all() if Eye.I else [get_viewport().get_viewport_rid()]
 		var s := "%d FPS" % roundi(_fps)
 		if not _timed:
 			_timed = true
-			RenderingServer.viewport_set_measure_render_time(vr, true)
+			for v in vr:
+				RenderingServer.viewport_set_measure_render_time(v, true)
 		else: # (which of the two holds the other back)
-			_cpu = lerpf(_cpu, Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0 + RenderingServer.viewport_get_measured_render_time_cpu(vr), 0.05)
-			_gpu = lerpf(_gpu, RenderingServer.viewport_get_measured_render_time_gpu(vr), 0.05)
+			var mine := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+			var g := 0.0
+			for v in vr:
+				mine += RenderingServer.viewport_get_measured_render_time_cpu(v)
+				g += RenderingServer.viewport_get_measured_render_time_gpu(v)
+			_cpu = lerpf(_cpu, mine, 0.05)
+			_gpu = lerpf(_gpu, g, 0.05)
 			s += "  ·  procesador %.1f ms  ·  gráficos %.1f ms" % [_cpu, _gpu]
 		text(c, FB, s, Vector2(_pad.x, W.y - _pad.w), 11, GREEN)
 	elif _timed:
 		_timed = false
-		RenderingServer.viewport_set_measure_render_time(get_viewport().get_viewport_rid(), false)
+		for v: RID in (Eye.I.all() if Eye.I else []):
+			RenderingServer.viewport_set_measure_render_time(v, false)
 
 func _draw_state(c: Control, mid: Vector2) -> void:
 	var k := _hud_k()
