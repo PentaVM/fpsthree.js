@@ -19,9 +19,12 @@ static func gather() -> void:
 	if OS.has_feature("android"): # (the one a computer reaches by the cable)
 		at.append(_outside())
 		DirAccess.make_dir_recursive_absolute(at[2])
+	# (a build of the whole game wants its own heavy part and no other: the packs of before it, left in the same folder,
+	# would put their older maps in the way of its own)
+	var own := DATA % int(data()["n"]) if data().has("n") else ""
 	for d: String in at:
 		for f in DirAccess.get_files_at(d):
-			if f.begins_with(HEAD) and f.ends_with(".pck"):
+			if f == own or (own == "" and f.begins_with(HEAD) and f.ends_with(".pck")):
 				print("pack ", f, " ", ProjectSettings.load_resource_pack(d.path_join(f), false))
 	if data().has("needs") and not bare(): # (what every shader reads was asked for before there was where to read it from)
 		for p in ProjectSettings.get_property_list():

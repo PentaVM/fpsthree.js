@@ -74,7 +74,7 @@ En Ajustes › Arsenal cada arma se monta por piezas: mira (la suya, abatibles, 
 Lo que pesa (texturas, mapas, sonidos) casi nunca cambia. `tools/update.py` lo separa del juego:
 
 - **Android**: el primer APK entero lleva la lista de lo que hay que guardar (`packs/datos.json`), y al abrirse por primera vez el juego lo copia a su propia carpeta (`packs.gd keep`), que sobrevive a las actualizaciones. Los siguientes APK salen sin lo que no haya cambiado: unas decenas de MB.
-- **Windows**: el `.exe` va aparte de `operacion-tifon-datos-1.pck`, que se deja a su lado; al actualizar solo se cambia el `.exe`.
+- **Windows**: el `.exe` va aparte de `operacion-tifon-datos-1.pck`, que se deja a su lado; al actualizar solo se cambia el `.exe`. Un juego entero solo abre sus propios datos: los paquetes antiguos que queden en la carpeta no estorban.
 - Lo que el juego trae consigo manda siempre sobre los datos guardados, así que un archivo cambiado viaja en la actualización y basta. Si faltan los datos, la pantalla de carga los pide.
 
 ## Modos, dificultad y blindaje
