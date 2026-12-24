@@ -713,6 +713,8 @@ func reset() -> void:
 	if is_instance_valid(_flying):
 		_flying.queue_free()
 	_flying = null
+	_s_flash = 0.0
+	flash.show_for(0.0)
 	dead = false
 	armor = Armor.new()
 	for m in _helmets:

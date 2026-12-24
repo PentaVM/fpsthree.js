@@ -6,7 +6,7 @@ the "datos", that outlives the updates: on Android the game copies it out of its
   update.py small <full.apk> <first.apk.json> <out.apk>        a newer full APK without what the phone has
   update.py exe <full.exe> <out.exe> <datos.pck> <n>    the .exe on its own and its datos; leaves <datos.pck>.json
   update.py exe-small <full.exe> <datos.pck.json> <out.exe>    a newer .exe without what the datos have
-The APKs come out unsigned and unaligned (zipalign -P 16 4, apksigner)."""
+The APKs come out aligned and unsigned (apksigner sign)."""
 import hashlib, json, struct, sys, zipfile, zlib
 
 HEAVY = 48 << 10  # what is lighter always comes with the game: it is read before anything else, and weighs nothing
@@ -58,6 +58,12 @@ def apk(src, dst, change):
     for p, b in new.items():
         d.files.append([p, 0, len(b), hashlib.md5(b).digest(), 0])
     with zipfile.ZipFile(dst, "w") as o:
+        def put(q, b):
+            if q.compress_type == zipfile.ZIP_STORED:  # (what is stored as it is, on a multiple of four; a library, of a page)
+                to = 16384 if q.filename.endswith(".so") else 4
+                at = o.fp.tell() + 30 + len(q.filename.encode()) + 6
+                q.extra = struct.pack("<HHH", 0xD935, 2 + -at % to, to) + b"\0" * (-at % to)
+            o.writestr(q, b)
         for i in a.infolist():
             n = i.filename
             if n.startswith("META-INF/") and n.rsplit(".", 1)[-1] in ("SF", "RSA", "MF", "EC", "DSA"):
@@ -67,9 +73,9 @@ def apk(src, dst, change):
                 continue
             q = zipfile.ZipInfo(n, i.date_time)
             q.compress_type, q.external_attr = i.compress_type, i.external_attr
-            o.writestr(q, bytes(d.head[:104]) + d.list() if n == "assets/assets.sparsepck" else a.read(n))
+            put(q, bytes(d.head[:104]) + d.list() if n == "assets/assets.sparsepck" else a.read(n))
         for p, b in new.items():
-            o.writestr(zipfile.ZipInfo("assets/" + p, (2026, 1, 1, 0, 0, 0)), b)
+            put(zipfile.ZipInfo("assets/" + p, (2026, 1, 1, 0, 0, 0)), b)
 
 
 def told(d):

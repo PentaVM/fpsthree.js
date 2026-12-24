@@ -85,12 +85,17 @@ func _process(_dt: float) -> void:
 		for m in _mats:
 			m.set_shader_parameter("lamp_at", at)
 	var lit: Array[Node3D] = []
+	var sides: Array[Plane] = []
 	for i in range(sparks.size() - 1, -1, -1):
 		var l := sparks[i]
 		if not is_instance_valid(l):
 			sparks.remove_at(i)
 		elif l.light_energy > 0.001 and l.visible and l.is_inside_tree() and (l is Spark or l.is_visible_in_tree()): # (a shot round the corner lights the corner)
-			lit.append(l)
+			# (nothing that is seen is within its reach: no material need be asked)
+			if sides.is_empty() and get_viewport().get_camera_3d():
+				sides = get_viewport().get_camera_3d().get_frustum()
+			if not sides.any(func(q: Plane) -> bool: return q.distance_to(l.global_position) > l.omni_range + 1.0):
+				lit.append(l)
 	if lit.is_empty() and _dark:
 		return
 	_dark = lit.is_empty()

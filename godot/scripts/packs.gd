@@ -23,6 +23,11 @@ static func gather() -> void:
 		for f in DirAccess.get_files_at(d):
 			if f.begins_with(HEAD) and f.ends_with(".pck"):
 				print("pack ", f, " ", ProjectSettings.load_resource_pack(d.path_join(f), false))
+	if data().has("needs") and not bare(): # (what every shader reads was asked for before there was where to read it from)
+		for p in ProjectSettings.get_property_list():
+			var g: Variant = ProjectSettings.get_setting(p["name"]) if String(p["name"]).begins_with("shader_globals/") else null
+			if g is Dictionary and g.get("value") is String and String(g["value"]).begins_with("res://"):
+				RenderingServer.global_shader_parameter_set(String(p["name"]).trim_prefix("shader_globals/"), load(g["value"]))
 
 # ---- what is heavy in the game and seldom changes, in a file of its own that outlives the updates (tools/update.py)
 

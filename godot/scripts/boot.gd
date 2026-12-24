@@ -59,7 +59,8 @@ func _draw_it() -> void:
 	_view.draw_rect(Rect2(x, y, 600.0 * k, 3.0 * k), Color(1, 1, 1, 0.12))
 	_view.draw_rect(Rect2(x, y, 600.0 * k * _shown, 3.0 * k), Color(1.0, 0.66, 0.3))
 	_view.draw_string(_font, Vector2(x, y + 32.0 * k), _what, HORIZONTAL_ALIGNMENT_LEFT, -1, int(17 * k), Color(0.96, 0.92, 0.86, 0.75))
-	_view.draw_string(_font, Vector2(x, y + 32.0 * k), "%d %%" % roundi(_shown * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 600.0 * k, int(17 * k), Color(0.96, 0.92, 0.86, 0.75))
+	if _far > 0.0 or not Packs.bare():
+		_view.draw_string(_font, Vector2(x, y + 32.0 * k), "%d %%" % roundi(_shown * 100.0), HORIZONTAL_ALIGNMENT_RIGHT, 600.0 * k, int(17 * k), Color(0.96, 0.92, 0.86, 0.75))
 	if Time.get_ticks_msec() - _t0 > 9000:
 		_view.draw_string(_font, Vector2(x, y + 60.0 * k), "La primera vez tarda más: los gráficos se preparan para este equipo", HORIZONTAL_ALIGNMENT_LEFT, -1, int(14 * k), Color(0.96, 0.92, 0.86, 0.45))
 
@@ -117,7 +118,7 @@ func _run() -> void:
 
 func _ask_data() -> void:
 	var n := int(Packs.data()["n"])
-	_what = "Esto es solo la actualización. Falta el archivo de datos «%s»" % (Packs.DATA % n)
+	_what = "Esto es solo la actualización: instala antes el juego completo o elige sus datos (datos-%d)" % n
 	_t0 = Time.get_ticks_msec() + (1 << 40)
 	var b := Button.new()
 	b.text = "Elegir el archivo de datos"
