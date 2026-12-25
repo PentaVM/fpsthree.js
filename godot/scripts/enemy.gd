@@ -718,6 +718,8 @@ func _physics_process(dt: float) -> void:
 		if o == self or not o.alive:
 			continue
 		var od: Vector3 = me - o.global_position
+		if absf(od.x) >= 0.8 or absf(od.z) >= 0.8:
+			continue
 		od.y = 0.0
 		var ol := od.length()
 		if ol < 0.8 and ol > 1e-4:

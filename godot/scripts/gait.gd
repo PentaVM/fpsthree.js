@@ -4,6 +4,13 @@ extends RefCounted
 ## holds cycles in leg lengths; blended by speed and way, warped to the way, crouched.
 ## Any skeleton plays them through its own leg IK (Legs in legs.gd).
 
+class Track: # one foot's, over a cycle
+	var a: PackedVector3Array # the ankle
+	var f: PackedVector4Array
+	var b: PackedFloat32Array
+	var p: PackedVector3Array
+	var h := Vector3.ZERO # the ankle's middle place
+
 class Clip:
 	var speed := 0.0
 	var dur := 1.0
@@ -12,11 +19,14 @@ class Clip:
 	var hq: PackedVector4Array
 	var cq: PackedVector4Array
 	var dq: PackedVector4Array
-	var a := {} # "L"/"R": the ankle
-	var f := {}
-	var b := {}
-	var p := {}
-	var h := {} # each ankle's middle place over the cycle
+	var L := Track.new()
+	var R := Track.new()
+
+class Pace: # a clip played at a speed of its own
+	var c: Clip
+	var v := 0.0
+	var rate := 0.0
+	var k := 1.0
 
 class Foot:
 	var a := Vector3.ZERO
@@ -58,15 +68,16 @@ static func _load() -> void:
 		o.hq = _v4(c["hq"])
 		o.cq = _v4(c["cq"])
 		o.dq = _v4(c["dq"])
-		for s in ["L", "R"]:
-			o.a[s] = _v3(c["a" + s])
-			o.f[s] = _v4(c["f" + s])
-			o.b[s] = PackedFloat32Array(c["b" + s])
-			o.p[s] = _v3(c["p" + s])
+		for s: String in ["L", "R"]:
+			var t := o.L if s == "L" else o.R
+			t.a = _v3(c["a" + s])
+			t.f = _v4(c["f" + s])
+			t.b = PackedFloat32Array(c["b" + s])
+			t.p = _v3(c["p" + s])
 			var m := Vector3.ZERO
-			for v in o.a[s]:
+			for v in t.a:
 				m += v
-			o.h[s] = m / n
+			t.h = m / n
 		DATA[k] = o
 
 static func _v3(a: Array) -> PackedVector3Array:
@@ -88,7 +99,17 @@ static func _smooth(a: float, b: float, x: float) -> float:
 	var t := clampf((x - a) / (b - a), 0.0, 1.0)
 	return t * t * (3.0 - 2.0 * t)
 
-var sets := {}
+var _fwd: Array[Pace] = []
+var _back: Array[Pace] = []
+var _cfwd: Array[Pace] = []
+var _cback: Array[Pace] = []
+var _idle: Clip
+var _cidle: Clip
+# what of them plays now, and how much: two at most of each of the four
+var _n := 0
+var _c: Array[Clip] = []
+var _w := PackedFloat64Array()
+var _k := PackedFloat64Array()
 var phase := 0.0
 var idle_t := 0.0
 var back := 0.0
@@ -100,45 +121,53 @@ var out := Pose.new()
 
 func _init(leg_len: float) -> void:
 	_load()
-	var mps := func(c: Clip) -> float: return c.speed * leg_len
-	var A := func(c: Clip, v: float) -> Dictionary:
-		var r: float = v / mps.call(c)
-		var cad := pow(r, 0.18 if r < 1.0 else 0.45)
-		return {"c": c, "v": v, "rate": cad / c.dur, "k": r / cad}
-	var C := DATA
-	sets = {
-		"fwd": [A.call(C["walk"], mps.call(C["walk"])), A.call(C["walk"], 2.1), A.call(C["jog"], 3.0), A.call(C["jog"], mps.call(C["jog"]))],
-		"back": [A.call(C["back"], mps.call(C["back"])), A.call(C["back"], 1.7), A.call(C["jogback"], 2.9), A.call(C["jogback"], mps.call(C["jogback"]))],
-		"cfwd": [A.call(C["cwalk"], mps.call(C["cwalk"]))],
-		"cback": [A.call(C["cback"], mps.call(C["cback"]))],
-	}
+	_fwd = [_pace("walk", 0.0, leg_len), _pace("walk", 2.1, leg_len), _pace("jog", 3.0, leg_len), _pace("jog", 0.0, leg_len)]
+	_back = [_pace("back", 0.0, leg_len), _pace("back", 1.7, leg_len), _pace("jogback", 2.9, leg_len), _pace("jogback", 0.0, leg_len)]
+	_cfwd = [_pace("cwalk", 0.0, leg_len)]
+	_cback = [_pace("cback", 0.0, leg_len)]
+	_idle = DATA["idle"]
+	_cidle = DATA["cidle"]
+	_c.resize(8)
+	_w.resize(8)
+	_k.resize(8)
 
-func _weigh(st: Array, speed: float) -> Dictionary:
-	var ws := PackedFloat32Array()
-	var ks := PackedFloat32Array()
-	for a in st:
-		ws.append(0.0)
-		ks.append(a["k"])
-	var rate := 0.0
+## v: m/s, or 0 for the speed it was made at.
+static func _pace(name: String, v: float, leg_len: float) -> Pace:
+	var o := Pace.new()
+	o.c = DATA[name]
+	var own := o.c.speed * leg_len
+	o.v = v if v > 0.0 else own
+	var r := o.v / own
+	var cad := pow(r, 0.18 if r < 1.0 else 0.45)
+	o.rate = cad / o.c.dur
+	o.k = r / cad
+	return o
+
+func _take(c: Clip, w: float, k: float) -> void:
+	_c[_n] = c
+	_w[_n] = w
+	_k[_n] = k
+	_n += 1
+
+## The clips of a set that make up a speed, w among them; returns the cycles a second.
+func _weigh(st: Array[Pace], speed: float, w: float) -> float:
 	var n := st.size()
-	if speed <= st[0]["v"] or speed >= st[n - 1]["v"]:
-		var i := 0 if speed <= st[0]["v"] else n - 1
-		var r: float = speed / st[i]["v"]
+	var low := st[0]
+	if speed <= low.v or speed >= st[n - 1].v:
+		var e := low if speed <= low.v else st[n - 1]
+		var r := speed / e.v
 		var cad := pow(maxf(r, 0.05), 0.55 if r < 1.0 else 0.45)
-		ws[i] = 1.0
-		rate = st[i]["rate"] * cad
-		ks[i] = st[i]["k"] * (r / cad)
-	else:
-		for i in n - 1:
-			var a: float = st[i]["v"]
-			var b: float = st[i + 1]["v"]
-			if speed >= a and speed <= b:
-				var u := (speed - a) / (b - a)
-				ws[i] = 1.0 - u
-				ws[i + 1] = u
-				rate = (1.0 - u) * st[i]["rate"] + u * st[i + 1]["rate"]
-				break
-	return {"ws": ws, "rate": rate, "ks": ks}
+		_take(e.c, w, e.k * (r / cad))
+		return e.rate * cad
+	for i in n - 1:
+		var a := st[i]
+		var b := st[i + 1]
+		if speed >= a.v and speed <= b.v:
+			var u := (speed - a.v) / (b.v - a.v)
+			_take(a.c, w * (1.0 - u), a.k)
+			_take(b.c, w * u, b.k)
+			return (1.0 - u) * a.rate + u * b.rate
+	return 0.0
 
 static func _addq(acc: Vector4, arr: PackedVector4Array, i0: int, i1: int, u: float, w: float) -> Vector4:
 	var a := arr[i0]
@@ -148,16 +177,38 @@ static func _addq(acc: Vector4, arr: PackedVector4Array, i0: int, i1: int, u: fl
 	var v := a + (b - a) * u
 	return acc + v * (-w if acc.dot(v) < 0.0 else w)
 
-func _foot(o: Foot, c: Clip, s: String, i0: int, i1: int, u: float, w: float, k: float) -> void:
-	var a: PackedVector3Array = c.a[s]
-	var h: Vector3 = c.h[s]
-	var at := a[i0].lerp(a[i1], u)
+static func _foot(o: Foot, t: Track, i0: int, i1: int, u: float, w: float, k: float) -> void:
+	var h := t.h
+	var at := t.a[i0].lerp(t.a[i1], u)
 	o.a += Vector3(h.x + (at.x - h.x) * minf(k, 1.15), at.y, h.z + (at.z - h.z) * k) * w
-	o.f4 = _addq(o.f4, c.f[s], i0, i1, u, w)
-	var b: PackedFloat32Array = c.b[s]
-	o.b += (b[i0] + (b[i1] - b[i0]) * u) * w
-	var p: PackedVector3Array = c.p[s]
-	o.p += p[i0].lerp(p[i1], u) * w
+	o.f4 = _addq(o.f4, t.f, i0, i1, u, w)
+	var b := t.b[i0]
+	o.b += (b + (t.b[i1] - b) * u) * w
+	o.p += t.p[i0].lerp(t.p[i1], u) * w
+
+static func _clear(o: Foot) -> void:
+	o.a = Vector3.ZERO
+	o.f4 = Vector4.ZERO
+	o.b = 0.0
+	o.p = Vector3.ZERO
+
+static func _done(o: Foot, iw: float) -> void:
+	o.a *= iw
+	o.f = _nq(o.f4)
+	o.b *= iw
+	o.p = o.p.normalized() if o.p.length_squared() > 1e-9 else Vector3(0, 0, 1)
+
+static func _swing(o: Foot, hx: float, c: float, s: float, q: Quaternion) -> void:
+	var x := o.a.x - hx
+	var z := o.a.z
+	o.a = Vector3(hx + x * c + z * s, o.a.y, -x * s + z * c)
+	o.f = q * o.f
+	o.p = q * o.p
+
+static func _round(o: Foot, q: Quaternion) -> void:
+	o.a = q * o.a
+	o.f = q * o.f
+	o.p = q * o.p
 
 func _add(c: Clip, ph: float, w: float, k := 1.0) -> void:
 	if w <= 1e-4:
@@ -172,8 +223,8 @@ func _add(c: Clip, ph: float, w: float, k := 1.0) -> void:
 	out.hq4 = _addq(out.hq4, c.hq, i0, i1, u, w)
 	out.cq4 = _addq(out.cq4, c.cq, i0, i1, u, w)
 	out.dq4 = _addq(out.dq4, c.dq, i0, i1, u, w)
-	_foot(out.L, c, "L", i0, i1, u, w, k)
-	_foot(out.R, c, "R", i0, i1, u, w, k)
+	_foot(out.L, c.L, i0, i1, u, w, k)
+	_foot(out.R, c.R, i0, i1, u, w, k)
 	out.w += w
 
 static func _nq(v: Vector4) -> Quaternion:
@@ -198,16 +249,25 @@ func update(dt: float, p_vx: float, p_vz: float, crouch := 0.0) -> Pose:
 	warp += (off * hip_part * m - warp) * (1.0 - exp(-dt / 0.13))
 	var stride_turn := (off - off * hip_part) * m
 	var side_k := 1.0 - 0.22 * absf(sin(off - warp))
-	var plan := []
 	var rate := 0.0
 	var wsum := 0.0
-	for e in [["fwd", (1.0 - back) * (1.0 - crouch)], ["back", back * (1.0 - crouch)], ["cfwd", (1.0 - back) * crouch], ["cback", back * crouch]]:
-		var w: float = e[1]
-		if w <= 1e-4:
-			continue
-		var r := _weigh(sets[e[0]], maxf(speed, 0.05) / side_k)
-		plan.append([sets[e[0]], w, r])
-		rate += r["rate"] * w
+	var to := maxf(speed, 0.05) / side_k
+	_n = 0
+	var w := (1.0 - back) * (1.0 - crouch)
+	if w > 1e-4:
+		rate += _weigh(_fwd, to, w) * w
+		wsum += w
+	w = back * (1.0 - crouch)
+	if w > 1e-4:
+		rate += _weigh(_back, to, w) * w
+		wsum += w
+	w = (1.0 - back) * crouch
+	if w > 1e-4:
+		rate += _weigh(_cfwd, to, w) * w
+		wsum += w
+	w = back * crouch
+	if w > 1e-4:
+		rate += _weigh(_cback, to, w) * w
 		wsum += w
 	rate /= wsum if wsum > 0.0 else 1.0
 	phase = fposmod(phase + rate * dt, 1.0)
@@ -217,42 +277,27 @@ func update(dt: float, p_vx: float, p_vz: float, crouch := 0.0) -> Pose:
 	out.cq4 = Vector4.ZERO
 	out.dq4 = Vector4.ZERO
 	out.w = 0.0
-	for o in [out.L, out.R]:
-		o.a = Vector3.ZERO
-		o.f4 = Vector4.ZERO
-		o.b = 0.0
-		o.p = Vector3.ZERO
+	_clear(out.L)
+	_clear(out.R)
 	if m > 1e-4:
-		for e in plan:
-			var st: Array = e[0]
-			var r: Dictionary = e[2]
-			for i in st.size():
-				_add(st[i]["c"], phase, e[1] * r["ws"][i] * m, r["ks"][i] * side_k)
+		for i in _n:
+			_add(_c[i], phase, _w[i] * m, _k[i] * side_k)
 	if m < 0.999:
-		_add(DATA["idle"], idle_t / DATA["idle"].dur, (1.0 - m) * (1.0 - crouch))
-		_add(DATA["cidle"], idle_t / DATA["cidle"].dur, (1.0 - m) * crouch)
+		_add(_idle, idle_t / _idle.dur, (1.0 - m) * (1.0 - crouch))
+		_add(_cidle, idle_t / _cidle.dur, (1.0 - m) * crouch)
 	var iw := 1.0 / (out.w if out.w > 0.0 else 1.0)
 	out.hip *= iw
 	out.hq = _nq(out.hq4)
 	out.cq = _nq(out.cq4)
 	out.dq = _nq(out.dq4)
-	for o in [out.L, out.R]:
-		o.a *= iw
-		o.f = _nq(o.f4)
-		o.b *= iw
-		o.p = o.p.normalized() if o.p.length_squared() > 1e-9 else Vector3(0, 0, 1)
+	_done(out.L, iw)
+	_done(out.R, iw)
 	if absf(stride_turn) > 1e-3:
 		var c := cos(stride_turn)
 		var s := sin(stride_turn)
 		var yq2 := Quaternion(Vector3.UP, stride_turn * 0.45)
-		for o in [out.L, out.R]:
-			var hx := 0.11 if o == out.L else -0.11
-			var x: float = o.a.x - hx
-			var z: float = o.a.z
-			o.a.x = hx + x * c + z * s
-			o.a.z = -x * s + z * c
-			o.f = yq2 * o.f
-			o.p = yq2 * o.p
+		_swing(out.L, 0.11, c, s, yq2)
+		_swing(out.R, -0.11, c, s, yq2)
 	if absf(warp) > 1e-4:
 		turn(out, warp)
 	out.yaw = warp
@@ -268,10 +313,8 @@ static func turn(P: Pose, a: float) -> void:
 	var yq := Quaternion(Vector3.UP, a)
 	P.hip = yq * P.hip
 	P.hq = yq * P.hq
-	for o in [P.L, P.R]:
-		o.a = yq * o.a
-		o.f = yq * o.f
-		o.p = yq * o.p
+	_round(P.L, yq)
+	_round(P.R, yq)
 
 static func _q(axis: Vector3, a: float) -> Quaternion:
 	return Quaternion(axis, a)

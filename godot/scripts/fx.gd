@@ -280,6 +280,8 @@ func spark(p: Vector3, v: Vector3, life: float, hot := 1.0, size := 0.006) -> vo
 	sparks.put(p, v, size, hot, life, Color.WHITE, _t, _low(p))
 
 func decal(kind: float, p: Vector3, n: Vector3, size: float) -> void:
+	if _decal_n == 0:
+		_decal_mat.set_shader_parameter("now", _t)
 	var i := _decal_n % DECALS
 	_decal_n += 1
 	var b := Basis(Rig.arc(Vector3.BACK, n)) * Basis(Vector3.BACK, 0.0 if kind == K_METAL and absf(n.y) < 0.5 else randf() * TAU)
@@ -468,7 +470,8 @@ func streak(head: Vector3, tail: Vector3, width: float, c: Vector3, gain: float)
 func _process(dt: float) -> void:
 	dt = minf(dt, 0.05)
 	_t += dt
-	_decal_mat.set_shader_parameter("now", _t)
+	if _decal_n > 0:
+		_decal_mat.set_shader_parameter("now", _t)
 	if _flash_k > 0.0:
 		_flash_k *= exp(-dt / 0.07)
 		_flash_light.light_energy = _flash_k
@@ -514,28 +517,36 @@ func _do_puffs(dt: float) -> void:
 		return
 	var cam := get_viewport().get_camera_3d()
 	var eye := cam.global_position if cam else Vector3.ZERO
-	var keep: Array[Puff] = []
 	var keys := PackedInt64Array()
-	for o in puffs:
-		o.age += dt
-		if o.age >= o.life:
+	keys.resize(n)
+	var left := 0
+	for i in n:
+		var o := puffs[i]
+		var age := o.age + dt
+		o.age = age
+		if age >= o.life:
 			continue
-		var w := wind * minf(1.0, o.age * 0.5)
-		o.v = w + (o.v - w) * exp(-o.drag * dt)
-		o.v.y += o.rise * dt
-		o.p += o.v * dt
+		var w := wind * minf(1.0, age * 0.5)
+		var v := w + (o.v - w) * exp(-o.drag * dt)
+		v.y += o.rise * dt
+		o.v = v
+		var p := o.p + v * dt
+		o.p = p
 		if o.heat > 0.0:
 			o.heat *= exp(-o.cool * dt)
-		keys.append(int(minf(eye.distance_squared_to(o.p), 4e5) * 1000.0) << 12 | keep.size())
-		keep.append(o)
-	puffs = keep
-	n = keep.size()
+		keys[left] = int(minf(eye.distance_squared_to(p), 4e5) * 1000.0) << 12 | left
+		puffs[left] = o # (the gone let go of their places, the rest in the order they came)
+		left += 1
+	if left < n:
+		puffs.resize(left)
+		keys.resize(left)
+		n = left
 	keys.sort()
 	var buf := PackedFloat32Array()
 	buf.resize(PUFFS * 20)
 	var at := 0
 	for j in range(n - 1, -1, -1): # the farthest first
-		var o: Puff = keep[keys[j] & 4095]
+		var o := puffs[keys[j] & 4095]
 		var u := o.age / o.life
 		var g := 1.0 - exp(-3.0 * (o.age / o.grow if o.grow > 0.0 else u * 1.6))
 		var s := (o.s0 + (o.s1 - o.s0) * g) * 1.5

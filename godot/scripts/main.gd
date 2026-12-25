@@ -514,6 +514,8 @@ func _scale() -> void:
 	eye.sized(Settings.v["resolution"] * _gov.k)
 	_post_m.set_shader_parameter("grown", eye.grown())
 
+var _scope_was := -1.0 # (what the finish has been told)
+var _ring_was := -1.0
 func _process(dt: float) -> void:
 	if _lens.get_meta("on", false) and Engine.get_process_frames() % 2 == 0: # (it creeps: every other frame will do)
 		_lens.render_target_update_mode = SubViewport.UPDATE_ONCE
@@ -532,9 +534,14 @@ func _process(dt: float) -> void:
 	var vm := player.vm
 	var third := player.third
 	var scope: float = Settings.v["scopeBlur"] * smoothstep(0.55, 1.0, vm.aim) * vm.scope_share() * (1.0 - third) if not player.dead else 0.0
-	_post_m.set_shader_parameter("scope", scope)
+	if scope != _scope_was:
+		_scope_was = scope
+		_post_m.set_shader_parameter("scope", scope)
 	eye.soften(3 if _lens.get_meta("on", false) else (1 if scope > 0.0 else 0))
-	_post_m.set_shader_parameter("scope_r", vm.scope_radius())
+	var ring := vm.scope_radius()
+	if ring != _ring_was:
+		_ring_was = ring
+		_post_m.set_shader_parameter("scope_r", ring)
 
 func _exit_tree() -> void:
 	Mounts.drop()

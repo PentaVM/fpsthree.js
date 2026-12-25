@@ -15,6 +15,7 @@ var _full: Array[float] = []
 var _burn := PackedFloat32Array()
 var _dark := false
 var _n := -1
+var _sent := [] # what the materials were told last of what flares
 const SPARK: Array[StringName] = [&"g_spark0", &"g_spark1", &"g_spark2"]
 const TINT: Array[StringName] = [&"g_tint0", &"g_tint1", &"g_tint2"]
 const WALL: Array[StringName] = [&"g_wall0", &"g_wall1", &"g_wall2"]
@@ -28,6 +29,8 @@ func _tell(m: ShaderMaterial) -> void:
 	for k: String in _fixed:
 		m.set_shader_parameter(k, _fixed[k])
 	_burn.clear() # (and what they burn now, with the next frame)
+	_sent = []
+	_dark = false
 
 ## (a map with no floods: only what flares there)
 func bare() -> void:
@@ -114,8 +117,12 @@ func _process(_dt: float) -> void:
 		col.append(Vector4(k.r, k.g, k.b, l.omni_attenuation))
 		cut.append(l.get_meta("cut") if l.has_meta("cut") else Vector4(0, 0, 0, 1))
 	_burning(lit, at, col, cut)
-	for v: PackedVector4Array in [at, col, cut]:
-		v.resize(4)
+	at.resize(4)
+	col.resize(4)
+	cut.resize(4)
+	if _sent.size() == 4 and _sent[0] == lit.size() and _sent[1] == at and _sent[2] == col and _sent[3] == cut:
+		return
+	_sent = [lit.size(), at, col, cut]
 	for m in _mats:
 		m.set_shader_parameter("spark_count", lit.size())
 		m.set_shader_parameter("spark_at", at)

@@ -12,6 +12,12 @@ const MIRRORED := 1 << 7 # and of 1 << 10, what the wet ground alone sees
 const PROXY := 1 << 3 # the yard as the wet ground sees it (tools/bake_mirror.gd): it sums the floods itself
 const ALL := 0x3FF << FIRST
 const EVERY := 6 # frames
+# A flood whose map somebody moves in is drawn anew that frame, all of it: 2048 a side. So a man behind the eye, with
+# nothing of him or of the shadow he throws in the picture (nor in the wet ground's), goes without the floods that
+# light him there. They are given back in the very frame that any of it comes in, before it is drawn.
+const LOOSE := 0.6 # metres over his own sphere: the shadow's soft edge, and a tick of his step
+const LOW := -3.5 # nothing that a shadow falls on lies lower (the sea at the quay's foot)
+const CALM := 15 # frames that it must have been so, before they are taken from him
 
 class One:
 	var root: Node3D
@@ -20,10 +26,16 @@ class One:
 	var bits := -1
 	var still := false # (it is asked again only when it wakes)
 	var seen := 0
+	var man := false # a soldier, or one of the dead
+	var cut := 0 # which of his floods he goes without now
+	var calm := 0
+	var gear := [] # what of him is drawn
 
 static var I: Floods
 var _all: Array[One] = []
 var _turn: Array[Transform3D] = []
+var _at := PackedVector3Array()
+var _views: Array = [] # the sides of what the eye sees, and of what the wet ground's does
 var _k: PackedVector2Array # tangent, reach
 var _far: PackedFloat32Array # how deep each flood sees, the most of each block of its map
 var _n := 0 # blocks a side
@@ -31,6 +43,7 @@ var _f := 0
 
 func setup(world: Node3D) -> void:
 	I = self
+	process_priority = 110 # (after everything has moved, the eye too)
 	if not world.has_meta("floods_far"):
 		return
 	_far = world.get_meta("floods_far")
@@ -38,6 +51,7 @@ func setup(world: Node3D) -> void:
 	for l in world.get_children():
 		if l is SpotLight3D:
 			_turn.append((l as SpotLight3D).global_transform.orthonormalized().affine_inverse())
+			_at.append((l as SpotLight3D).global_position)
 			_k.append(Vector2(tan(deg_to_rad(l.spot_angle)), l.spot_range))
 			l.light_cull_mask &= ~(PLAIN | HELD | MIRRORED | PROXY)
 			l.shadow_caster_mask = (l.shadow_caster_mask & ~(PLAIN | HELD | MIRRORED)) | 1 << (FIRST + i)
@@ -53,6 +67,7 @@ static func follow(root: Node3D, r: float, up := 0.0, still := false) -> void:
 	o.r = r
 	o.up = up
 	o.still = still
+	o.man = root is Enemy or root is Zombie
 	I._all.append(o)
 
 ## The floods that reach any of a sphere, a bit each.
@@ -83,9 +98,14 @@ func reach(p: Vector3, r: float) -> int:
 				break
 	return got
 
-func _put(o: One) -> void:
-	for g: GeometryInstance3D in o.root.find_children("*", "GeometryInstance3D", true, false):
-		var l := g.layers
+## anew: he may have taken something new in his hands since.
+func _put(o: One, anew: bool) -> void:
+	if anew or o.gear.is_empty():
+		o.gear = o.root.find_children("*", "GeometryInstance3D", true, false)
+	for g: Variant in o.gear:
+		if not is_instance_valid(g):
+			continue
+		var l: int = g.layers
 		var b := l & 0x1FFFFF
 		if b & 1:
 			b = b & ~1 | PLAIN
@@ -93,29 +113,110 @@ func _put(o: One) -> void:
 			b = b & ~16 | HELD
 		if b & 1 << 10:
 			b = b & ~(1 << 10) | MIRRORED
-		b |= o.bits << FIRST
+		b |= (o.bits & ~o.cut) << FIRST
 		if b != l:
 			g.layers = b
 
+static func _where(o: One) -> Vector3:
+	if o.root is Enemy and o.root.body.ragdoll: # (a dead man is where his body fell)
+		return o.root.body.body_pos()
+	return o.root.global_position + Vector3(0, o.up, 0)
+
+## Which floods reach it now; returns whether it has to be told.
+func _ask(o: One) -> bool:
+	if o.still and o.bits >= 0 and (not o.root is RigidBody3D or (o.root as RigidBody3D).sleeping):
+		return false
+	if not o.root.is_visible_in_tree():
+		return false
+	var b := reach(_where(o), o.r)
+	# (and now and then all the same: he may have taken something new in his hands)
+	o.seen += 1
+	if b != o.bits or o.seen % 8 == 0:
+		o.bits = b
+		return true
+	return false
+
 func _process(_dt: float) -> void:
 	_f += 1
+	var looked := false
 	for i in range(_all.size() - 1, -1, -1):
 		var o := _all[i]
-		if (i + _f) % EVERY != 0 and o.bits >= 0:
-			continue
-		if not is_instance_valid(o.root):
-			_all.remove_at(i)
-			continue
-		if o.still and o.bits >= 0 and (not o.root is RigidBody3D or (o.root as RigidBody3D).sleeping):
-			continue
-		if not o.root.is_visible_in_tree():
-			continue
-		var p := o.root.global_position + Vector3(0, o.up, 0)
-		if o.root is Enemy and o.root.body.ragdoll: # (a dead man is where his body fell)
-			p = o.root.body.body_pos()
-		var b := reach(p, o.r)
-		# (and now and then all the same: he may have taken something new in his hands)
-		o.seen += 1
-		if b != o.bits or o.seen % 8 == 0:
-			o.bits = b
-			_put(o)
+		var told := false
+		if (i + _f) % EVERY == 0 or o.bits < 0:
+			if not is_instance_valid(o.root):
+				_all.remove_at(i)
+				continue
+			told = _ask(o)
+		var cut := o.cut
+		if o.man and o.bits > 0 and is_instance_valid(o.root):
+			if not looked:
+				looked = true
+				_look()
+			cut = _spare(o)
+		if told or cut != o.cut:
+			o.cut = cut
+			_put(o, told)
+
+# ---------------------------------------------------------------- what is not in the picture
+func _look() -> void:
+	_views.clear()
+	var c := get_viewport().get_camera_3d()
+	if c == null:
+		return
+	_views.append(c.get_frustum())
+	var m := get_parent().get("mirror") as SubViewport
+	if m and m.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+		_views.append((m.get("cam") as Camera3D).get_frustum())
+
+## May anything between two balls (and they themselves) be in any of the pictures?
+func _shows(p: Vector3, r: float, q: Vector3, s: float) -> bool:
+	for v: Array[Plane] in _views:
+		var out := false
+		for side in v:
+			if side.distance_to(p) > r and side.distance_to(q) > s:
+				out = true
+				break
+		if not out:
+			return true
+	return false
+
+## The floods that a man goes without now, a bit each.
+func _spare(o: One) -> int:
+	if o.root is Enemy:
+		var b: Soldier = o.root.body
+		if not b.visible: # (behind a wall, or not come yet, he is not drawn at all: as he was, until he is)
+			return o.cut
+		if b.ragdoll and b.ragdoll._settled: # (he lies still, and has nothing drawn anew)
+			return 0
+	elif o.root.doll: # (one of the dead, falling: his body is not where he stood)
+		return 0
+	if not o.root.is_visible_in_tree():
+		return o.cut
+	var p := _where(o)
+	var r := o.r + LOOSE
+	var free := 0
+	if not _views.is_empty() and not _shows(p, r, p, r):
+		for i in _at.size():
+			if o.bits & 1 << i == 0:
+				continue
+			# (his shadow: from him on, away from the lamp, as far as it lights or to under the ground, and as
+			# much wider as it is farther)
+			var l := _at[i]
+			var way := p - l
+			var k := (_k[i].y + r) / maxf(way.length() - r, 1.0)
+			var top := p.y + r
+			if l.y > top + 0.5:
+				k = minf(k, (l.y - LOW) / (l.y - top))
+			k = maxf(k, 1.0)
+			if not _shows(p, r, l + way * k, r * k):
+				free |= 1 << i
+	# (what is wanted, at once; what is not, once it has not been for a while)
+	var now := o.cut & free
+	if now == free:
+		o.calm = 0
+		return now
+	o.calm += 1
+	if o.calm < CALM:
+		return now
+	o.calm = 0
+	return free

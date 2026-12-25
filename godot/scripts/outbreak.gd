@@ -695,9 +695,11 @@ func apart(z: Zombie) -> Vector3:
 		if q == z or not q.alive or q.state == "down":
 			continue
 		var d := me - q.global_position
+		var w := 0.62 * (z.size + q.size) * 0.5
+		if absf(d.x) >= w or absf(d.z) >= w:
+			continue
 		d.y *= 0.3
 		var l := d.length()
-		var w := 0.62 * (z.size + q.size) * 0.5
 		if l < w and l > 1e-4:
 			d.y = 0.0
 			o += d / l * (w - l) * 5.0
@@ -709,11 +711,11 @@ func hold(me: Vector3, v: Vector3) -> Vector3:
 		if not z.alive or z.state == "down" or z.state == "rise":
 			continue
 		var d := me - z.global_position
-		if absf(d.y) > 1.4:
+		var r := (0.62 if not z.downed else 0.45) * z.size
+		if absf(d.x) >= r or absf(d.z) >= r or absf(d.y) > 1.4:
 			continue
 		d.y = 0.0
 		var l := d.length()
-		var r := (0.62 if not z.downed else 0.45) * z.size
 		if l < r and l > 1e-3:
 			var n := d / l
 			v -= n * minf(0.0, v.dot(n)) * 0.9
@@ -736,9 +738,9 @@ func _near_blocks() -> void:
 	var pp := player.global_position
 	var near := []
 	for z: Zombie in zombies:
-		if z.alive and not z.state in ["down", "melt", "lie"]:
+		if z.alive:
 			var d := z.global_position.distance_squared_to(pp)
-			if d < 30.0:
+			if d < 30.0 and not z.state in ["down", "melt", "lie"]:
 				near.append([d, z])
 	near.sort_custom(func(a: Array, b: Array) -> bool: return a[0] < b[0])
 	for i in _blocks.size():

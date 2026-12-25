@@ -360,9 +360,9 @@ func update(dt: float, o: Dictionary) -> void:
 	if s_tuck > 0.01:
 		Legs.blend(P, _tuck, s_tuck)
 	P.hip.x += s_lean * 0.07
-	var pr := legs.apply(P)
-	var pelvis_q: Quaternion = pr[0]
-	var pelvis_w: Quaternion = pr[1]
+	legs.apply(P)
+	var pelvis_q := legs.hq
+	var pelvis_w := legs.hw
 
 	# ---- the torso: the aim layer over the clip's chest
 	var pitch: float = o.get("pitch", 0.0)

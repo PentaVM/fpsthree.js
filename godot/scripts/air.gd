@@ -133,12 +133,17 @@ static func gone(b: Blob) -> void:
 	if b and I and is_instance_valid(I):
 		I.blobs.erase(b)
 
+var _clouds := -1
 func _smoke(eye: Vector3) -> void:
+	if blobs.is_empty() and _clouds == 0:
+		return
 	var l := blobs.filter(func(b: Blob) -> bool: return b.d > 0.002)
 	if l.size() > 8:
 		l.sort_custom(func(a: Blob, b: Blob) -> bool: return a.p.distance_squared_to(eye) < b.p.distance_squared_to(eye))
 		l.resize(8)
-	m.set_shader_parameter("cloud_count", l.size())
+	if l.size() != _clouds:
+		_clouds = l.size()
+		m.set_shader_parameter("cloud_count", _clouds)
 	if l.is_empty():
 		return
 	var at := PackedVector4Array()
@@ -159,10 +164,13 @@ func _process(_dt: float) -> void:
 	if _n % 3 == 0:
 		_tick()
 
+var _told: Array[Vector4] = []
 func _tick() -> void:
 	for h in lamps.heads:
 		_at[h.i].w = h.light.light_energy / h.energy if h.light.visible else 0.0
-	m.set_shader_parameter("lamp_at", _at)
+	if _at != _told:
+		_told = _at.duplicate()
+		m.set_shader_parameter("lamp_at", _told)
 
 ## Value noise in a tile of 32 cells, the same on every side it repeats.
 static func _noise() -> ImageTexture3D:

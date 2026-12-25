@@ -46,7 +46,15 @@ var W := Vector2(1280, 720) # the screen, in units
 var _pad := Vector4(14, 10, 14, 12) # left, top, right, bottom
 
 var _root: Control
-var _draw_c: Control
+# (one over another, each drawn again only when what it shows is another thing: the words were shaped and the
+# buttons rounded anew at every frame)
+var _still_c: Control # health, plates, rounds, the wave
+var _draw_c: Control # the crosshair, and what comes and goes
+var _btn_c: Control # the buttons
+var _over_c: Control # the thumb's stick, the buttons' editor, the frames a second
+var _still_was := []
+var _btn_was := []
+var _over_was := true
 var _radar: ColorRect
 var _radar_c: Control
 var _radar_m: ShaderMaterial
@@ -68,6 +76,8 @@ var _t := 0.0
 var _arcs := [] # [from, t, k, pulse]
 var _vig := 0.0
 var _sup := 0.0
+var _hurt_was := -1.0 # (what the picture has been told of them)
+var _sup_was := -1.0
 var _toast := ""
 var _toast_t := 0.0
 var _banner := ["", ""]
@@ -116,16 +126,23 @@ func _ready() -> void:
 	_radar_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_radar_c.draw.connect(_draw_radar)
 	_radar.add_child(_radar_c)
-	_draw_c = Control.new()
-	_draw_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_draw_c.draw.connect(_draw)
-	_root.add_child(_draw_c)
+	_still_c = _sheet(func() -> void: _draw_still(_still_c))
+	_draw_c = _sheet(_draw)
+	_btn_c = _sheet(func() -> void: _draw_buttons(_btn_c))
+	_over_c = _sheet(func() -> void: _draw_over(_over_c))
 	var d: Variant = Settings.read_json(LAYOUT)
 	if d is Dictionary:
 		layout = d
 	menu = Menu.new()
 	menu.hud = self
 	add_child(menu)
+
+func _sheet(what: Callable) -> Control:
+	var c := Control.new()
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(what)
+	_root.add_child(c)
+	return c
 
 static func _font(name: String, wght: int) -> Font:
 	var v := FontVariation.new()
@@ -231,7 +248,7 @@ func _process(dt: float) -> void:
 		dt = 0.0
 	var vp := get_viewport().get_visible_rect().size
 	if touch:
-		var dpi := DisplayServer.screen_get_dpi() if OS.has_feature("mobile") else _dpi
+		var dpi := _glass(vp) if OS.has_feature("mobile") else _dpi
 		# (a phone in the hand: things no larger than a thumb needs, and the yard behind them)
 		var thumb := clampf(dpi / 160.0, vp.y / 480.0, vp.y / 370.0)
 		U = thumb * 0.7
@@ -245,8 +262,9 @@ func _process(dt: float) -> void:
 	_draw_c.size = W
 	_pad = Vector4(14, 10, 14, 12)
 	if OS.has_feature("mobile"):
-		var s := DisplayServer.get_display_safe_area()
-		var full := Vector2(DisplayServer.screen_get_size())
+		_glass(vp)
+		var s := _safe
+		var full := _full
 		_pad.x = maxf(_pad.x, s.position.x / U)
 		_pad.y = maxf(_pad.y, s.position.y / U)
 		_pad.z = maxf(_pad.z, (full.x - s.end.x) / U)
@@ -272,10 +290,31 @@ func _process(dt: float) -> void:
 		_fps_n = 0
 		_fps_t = 0.0
 	var hp := game.hp / game.full_hp
-	post.set_shader_parameter("hurt", minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0)))
-	post.set_shader_parameter("suppress", _sup)
+	var hurt := minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0))
+	if hurt != _hurt_was:
+		_hurt_was = hurt
+		post.set_shader_parameter("hurt", hurt)
+	if _sup != _sup_was:
+		_sup_was = _sup
+		post.set_shader_parameter("suppress", _sup)
 	_place_radar()
 	_draw_c.queue_redraw()
+
+## What the telephone says of its screen: asked four times a second and when the picture's size is another (each of
+## these goes out of the game to ask, and they change only when he turns the phone over).
+var _safe := Rect2i()
+var _full := Vector2.ZERO
+var _glass_at := -1000
+var _glass_vp := Vector2.ZERO
+func _glass(vp: Vector2) -> int:
+	var now := Time.get_ticks_msec()
+	if vp != _glass_vp or now - _glass_at > 250:
+		_glass_vp = vp
+		_glass_at = now
+		_dpi = DisplayServer.screen_get_dpi()
+		_safe = DisplayServer.get_display_safe_area()
+		_full = Vector2(DisplayServer.screen_get_size())
+	return _dpi
 
 func _hud_k() -> float:
 	return Settings.v["hudScale"]
@@ -322,16 +361,52 @@ func text(c: Control, f: Font, s: String, p: Vector2, size: float, col: Color, a
 	return w
 
 func _draw() -> void:
-	if game == null or menu.open and not editing:
+	var on := game != null and (not menu.open or editing)
+	_still_c.visible = on and not editing
+	_btn_c.visible = on
+	_over_c.visible = on
+	if not on:
 		return
-	var c := _draw_c
-	var mid := W * 0.5
+	# (asked here, once everything else of this frame is settled: what is told to draw again now still does in it)
 	if not editing:
-		_draw_state(c, mid)
+		_draw_state(_draw_c, W * 0.5)
+		var still := _still_now()
+		if still != _still_was:
+			_still_was = still
+			_still_c.queue_redraw()
+	var btn := _buttons_now()
+	if editing or btn != _btn_was:
+		_btn_was = btn
+		_btn_c.queue_redraw()
+	var over: bool = editing or Settings.v["fps"] or touch and not _move.is_empty()
+	if over or _over_was:
+		_over_c.queue_redraw()
+	_over_was = over
+
+func _draw_buttons(c: Control) -> void:
+	if game == null:
+		return
 	if touch or editing:
-		_draw_touch(c)
+		for n in BTN:
+			if _shown(n):
+				_button(c, n)
 	elif _shown("pause"):
 		_button(c, "pause")
+
+## All that the buttons are drawn by.
+func _buttons_now() -> Array:
+	var S := Settings.v
+	var o := [touch, editing, _sel, W, U, _pad, S["hudOpacity"], S["hudScale"]]
+	if touch or editing:
+		o.append_array([S["minimap"], S["minimapSize"], S["view"], firing, aim, player.run_latched, player.crouching(), Mounts.build(player.vm.weapon())["sight"],
+			game.beam.on, game.beam.kind(), _lean, game.frag, game.smoke, game.spare, _use])
+	return o
+
+func _draw_over(c: Control) -> void:
+	if game == null:
+		return
+	if touch or editing:
+		_draw_stick(c)
 	if editing:
 		_draw_editor(c)
 	if Settings.v["fps"]:
@@ -356,7 +431,24 @@ func _draw() -> void:
 		for v: RID in (Eye.I.all() if Eye.I else []):
 			RenderingServer.viewport_set_measure_render_time(v, false)
 
-func _draw_state(c: Control, mid: Vector2) -> void:
+## All that the still part of it is drawn by.
+func _still_now() -> Array:
+	var u := game.undead
+	var o := [touch, W, U, _pad, Settings.v["hudScale"], game.hp, game.full_hp, game.plate, _plate_flash, game.wave, game.alive() + game.queue,
+		_gun.get("mag"), _gun.get("name"), game.reload_t >= 0.0, game.mag, game.reserve]
+	if not touch:
+		o.append_array([game.spare, game.smoke, game.frag, player.run_latched or (player.speed > 3.4 and not player.aiming), player.crouching(), player.vm.weapon(),
+			Mounts.sight_name(player.vm.weapon()), player.vm.carry])
+	if u:
+		o.append_array([u.left, u.boss_due, u.free, u.money, _t if u.pops.size() > 0 else -1.0])
+		if u.boss and is_instance_valid(u.boss) and u.boss.alive:
+			o.append_array([u.boss.hp, u.boss.full, u.boss.kind.body.title])
+	return o
+
+func _draw_still(c: Control) -> void:
+	if game == null:
+		return
+	var mid := W * 0.5
 	var k := _hud_k()
 	# ---- health and the wave
 	var o := Vector2(_pad.x, _pad.y + 6 * k)
@@ -412,8 +504,9 @@ func _draw_state(c: Control, mid: Vector2) -> void:
 		text(c, FB, si, Vector2(ax, y - 48 * k), 10 * k, DIM, al)
 		text(c, FB, st, Vector2(ax, y - 62 * k), 10 * k, INK, al)
 		_grenades(c, Vector2(ax, y - 80 * k), k)
-	else:
-		pass # (the buttons say the rest)
+	# (with a thumb, the buttons say the rest)
+
+func _draw_state(c: Control, mid: Vector2) -> void:
 	# ---- the crosshair
 	if Settings.v["crosshair"] and not game.dead:
 		_reticle(c, mid)
@@ -764,10 +857,7 @@ func _icon(c: Control, name: String, m: Vector2, k: float, ink: Color) -> void:
 		"view":
 			text(c, FB, "1ª" if Settings.v["view"] == 1 else "3ª", m + Vector2(0, 4.6 * k), 12.5 * k, ink, 1, false)
 
-func _draw_touch(c: Control) -> void:
-	for n in BTN:
-		if _shown(n):
-			_button(c, n)
+func _draw_stick(c: Control) -> void:
 	if not _move.is_empty():
 		var o: Vector2 = _move["o"]
 		c.draw_circle(o, STICK, Color(0.04, 0.035, 0.03, 0.22), true, -1, true)

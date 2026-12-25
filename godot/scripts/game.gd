@@ -1363,7 +1363,7 @@ func _process(dt: float) -> void:
 	vm.lowered = not dead and mag == 0 and reserve <= 0 and reload_t < 0.0 and throw_t < 0.0
 	# ---- the player
 	since_hit += dt
-	if not dead and since_hit > float(Rules.now()["rest"]) and hp < full_hp:
+	if not dead and hp < full_hp and since_hit > float(Rules.now()["rest"]):
 		hp = minf(full_hp, hp + float(Rules.now()["heal"]) * full_hp / 100.0 * dt)
 	Sfx.I.heartbeat(dt, hp / full_hp * 100.0)
 	_strays(dt)

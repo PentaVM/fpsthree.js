@@ -54,6 +54,24 @@ var dead := false
 var W := {"legL": 0.0, "legR": 0.0, "armL": 0.0, "armR": 0.0, "low": 0.0, "unarmed": false, "down": false}
 var SP := {"pitch": Spring.new(95, 13), "twist": Spring.new(80, 11), "roll": Spring.new(90, 13), "nod": Spring.new(120, 12), "turn": Spring.new(100, 12),
 	"knee": Spring.new(45, 11), "kneeL": Spring.new(45, 11), "kneeR": Spring.new(45, 11), "dip": Spring.new(40, 10)}
+# (the same, at hand: they are asked at every frame by every man)
+var _sp: Array[Spring] = []
+var _k_pitch: Spring = SP["pitch"]
+var _k_twist: Spring = SP["twist"]
+var _k_roll: Spring = SP["roll"]
+var _k_nod: Spring = SP["nod"]
+var _k_turn: Spring = SP["turn"]
+var _k_knee: Spring = SP["knee"]
+var _k_knee_l: Spring = SP["kneeL"]
+var _k_knee_r: Spring = SP["kneeR"]
+var _k_dip: Spring = SP["dip"]
+var _b_hip := 0
+var _b_sp2 := 0
+var _b_neck := 0
+var _b_head := 0
+var _b_clav_l := 0
+var _b_clav_r := 0
+var _head_up := 0 # what the head hangs on
 
 var _s_aim := 0.0
 var _s_flash := 0.0
@@ -97,7 +115,8 @@ var _mag: Node3D # the one in the rifle
 var _spare: Node3D # and the one in his hand while he changes it
 var _mag_at: Vector3
 var _mag_hold: Transform3D # his left hand round it
-var _spine := []
+var _spine := PackedInt32Array() # the bones of his back, and how far each goes from the hips' turn to the chest's
+const SPINE_K: Array[float] = [0.3, 0.62, 1.0]
 
 func setup(seed := 0) -> void:
 	Weapons.boot()
@@ -113,8 +132,17 @@ func setup(seed := 0) -> void:
 	legs = Legs.new(rig)
 	arm_l = rig.make_arm(Rig.CC, "L")
 	arm_r = rig.make_arm(Rig.CC, "R")
-	for e in [["waist", 0.3], ["sp1", 0.62], ["sp2", 1.0]]:
-		_spine.append([rig.B[e[0]], e[1]])
+	for k in ["waist", "sp1", "sp2"]:
+		_spine.append(rig.B[k])
+	for k: String in SP:
+		_sp.append(SP[k])
+	_b_hip = rig.B["hip"]
+	_b_sp2 = rig.B["sp2"]
+	_b_neck = rig.B["neck"]
+	_b_head = rig.B["head"]
+	_b_clav_l = rig.B["clavL"]
+	_b_clav_r = rig.B["clavR"]
+	_head_up = rig.parent[_b_head]
 	_slide = Gait.sliding()
 	_tuck = Gait.tucked()
 	var shades := {}
@@ -289,8 +317,11 @@ func hit_test(o: Vector3, d: Vector3, max_t: float) -> Dictionary:
 	return {"t": best, "zone": found.zone, "part": found.part, "side": found.side, "point": p, "normal": (p - (found.A + ab * u)).normalized()}
 
 func _springs(dt: float) -> void:
-	for k in SP:
-		var p: Spring = SP[k]
+	for p in _sp:
+		if p.hold <= 0.0 and absf(p.x) < 1e-7 and absf(p.v) < 1e-6: # (at rest: most of them, most of the time)
+			p.x = 0.0
+			p.v = 0.0
+			continue
 		p.hold = maxf(0.0, p.hold - dt)
 		var to := p.to if p.hold > 0.0 else 0.0
 		for i in 2:
@@ -328,7 +359,6 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 		if ragdoll:
 			ragdoll.pose()
 		return
-	var B := rig.B
 	var down: bool = W["down"]
 	_s_down = minf(1.0, _s_down + dt * 2.2) if down else maxf(0.0, _s_down - dt * 1.5)
 	var D := _ease(_s_down)
@@ -370,9 +400,9 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 				_s_turning = false
 	var step := clampf(absf(_s_twist) * 1.4, 0.0, 1.0) if _s_turning else 0.0
 	# the hit that folds him, the knee he goes down on, the wound that keeps him low
-	var fold := maxf(0.0, SP["knee"].x)
-	var bend_l := maxf(0.0, SP["kneeL"].x)
-	var bend_r := maxf(0.0, SP["kneeR"].x)
+	var fold := maxf(0.0, _k_knee.x)
+	var bend_l := maxf(0.0, _k_knee_l.x)
+	var bend_r := maxf(0.0, _k_knee_r.x)
 	var kneel := minf(1.0, maxf(bend_l, bend_r))
 	var leg_l: float = W["legL"]
 	var leg_r: float = W["legR"]
@@ -395,43 +425,43 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 	if _s_tuck > 0.01:
 		Legs.blend(P, _tuck, _s_tuck)
 	P.hip.x -= _s_lean * 0.08 * (1.0 - D) # (his weight over the foot he leans on)
-	var pr := legs.apply(P)
-	var pelvis_q: Quaternion = pr[0]
-	var pelvis_w: Quaternion = pr[1]
+	legs.apply(P)
+	var pelvis_q := legs.hq
+	var pelvis_w := legs.hw
 	var over := clampf(maxf(fold * 1.8, kneel * 1.6), 0.0, 1.0)
 	if over > 0.01 or D > 0.01:
 		_fold(over, crouch * 0.5 + fold * 0.62 * (1.0 - kneel), kneel, bend_l >= bend_r, D)
-		pelvis_w = rig.world_q(B["hip"])
-		pelvis_q = (pelvis_w * rig.rest_w[B["hip"]].inverse()).normalized()
+		pelvis_w = rig.world_q(_b_hip)
+		pelvis_q = (pelvis_w * rig.rest_w[_b_hip].inverse()).normalized()
 	# ---- the trunk: bladed behind the rifle, square at a run, over the clip's own chest; the hits on top
 	var A := P.move
 	var up := 1.0 - D
-	var blade: float = (-(BLADE_READY + (BLADE - BLADE_READY) * a) * (1.0 - _s_port) - _s_port * 0.12) * up - 0.15 * D + _s_hurt * _s_hurt_dir * 0.3 + SP["twist"].x
+	var blade: float = (-(BLADE_READY + (BLADE - BLADE_READY) * a) * (1.0 - _s_port) - _s_port * 0.12) * up - 0.15 * D + _s_hurt * _s_hurt_dir * 0.3 + _k_twist.x
 	var share := 0.55 + 0.2 * a
-	var lean: float = (_s_run * 0.1 * (1.0 - a) + crouch * 0.16 + HUNCH * a + _s_hurt * 0.3 - _s_slide * 0.25 + _s_tuck * 0.3 + fold * 0.25 + kneel * 0.15 + low * 0.22 + (0.15 if W["unarmed"] else 0.0)) * up + SP["pitch"].x - 0.8 * D
-	var roll: float = -_s_lean * 0.38 * up + SP["roll"].x + 0.3 * (leg_l * st_l - leg_r * st_r) * A + 0.18 * D
+	var lean: float = (_s_run * 0.1 * (1.0 - a) + crouch * 0.16 + HUNCH * a + _s_hurt * 0.3 - _s_slide * 0.25 + _s_tuck * 0.3 + fold * 0.25 + kneel * 0.15 + low * 0.22 + (0.15 if W["unarmed"] else 0.0)) * up + _k_pitch.x - 0.8 * D
+	var roll: float = -_s_lean * 0.38 * up + _k_roll.x + 0.3 * (leg_l * st_l - leg_r * st_r) * A + 0.18 * D
 	var br := sin(_s_breath * 1.7) * 0.012 * (1.0 - 0.5 * a)
 	var sway := (0.6 - 0.35 * a) * up * (1.0 - over)
 	var chest := (_q(AXY, blade) * _q(AXX, -pitch * share * up + lean + br) * _q(AXZ, -roll) * Quaternion.IDENTITY.slerp(P.cq, sway)).normalized()
 	var pb := pelvis_w
-	for e in _spine:
-		var w: Quaternion = pelvis_q.slerp(chest, e[1]) * rig.rest_w[e[0]]
-		rig.set_w(e[0], w, pb)
+	for i in _spine.size():
+		var b := _spine[i]
+		var w := pelvis_q.slerp(chest, SPINE_K[i]) * rig.rest_w[b]
+		rig.set_w(b, w, pb)
 		pb = w
 	var chest_w := pb
 	# the head keeps the eyes level through the trunk's lean and down behind the sight, then takes its own snap
-	var look := _q(AXY, -blade * 0.85 + SP["turn"].x) * _q(AXX, -pitch * (1.0 - share) * up - lean * 0.6 + HEAD_DOWN * a * up + SP["nod"].x) * _q(AXZ, roll * 0.6 + HEAD_TILT * a * up)
+	var look := _q(AXY, -blade * 0.85 + _k_turn.x) * _q(AXX, -pitch * (1.0 - share) * up - lean * 0.6 + HEAD_DOWN * a * up + _k_nod.x) * _q(AXZ, roll * 0.6 + HEAD_TILT * a * up)
 	var hd := (chest * look * Quaternion.IDENTITY.slerp(P.dq, 0.3 * (1.0 - a) * up)).normalized()
-	var nq := chest.slerp(hd, 0.45) * rig.rest_w[B["neck"]]
-	rig.set_w(B["neck"], nq, chest_w)
-	rig.set_w(B["head"], hd * rig.rest_w[B["head"]], rig.world_q(rig.parent[B["head"]]))
-	for e in [[B["clavR"], -1.0, 0.07, 0.2], [B["clavL"], 1.0, 0.16, 0.04]]:
-		var s: float = e[1]
-		rig.set_w(e[0], chest * _q(AXY, -(e[2] * a + 0.03) * s) * _q(AXZ, e[3] * a * s) * rig.rest_w[e[0]], chest_w)
+	var nq := chest.slerp(hd, 0.45) * rig.rest_w[_b_neck]
+	rig.set_w(_b_neck, nq, chest_w)
+	rig.set_w(_b_head, hd * rig.rest_w[_b_head], rig.world_q(_head_up))
+	rig.set_w(_b_clav_r, chest * _q(AXY, 0.07 * a + 0.03) * _q(AXZ, -0.2 * a) * rig.rest_w[_b_clav_r], chest_w)
+	rig.set_w(_b_clav_l, chest * _q(AXY, -(0.16 * a + 0.03)) * _q(AXZ, 0.04 * a) * rig.rest_w[_b_clav_l], chest_w)
 
 	var ry := Quaternion(AXY, PI)
 	var chest_q := (ry * chest * ry.inverse()).normalized()
-	var chest_p := rig.where(B["sp2"])
+	var chest_p := rig.where(_b_sp2)
 	var to_model := wrapper.transform.affine_inverse()
 	if W["unarmed"]:
 		# no rifle: the right arm hangs, the left hand holds the wound
@@ -441,7 +471,6 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 		return
 	# ---- the rifle: its butt in the shoulder's pocket and his eye behind the sight; under that at the low
 	# ready, across the chest at a run, turned up to his hand for the magazine
-	var in_chest := func(v: Vector3) -> Vector3: return chest_q * v + chest_p
 	var butt: Vector3 = Weapons.RIFLE["butt"] * RIFLE_SCALE
 	var ocular: Vector3 = (Weapons.RIFLE["ocular"] as Vector3) * RIFLE_SCALE
 	var pocket := chest_q * POCKET + rig.where(arm_r.S)
@@ -451,7 +480,7 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 	way.x = clampf(way.x, way.z * 0.9, -way.z * 0.9)
 	var q_aim := Basis.looking_at(way, Vector3.UP).get_rotation_quaternion()
 	way = way.normalized()
-	var eye := wrapper.transform * (hd * (EYE / rig.unit) + rig.frame(B["head"]).origin)
+	var eye := wrapper.transform * (hd * (EYE / rig.unit) + rig.frame(_b_head).origin)
 	var gp := pocket - q_aim * butt
 	gp += (eye + way * 0.07 - (q_aim * ocular + gp)).limit_length(0.09) * 0.75
 	gp += way * (-_s_recoil * 0.03)
@@ -460,21 +489,21 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 	var gq := q_low.slerp(q_aim * Rig.eul(_s_recoil * 0.06, 0, 0), a)
 	if _s_port > 1e-3:
 		var k := _ease(_s_port)
-		pos = pos.lerp(in_chest.call(PORT), k)
+		pos = pos.lerp(chest_q * PORT + chest_p, k)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z)).normalized(), k)
 	if reloading:
 		var k := sin(PI * clampf(ru * 1.15, 0.0, 1.0))
-		pos = pos.lerp(in_chest.call(RELOAD), k)
+		pos = pos.lerp(chest_q * RELOAD + chest_p, k)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.28, 0.25, 0.55)).normalized(), k)
 	var hu: float = o.get("hit", -1.0)
 	if hu >= 0.0 and D < 0.01: # (round with the hips, the butt first)
 		var hk := _ease(minf(1.0, hu / 0.2)) * (1.0 - _ease(maxf(0.0, (hu - 0.45) / 0.55)))
-		pos = pos.lerp(in_chest.call(Vector3(-0.02, 0.06, -0.3 - 0.26 * sin(PI * clampf((hu - 0.12) / 0.4, 0.0, 1.0)))), hk)
+		pos = pos.lerp(chest_q * Vector3(-0.02, 0.06, -0.3 - 0.26 * sin(PI * clampf((hu - 0.12) / 0.4, 0.0, 1.0))) + chest_p, hk)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(0.6, 1.5, 0.35)).normalized(), hk)
 	if D > 1e-3: # (sat on the ground, held in one hand)
-		pos = pos.lerp(in_chest.call(Vector3(0.09, 0.14, -0.2)), D)
+		pos = pos.lerp(chest_q * Vector3(0.09, 0.14, -0.2) + chest_p, D)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(pitch * 0.6 - 0.8, -0.22, 0.0)).normalized(), D)
-	var dip := maxf(0.0, SP["dip"].x)
+	var dip := maxf(0.0, _k_dip.x)
 	pos += chest_q * Vector3(0, -dip * 0.14, dip * 0.04)
 	gq = gq.normalized() * Rig.eul(-dip * 0.7, dip * 0.25, 0.0)
 	pos.y += sin(P.phase * TAU * 2.0) * 0.006 * A * (1.0 - a)
@@ -504,7 +533,7 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 		var hl := rm * Rig.GRIP_LNEAR
 		var pose := _pose_l
 		if reloading:
-			var x := _change(ru, rm, in_chest, chest_q)
+			var x := _change(ru, rm, chest_p, chest_q)
 			_spare.transform = x[0]
 			hl = Rig.mix_x(hl, (x[0] as Transform3D) * _mag_hold, x[1])
 			if x[1] > 0.5:
@@ -520,10 +549,10 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 		rig.solve(arm_l, to_model, rig.where(arm_l.S), hl, chest_q * Vector3(-0.55 - 0.1 * a, -0.75, -0.15 - 0.15 * a), pose)
 
 ## The magazine in his hand at u of the change, and how far the hand has left the rifle for it.
-func _change(ru: float, rm: Transform3D, in_chest: Callable, chest_q: Quaternion) -> Array:
+func _change(ru: float, rm: Transform3D, chest_p: Vector3, chest_q: Quaternion) -> Array:
 	var home := rm * Transform3D(Basis.IDENTITY, _mag_at)
 	var low := rm * Transform3D(Basis.IDENTITY, _mag_at + Vector3(0, -0.15, 0.02))
-	var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()).scaled(Vector3.ONE * RIFLE_SCALE), in_chest.call(Vector3(-0.13, 0, 0)) + Vector3(0, -0.34, -0.14))
+	var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()).scaled(Vector3.ONE * RIFLE_SCALE), chest_q * Vector3(-0.13, 0, 0) + chest_p + Vector3(0, -0.34, -0.14))
 	var seg := func(p: float, q: float) -> float: return _ease(clampf((ru - p) / (q - p), 0.0, 1.0))
 	if ru < 0.12:
 		return [home, seg.call(0.0, 0.12)]

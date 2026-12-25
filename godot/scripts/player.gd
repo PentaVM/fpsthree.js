@@ -581,15 +581,19 @@ func _shoulder(dt: float, body_at: Vector3) -> void:
 	cam.global_position = cam.global_position.lerp(s - f * pull, smoothstep(0.0, 1.0, third))
 
 ## How much of a -> b a ball of radius r can go.
+var _feel := {} # the balls it has been asked of, kept: two each frame over the shoulder
 func _clear(a: Vector3, b: Vector3, r: float, ex: Array[RID]) -> float:
-	var q := PhysicsShapeQueryParameters3D.new()
-	var sp := SphereShape3D.new()
-	sp.radius = r
-	q.shape = sp
+	var q: PhysicsShapeQueryParameters3D = _feel.get(r)
+	if q == null:
+		q = PhysicsShapeQueryParameters3D.new()
+		var sp := SphereShape3D.new()
+		sp.radius = r
+		q.shape = sp
+		q.collision_mask = Phys.SOLID
+		q.exclude = ex
+		_feel[r] = q
 	q.transform = Transform3D(Basis.IDENTITY, a)
 	q.motion = b - a
-	q.collision_mask = Phys.SOLID
-	q.exclude = ex
 	var c := get_world_3d().direct_space_state.cast_motion(q)
 	return c[0] if c.size() > 0 else 1.0
 
