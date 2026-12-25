@@ -18,6 +18,7 @@ const EVERY := 6 # frames
 const LOOSE := 0.6 # metres over his own sphere: the shadow's soft edge, and a tick of his step
 const LOW := -3.5 # nothing that a shadow falls on lies lower (the sea at the quay's foot)
 const CALM := 15 # frames that it must have been so, before they are taken from him
+const RIM := 1.03 # of the light's own edge in its map: the softening of a shadow reads a little past it
 
 class One:
 	var root: Node3D
@@ -57,6 +58,42 @@ func setup(world: Node3D) -> void:
 			l.shadow_caster_mask = (l.shadow_caster_mask & ~(PLAIN | HELD | MIRRORED)) | 1 << (FIRST + i)
 			i += 1
 	_n = roundi(sqrt(_far.size() / float(i)))
+	_round(world)
+
+## A flood lights a round of its square map: in the corners, a fifth of it, there is no light to have a shadow in. The
+## yard's own depth (tools/shade.gd), laid down again each time that anything moves in there, is laid in the round alone.
+static func _round(world: Node3D) -> void:
+	for g in world.get_children():
+		var mi := g as MeshInstance3D
+		if mi == null or not String(mi.name).begins_with("Flood") or not mi.mesh is ArrayMesh or mi.mesh.get_surface_count() != 1:
+			continue
+		var m := mi.material_override as ShaderMaterial
+		if m == null or m.shader == null or not m.shader.resource_path.ends_with("shade.gdshader"):
+			continue
+		var was := mi.mesh.surface_get_arrays(0)
+		var v: PackedVector3Array = was[Mesh.ARRAY_VERTEX]
+		if was[Mesh.ARRAY_INDEX] != null or v.size() % 6 != 0: # (not strips of two triangles, as they were baked: left as it is)
+			continue
+		var now := PackedVector3Array()
+		for i in range(0, v.size(), 6):
+			var a := v[i]
+			var b := v[i + 2]
+			var y := 0.0 if a.y * b.y <= 0.0 else minf(absf(a.y), absf(b.y))
+			if y >= RIM:
+				continue
+			var w := sqrt(RIM * RIM - y * y)
+			var x0 := maxf(a.x, -w)
+			var x1 := minf(b.x, w)
+			if x1 > x0:
+				now.append_array([Vector3(x0, a.y, a.z), Vector3(x1, a.y, a.z), Vector3(x1, b.y, a.z), Vector3(x0, a.y, a.z), Vector3(x1, b.y, a.z), Vector3(x0, b.y, a.z)])
+		if now.is_empty():
+			continue
+		var arr := []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = now
+		var round := ArrayMesh.new()
+		round.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mi.mesh = round
 
 ## Follow root, a sphere of r metres `up` over its origin (still: a thing that lies where it is).
 static func follow(root: Node3D, r: float, up := 0.0, still := false) -> void:

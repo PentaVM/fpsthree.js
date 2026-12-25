@@ -692,11 +692,11 @@ func apart(z: Zombie) -> Vector3:
 	var me := z.global_position
 	var o := Vector3.ZERO
 	for q: Zombie in zombies:
-		if q == z or not q.alive or q.state == "down":
+		if q == z or not q.alive:
 			continue
 		var d := me - q.global_position
 		var w := 0.62 * (z.size + q.size) * 0.5
-		if absf(d.x) >= w or absf(d.z) >= w:
+		if absf(d.x) >= w or absf(d.z) >= w or q.state == "down": # (almost all of them are out of reach: asked first)
 			continue
 		d.y *= 0.3
 		var l := d.length()

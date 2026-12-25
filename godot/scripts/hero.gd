@@ -15,6 +15,10 @@ const POCKET := Vector3(-0.09, 0.01, -0.01) # the shoulder's pocket, from the ri
 const BLADE := 0.34
 const BLADE_READY := 0.16
 const LOW_READY := 0.42
+static var Q_LOW := Rig.eul(-LOW_READY, 0.06, 0.04)
+static var Q_PORT := Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z)
+static var Q_BACK := Quaternion(Vector3.UP, PI) # (the model faces the other way)
+static var Q_BACK_INV := Q_BACK.inverse()
 const HUNCH := 0.18
 const HEAD_DOWN := 0.45
 const HEAD_TILT := 0.4
@@ -386,14 +390,15 @@ func update(dt: float, o: Dictionary) -> void:
 	var nq := chest.slerp(head_d, 0.45) * rig.rest_w[B["neck"]]
 	rig.set_w(B["neck"], nq, chest_w)
 	rig.set_w(B["head"], head_d * rig.rest_w[B["head"]], nq)
-	for e in [[B["clavR"], -1.0, CLAV["protR"], CLAV["liftR"]], [B["clavL"], 1.0, CLAV["protL"], CLAV["liftL"]]]:
-		if e[0] >= 0:
-			var s: float = e[1]
-			rig.set_w(e[0], chest * _qy(-(e[2] * sh1 + 0.03) * s) * _qz(e[3] * sh1 * s) * rig.rest_w[e[0]], chest_w)
+	var clav_r: int = B["clavR"]
+	if clav_r >= 0:
+		rig.set_w(clav_r, chest * _qy(CLAV["protR"] * sh1 + 0.03) * _qz(-CLAV["liftR"] * sh1) * rig.rest_w[clav_r], chest_w)
+	var clav_l: int = B["clavL"]
+	if clav_l >= 0:
+		rig.set_w(clav_l, chest * _qy(-(CLAV["protL"] * sh1 + 0.03)) * _qz(CLAV["liftL"] * sh1) * rig.rest_w[clav_l], chest_w)
 
 	# the chest as it is now, in the root's frame (x the right, -z ahead)
-	var ry := _qy(PI)
-	var chest_q := ry * chest * ry.inverse()
+	var chest_q := Q_BACK * chest * Q_BACK_INV
 	var chest_p := rig.where(B["sp2"])
 	var shoulder_r := rig.where(arm_r.S)
 	var eye_p := wrapper.transform * (head_d * EYE + rig.frame(B["head"]).origin)
@@ -411,42 +416,41 @@ func update(dt: float, o: Dictionary) -> void:
 	pos_aim += d.limit_length(0.08) * WELD
 	pos_aim += way * (-s_recoil * 0.03)
 	var q_shot := q_aim * Rig.eul(s_recoil * 0.06, 0, 0)
-	var q_low := q_aim * Rig.eul(-LOW_READY, 0.06, 0.04)
+	var q_low := q_aim * Q_LOW
 	var pos_low := pocket + chest_q * Vector3(0.01, -0.03, 0.02) - q_low * _butt
 	var kind: String = gun["def"]["kind"]
 	var pistol := kind == "pistol"
-	var in_chest := func(v: Vector3) -> Vector3: return chest_q * v + chest_p
 	if pistol:
 		pos_aim = eye_p + way * 0.5 + chest_q * Vector3(0, -0.075, 0) - q_aim * _grip_ar - way * s_recoil * 0.02
-		pos_low = in_chest.call(Vector3(0.03, -0.12, -0.3)) - q_low * _grip_ar
+		pos_low = (chest_q * Vector3(0.03, -0.12, -0.3) + chest_p) - q_low * _grip_ar
 	var gpos := pos_low.lerp(pos_aim, sh1)
 	var gq := q_low.slerp(q_shot, sh1)
 	if s_port > 1e-3:
 		var k := _ease(s_port)
-		gpos = gpos.lerp(in_chest.call(PORT), k)
-		gq = gq.slerp(chest_q * Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z), k)
+		gpos = gpos.lerp((chest_q * PORT + chest_p), k)
+		gq = gq.slerp(chest_q * Q_PORT, k)
 	var rk := sin(PI * clampf(ru * 1.15, 0.0, 1.0)) if reloading else 0.0
 	if rk > 0.0:
-		gpos = gpos.lerp(in_chest.call(RELOAD), rk)
+		gpos = gpos.lerp((chest_q * RELOAD + chest_p), rk)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.28, 0.25, 0.55)).normalized(), rk)
 	var hu: float = o.get("hit", -1.0)
 	if hu >= 0.0:
 		var hk := _ease(minf(1.0, hu / 0.2)) * (1.0 - _ease(maxf(0.0, (hu - 0.45) / 0.55)))
 		var drive := sin(PI * clampf((hu - 0.12) / 0.4, 0.0, 1.0))
 		if o.get("hit_kind", "butt") == "butt": # (round with the hips, the butt first)
-			gpos = gpos.lerp(in_chest.call(Vector3(-0.02, 0.06, -0.3 - 0.26 * drive)), hk)
+			gpos = gpos.lerp((chest_q * Vector3(-0.02, 0.06, -0.3 - 0.26 * drive) + chest_p), hk)
 			gq = gq.normalized().slerp((chest_q * Rig.eul(0.6, 1.5, 0.35)).normalized(), hk)
 		else:
-			gpos = gpos.lerp(in_chest.call(Vector3(0.16, -0.14, -0.22)), hk)
+			gpos = gpos.lerp((chest_q * Vector3(0.16, -0.14, -0.22) + chest_p), hk)
 			gq = gq.normalized().slerp((chest_q * Rig.eul(0.55, -0.2, -0.3)).normalized(), hk)
 	var pu: float = o.get("plate", -1.0)
 	if pu >= 0.0: # (the gun down along his side while the other hand fits a plate)
 		var k := _ease(minf(1.0, pu / 0.16)) * (1.0 - _ease(clampf((pu - 0.78) / 0.22, 0.0, 1.0)))
-		gpos = gpos.lerp(in_chest.call(Vector3(0.14, -0.2, -0.2)), k)
+		gpos = gpos.lerp((chest_q * Vector3(0.14, -0.2, -0.2) + chest_p), k)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.75, 0.25, 0.25)).normalized(), k)
 	if s_throw > 0.0:
 		var q_one := (chest_q * Rig.eul(-1.15, 0.15, 0.4)).normalized()
-		gpos = gpos.lerp(in_chest.call(ONE_HAND) - q_one * Rig.GRIP_LNEAR.origin, s_throw)
+		gpos = gpos.lerp((chest_q * ONE_HAND + chest_p) - q_one * Rig.GRIP_LNEAR.origin, s_throw)
 		gq = gq.normalized().slerp(q_one, s_throw)
 	gpos.y += sin(P.phase * PI * 4.0) * 0.006 * P.move * (1.0 - sh1)
 	var rm := Transform3D(Basis(gq.normalized()), gpos)
@@ -464,7 +468,7 @@ func update(dt: float, o: Dictionary) -> void:
 		var c: Vector3 = gun["magC"]
 		var home := rm * Transform3D(Basis.IDENTITY, c)
 		var low := rm * Transform3D(Basis.IDENTITY, c + Vector3(0, -0.14, 0.02))
-		var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()), in_chest.call(Vector3(-0.11, 0, 0)) + Vector3(0, -0.36, -0.12))
+		var pouch := Transform3D(Basis((chest_q * Rig.eul(0.35, 0.2, 0.3)).normalized()), (chest_q * Vector3(-0.11, 0, 0) + chest_p) + Vector3(0, -0.36, -0.12))
 		var seg := func(a: float, b: float) -> float: return _ease(clampf((ru - a) / (b - a), 0.0, 1.0))
 		if ru < 0.12:
 			hm_l = Rig.mix_x(hm_l, home * on_mag, seg.call(0.0, 0.12))
@@ -488,8 +492,8 @@ func update(dt: float, o: Dictionary) -> void:
 		else:
 			hm_l = Rig.mix_x(home * on_mag, hm_l, seg.call(0.8, 1.0))
 	if hu >= 0.0 and o.get("hit_kind", "") == "stab":
-		var a := Rig.hand_frame(chest_q * Vector3(0.2, 0.9, -0.3), chest_q * Vector3(0.9, -0.1, 0.3), in_chest.call(Vector3(-0.28, 0.24, -0.22)))
-		var b := Rig.hand_frame(chest_q * Vector3(0.3, -0.25, -0.9), chest_q * Vector3(0.9, 0.0, 0.3), in_chest.call(Vector3(-0.04, 0.02, -0.62)))
+		var a := Rig.hand_frame(chest_q * Vector3(0.2, 0.9, -0.3), chest_q * Vector3(0.9, -0.1, 0.3), (chest_q * Vector3(-0.28, 0.24, -0.22) + chest_p))
+		var b := Rig.hand_frame(chest_q * Vector3(0.3, -0.25, -0.9), chest_q * Vector3(0.9, 0.0, 0.3), (chest_q * Vector3(-0.04, 0.02, -0.62) + chest_p))
 		var up := _ease(clampf(hu / 0.24, 0.0, 1.0))
 		var down := _ease(clampf((hu - 0.24) / 0.14, 0.0, 1.0))
 		var back := _ease(clampf((hu - 0.55) / 0.45, 0.0, 1.0))
@@ -510,7 +514,7 @@ func update(dt: float, o: Dictionary) -> void:
 		while i < keys.size() - 2 and pu > keys[i + 1][0]:
 			i += 1
 		var at: Vector3 = (keys[i][1] as Vector3).lerp(keys[i + 1][1], _ease(clampf((pu - keys[i][0]) / (keys[i + 1][0] - keys[i][0]), 0.0, 1.0)))
-		var hold := Rig.hand_frame(chest_q * Vector3(0.95, 0.3, -0.1), chest_q * Vector3(0.0, 0.1, 1.0), in_chest.call(at))
+		var hold := Rig.hand_frame(chest_q * Vector3(0.95, 0.3, -0.1), chest_q * Vector3(0.0, 0.1, 1.0), (chest_q * at + chest_p))
 		var k := _ease(minf(1.0, pu / 0.18)) * (1.0 - _ease(clampf((pu - 0.78) / 0.22, 0.0, 1.0)))
 		hm_l = Rig.mix_x(hm_l, hold, k)
 		left_pose = Rig.mix_pose(hands["pL"], Rig.CURL_OPEN, k)
@@ -525,11 +529,11 @@ func update(dt: float, o: Dictionary) -> void:
 		_plate.visible = false
 	nades["frag"].visible = false
 	nades["smoke"].visible = false
-	var pole_r: Vector3 = in_chest.call(Vector3(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1))
+	var pole_r: Vector3 = (chest_q * Vector3(0.55 + 0.25 * sh1, -0.55 + 0.3 * sh1, 0.3 - 0.2 * sh1) + chest_p)
 	if throwing:
 		var keys: Array[Transform3D] = []
 		for e in THROW:
-			keys.append(hm_r if e.size() == 1 else Rig.hand_frame(chest_q * e[1], chest_q * e[2], in_chest.call(e[3])))
+			keys.append(hm_r if e.size() == 1 else Rig.hand_frame(chest_q * e[1], chest_q * e[2], (chest_q * e[3] + chest_p)))
 		var i := 0
 		while i < THROW.size() - 2 and tu > THROW[i + 1][0]:
 			i += 1
@@ -541,7 +545,7 @@ func update(dt: float, o: Dictionary) -> void:
 		var w_draw := _smooth(0.25, 0.42, tu) * (1.0 - _smooth(0.5, 0.58, tu))
 		var w_over := _smooth(0.5, 0.56, tu) * (1.0 - _smooth(0.6, 0.7, tu))
 		var w_down := _smooth(0.6, 0.7, tu) * (1.0 - _smooth(0.85, 1.0, tu))
-		pole_r = pole_r * (1.0 - w_draw - w_over - w_down) + in_chest.call(Vector3(0.6, 0.25, 0.35)) * w_draw + in_chest.call(Vector3(0.55, 0.3, -0.15)) * w_over + in_chest.call(Vector3(0.3, -0.7, -0.1)) * w_down
+		pole_r = pole_r * (1.0 - w_draw - w_over - w_down) + (chest_q * Vector3(0.6, 0.25, 0.35) + chest_p) * w_draw + (chest_q * Vector3(0.55, 0.3, -0.15) + chest_p) * w_over + (chest_q * Vector3(0.3, -0.7, -0.1) + chest_p) * w_down
 		var in_hand := tu > 0.16 and tu < RELEASE
 		right_pose = Rig.CURL_LMAG if in_hand else (Rig.CURL_OPEN if tu > 0.06 and tu < 0.9 else hands["pR"])
 		if in_hand:
@@ -559,7 +563,7 @@ func update(dt: float, o: Dictionary) -> void:
 		var e_l: Vector3 = global_transform.affine_inverse() * (o["climb"] as Vector3)
 		hm_l = Rig.mix_x(hm_l, Rig.hand_frame(Vector3(0, -0.1, -1), Vector3(0, -1, -0.05), e_l + Vector3(-0.05, 0.03, 0.06)), _ease(clampf((s_tuck - 0.3) / 0.3, 0.0, 1.0)))
 		left_pose = Rig.CURL_OPEN
-	var pole_l: Vector3 = in_chest.call(Vector3(-0.5 - 0.1 * sh1, -0.75, -0.15 - 0.15 * sh1 - 0.1 * s_throw))
+	var pole_l: Vector3 = (chest_q * Vector3(-0.5 - 0.1 * sh1, -0.75, -0.15 - 0.15 * sh1 - 0.1 * s_throw) + chest_p)
 	rig.solve(arm_r, to_model, rig.where(arm_r.S), hm_r, pole_r, right_pose)
 	rig.solve(arm_l, to_model, rig.where(arm_l.S), hm_l, pole_l, left_pose)
 	# the forearm's twist bones share the hand's roll about the forearm: no candy-wrapper wrists

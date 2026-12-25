@@ -1,19 +1,20 @@
 class_name Looks
 extends RefCounted
 ## The models' own maps drawn by shaders/gear.gdshader: rain on them, the camouflage on the
-## player's guns, and the first person's own lens. No texture is ever smaller than it came.
+## player's guns, and the first person's own lens (worn.gdshader is the same for all the rest, that has
+## neither). No texture is ever smaller than it came.
 
 const GEAR := preload("res://shaders/gear.gdshader")
-static var _gear2: Shader # the same, both sides drawn
+const WORN := preload("res://shaders/worn.gdshader")
 static var _made := {}
 static var vm: Array[ShaderMaterial] = [] # those of the first person (its lens moves)
 static var _wet_skin: ShaderMaterial
 
-static func _two_sided() -> Shader:
-	if _gear2 == null:
-		_gear2 = Shader.new()
-		_gear2.code = GEAR.code.replace("cull_back", "cull_disabled")
-	return _gear2
+## The shader for a thing of the first person's (held) or of the world's, one side of it drawn or both.
+static func _shader(held: bool, both: bool) -> Shader:
+	if both:
+		return load("res://shaders/gear_both.gdshader" if held else "res://shaders/worn_both.gdshader")
+	return GEAR if held else WORN
 
 static func _gear(m: BaseMaterial3D, camo: bool, held: bool, cloth: bool) -> Material:
 	var key := "%d|%s|%s|%s" % [m.get_instance_id(), camo, held, cloth]
@@ -33,10 +34,11 @@ static func _gear(m: BaseMaterial3D, camo: bool, held: bool, cloth: bool) -> Mat
 			g.use_z_clip_scale = true
 			g.z_clip_scale = 0.12
 			_vm_std.append(g)
+			_anew = true
 		_made[key] = g
 		return g
 	var s := ShaderMaterial.new()
-	s.shader = _two_sided() if m.cull_mode == BaseMaterial3D.CULL_DISABLED else GEAR
+	s.shader = _shader(held, m.cull_mode == BaseMaterial3D.CULL_DISABLED)
 	s.resource_name = name
 	s.set_shader_parameter("albedo", m.albedo_color)
 	if m.albedo_texture:
@@ -57,12 +59,21 @@ static func _gear(m: BaseMaterial3D, camo: bool, held: bool, cloth: bool) -> Mat
 	s.set_shader_parameter("knit", name == "fpGlove" or name == "fpCuff")
 	if held:
 		vm.append(s)
+		_anew = true
 		s.set_shader_parameter("vm_fov", 62.0)
 	_made[key] = s
 	return s
 
 static var _vm_std: Array[BaseMaterial3D] = []
 static var vm_optics: Array[ShaderMaterial] = []
+static var _anew := true # one more since they were last told
+static var _fov := -1.0
+static var _cut := Vector4.ZERO
+
+## A glass, or a flash, of the first person's.
+static func optic(m: ShaderMaterial) -> void:
+	vm_optics.append(m)
+	_anew = true
 
 static func _swap(mi: MeshInstance3D, camo: bool, held: bool, cloth: bool) -> void:
 	for i in mi.mesh.get_surface_count():
@@ -77,7 +88,13 @@ static func body(mi: MeshInstance3D, held := false) -> void:
 	_swap(mi, false, held, true)
 
 ## The first person's lens (degrees) and the cone of its riflescope (the eyepiece in view space, its radius).
+## (told only when it is another: each telling has the card's copy of all that a material holds written over)
 static func lens(fov: float, cut: Vector4) -> void:
+	if not _anew and fov == _fov and cut == _cut:
+		return
+	_anew = false
+	_fov = fov
+	_cut = cut
 	for m in vm:
 		m.set_shader_parameter("vm_fov", fov)
 		m.set_shader_parameter("cut", cut)

@@ -60,7 +60,7 @@ func _quad(plume: bool, sz: Vector2, at: Vector3) -> MeshInstance3D:
 	mi.position = at
 	_mats.append(m)
 	if vm:
-		Looks.vm_optics.append(m)
+		Looks.optic(m)
 	add_child(mi)
 	return mi
 

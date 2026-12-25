@@ -21,6 +21,9 @@ global uniform vec2 g_wind;
 varying vec3 vWp;
 #define TT_F(q) texture(grain_tex, (q) / 64.0)
 #define TT_N(q) texture(grain_tex, (q) / 256.0)
+// (the same within a branch: dx, dy of q)
+#define TT_FD(q, dx, dy) textureGrad(grain_tex, (q) / 64.0, (dx) / 64.0, (dy) / 64.0)
+#define TT_ND(q, dx, dy) textureGrad(grain_tex, (q) / 256.0, (dx) / 256.0, (dy) / 256.0)
 vec2 flipv(vec2 u) { return vec2(u.x, 1.0 - u.y); }
 global uniform sampler3D g_rings : filter_linear, repeat_enable; // ten cells of them, all they do in a round of time (tools/bake_rain.gd)
 vec2 tt_ring(vec2 p) { return g_wet > 0.0 ? textureLod(g_rings, vec3(p / 10.0, TIME * 1.3), 0.0).rg * 2.0 - 1.0 : vec2(0.0); }
@@ -117,8 +120,12 @@ void fragment() {
   // paint, worn by tyres
   vec2 mk = tt_markings(p, y, k, quay);
   if (y > 17.0) mk.y = tt_labels(p, y, k, px, py); // (none of them on another mark)
-  float wear = smoothstep(0.45, 0.8, TT_F(p * 0.9 + 1.0).a) * 0.6 + smoothstep(0.6, 0.9, TT_F(p * 4.0 + 7.0).a) * 0.2 + track * 0.4;
-  float yel = mk.x * (1.0 - wear * 0.8), wht = mk.y * (1.0 - wear * 0.8);
+  float yel = 0.0, wht = 0.0;
+  if (mk.x + mk.y > 0.0) { // (little of the yard has any)
+    float wear = smoothstep(0.45, 0.8, TT_FD(p * 0.9 + 1.0, px * 0.9, py * 0.9).a) * 0.6 + smoothstep(0.6, 0.9, TT_FD(p * 4.0 + 7.0, px * 4.0, py * 4.0).a) * 0.2 + track * 0.4;
+    yel = mk.x * (1.0 - wear * 0.8);
+    wht = mk.y * (1.0 - wear * 0.8);
+  }
   col = mix(col, vec3(0.62, 0.44, 0.06), yel * 0.9);
   col = mix(col, vec3(0.64, 0.64, 0.6), wht * 0.85);
   // crane rails along the quay: a steel head polished by the wheels, set in
@@ -156,13 +163,20 @@ void fragment() {
   r = mix(r, 0.5, (yel + wht) * 0.5 * (1.0 - tt_puddle));
   tt_rough = mix(mix(r, 0.2, head), 0.45, grate * (1.0 - gslot));
   // micro-relief everywhere, rain rings in the water, wind ripples
-  vec2 rip = (tt_ripples(p * 5.5) + tt_ripples(p.yx * 8.0 + 3.0).yx) * 0.6 * g_rain;
-  vec2 wind = vec2(TT_N(p * vec2(2.0, 6.0) - g_wind * TIME * 1.2).g, TT_N(p * vec2(6.0, 2.0) - g_wind.yx * TIME * 1.2 + 4.0).b) - 0.5;
+  // (each asked for only where there is water to show it: a dry yard has none of the three)
   vec2 bump = TT_N(p * 9.0).gb - 0.5;
+  vec2 rip = vec2(0.0), wind = vec2(0.0), flow = vec2(0.0);
+  if (g_rain > 0.0 && film * damp + tt_puddle > 0.0) rip = (tt_ripples(p * 5.5) + tt_ripples(p.yx * 8.0 + 3.0).yx) * 0.6 * g_rain;
+  if (tt_puddle > 0.0) {
+    const vec2 u1 = vec2(2.0, 6.0), u2 = vec2(6.0, 2.0);
+    wind = vec2(TT_ND(p * u1 - g_wind * TIME * 1.2, px * u1, py * u1).g, TT_ND(p * u2 - g_wind.yx * TIME * 1.2 + 4.0, px * u2, py * u2).b) - 0.5;
+  }
   // sheet flow: the film runs toward the drains in wandering threads, and
   // the drops still ring it
-  vec2 flowP = vec2(p.x * 1.3 + TT_N(p * 0.7).g * 2.0, p.y * 3.5 - TIME * 1.4);
-  vec2 flow = TT_N(flowP).gb - 0.5;
+  if (g_wet > 0.0) {
+    vec2 flowP = vec2(p.x * 1.3 + TT_N(p * 0.7).g * 2.0, p.y * 3.5 - TIME * 1.4);
+    flow = TT_N(flowP).gb - 0.5;
+  }
   vec2 n2 = mix(bump * 0.12 + (rip * 0.3 + flow * 0.18) * film * damp, rip * 1.2 + wind * 0.06, tt_puddle);
   // impacts: a 3 cm patch throws up a crown of droplets for a frame now and
   // then, which glints wherever a flood catches it; faded out where the
@@ -187,8 +201,10 @@ void fragment() {
   // looked down on from close by, the stones of the surface stand through the film and the
   // drops keep it in slopes: a flood overhead glares off it as broken sparks, not one ball
   float tt_down = smoothstep(0.2, 0.7, normalize(CAMERA_POSITION_WORLD - vWp).y) * damp;
-  vec2 grit = TT_N(p * 23.0).gb + TT_N(p.yx * 57.0 + 0.37).gb - 1.0;
-  n2 += (bump * 0.25 + grit * 0.3) * tt_down * nfade * (1.0 - 0.65 * tt_puddle);
+  if (g_wet > 0.0) {
+    vec2 grit = TT_N(p * 23.0).gb + TT_N(p.yx * 57.0 + 0.37).gb - 1.0;
+    n2 += (bump * 0.25 + grit * 0.3) * tt_down * nfade * (1.0 - 0.65 * tt_puddle);
+  }
   tt_rough = max(tt_rough, 0.3 * g_rain * tt_down);
   tt_nofs = vec3(n2.x, 0.0, n2.y);
 }

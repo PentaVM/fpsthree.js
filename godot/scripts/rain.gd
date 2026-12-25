@@ -169,6 +169,8 @@ func _fill(d: Deck, eye: Vector3, ways: Array[Vector3], all: bool) -> void:
 		y0 = maxi(floori((eye.y - d.far) / st.y), 0)
 		y1 = mini(floori((eye.y + d.far) / st.y), int(d.top / st.y))
 	var n := 0
+	var buf := d.buf
+	var reach := d.reach
 	for iy in range(y0, y1 + 1):
 		var cy := hy if flat else (iy + 0.5) * st.y
 		var dy := cy - eye.y
@@ -193,22 +195,22 @@ func _fill(d: Deck, eye: Vector3, ways: Array[Vector3], all: bool) -> void:
 					hi = lo - 1.0
 			for ix in range(ceili((eye.x + lo) / st.x - 0.5), floori((eye.x + hi) / st.x - 0.5) + 1):
 				var id := Vector3i(ix, iy, iz)
-				var who: int = d.reach.get(id, -1)
+				var who: int = reach.get(id, -1)
 				if who < 0:
 					who = Lit.reach(Vector3((ix + 0.5) * st.x, cy, (iz + 0.5) * st.z), ext.length())
-					if d.reach.size() > 3000:
-						d.reach.clear()
-					d.reach[id] = who
+					if reach.size() > 3000:
+						reach.clear()
+					reach[id] = who
 				if (who == 0 and not all) or n >= MOST:
 					continue
 				var o := n * 16
-				d.buf[o + 3] = ix * st.x
-				d.buf[o + 7] = iy * st.y
-				d.buf[o + 11] = iz * st.z
-				d.buf[o + 12] = who
-				d.buf[o + 13] = fposmod(sin(ix * 12.9898 + iz * 78.233) * 43758.5453, 1.0)
+				buf[o + 3] = ix * st.x
+				buf[o + 7] = iy * st.y
+				buf[o + 11] = iz * st.z
+				buf[o + 12] = who
+				buf[o + 13] = fposmod(sin(ix * 12.9898 + iz * 78.233) * 43758.5453, 1.0)
 				n += 1
 	if n > 0:
-		d.mm.buffer = d.buf
+		d.mm.buffer = buf
 	d.mm.visible_instance_count = n
 	shown += n * int(d.mm.mesh.get_meta("drops"))

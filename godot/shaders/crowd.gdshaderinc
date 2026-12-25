@@ -63,10 +63,16 @@ void vertex() {
 	vec4 has = texelFetch(live, ivec2(1, row), 0);
 	v_rest = VERTEX;
 	v_kind = vec3(floor(CUSTOM2.x * 255.0 + 0.5), floor(CUSTOM2.z * 255.0 + 0.5), has.x);
-	v_w0 = texelFetch(live, ivec2(4, row), 0);
-	v_w1 = texelFetch(live, ivec2(5, row), 0);
-	v_w2 = texelFetch(live, ivec2(6, row), 0);
-	v_w3 = texelFetch(live, ivec2(7, row), 0);
+	v_w0 = vec4(0.0);
+	v_w1 = vec4(0.0);
+	v_w2 = vec4(0.0);
+	v_w3 = vec4(0.0);
+	if (!IN_SHADOW_PASS) { // (a shadow has no wounds)
+		v_w0 = texelFetch(live, ivec2(4, row), 0);
+		v_w1 = texelFetch(live, ivec2(5, row), 0);
+		v_w2 = texelFetch(live, ivec2(6, row), 0);
+		v_w3 = texelFetch(live, ivec2(7, row), 0);
+	}
 	// ---- what is off is drawn in to the middle of the cut
 	int cut = int(CUSTOM2.y * 255.0 + 0.5), lost = int(has.y + 0.5), only = int(has.w + 0.5);
 	int up = over(cut), to = 0;
@@ -133,7 +139,7 @@ void vertex() {
 	BINORMAL = cross(NORMAL, TANGENT) * side;
 	vec3 wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	v_up = wn.y;
-	v_open = tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, wn);
+	v_open = IN_SHADOW_PASS ? 1.0 : tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, wn);
 }
 
 // a wound of his: how far inside it a point lies (1 its lip), and what ran out of it

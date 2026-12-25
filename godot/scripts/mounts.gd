@@ -465,7 +465,7 @@ static func _add(p: Dictionary, slot: String, n: String, at: Transform3D, under:
 static func _glass(p: Dictionary, slot: String, kind: String, m: ShaderMaterial) -> void:
 	p["glass"].get_or_add(slot, []).append([kind, m])
 	if p["held"]:
-		Looks.vm_optics.append(m)
+		Looks.optic(m)
 
 static func _off(p: Dictionary, slot: String) -> void:
 	for n: Node in p["on"].get(slot, []):

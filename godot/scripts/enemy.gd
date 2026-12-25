@@ -847,6 +847,7 @@ static func shove_bodies(b: CharacterBody3D, force: float, dt: float) -> void:
 			r.sleeping = false
 			r.apply_impulse(n * minf(want * r.mass, force * dt * 6.0), c.get_position() - r.global_position)
 
+var _o := {} # what his body is told, the same one each time
 func _draw(dt: float) -> void:
 	var t := get_global_transform_interpolated() if dt > 0.002 else global_transform
 	body.global_transform = Transform3D(Basis(Vector3.UP, yaw), t.origin)
@@ -854,8 +855,16 @@ func _draw(dt: float) -> void:
 	var s := sin(yaw)
 	var vf := -velocity.x * s - velocity.z * c
 	var vs := velocity.x * c - velocity.z * s
-	var o := {"run": 1.0 if running and reload_t < 0.0 else 0.0, "crouch": crouch, "lean": lean, "slide": slide_k(), "reload": reload_t / RELOAD_T if reload_t >= 0.0 else -1.0,
-		"hit": hit_t / 0.62 if hit_t >= 0.0 else -1.0}
+	var o := _o
+	o["run"] = 1.0 if running and reload_t < 0.0 else 0.0
+	o["crouch"] = crouch
+	o["lean"] = lean
+	o["slide"] = slide_k()
+	o["reload"] = reload_t / RELOAD_T if reload_t >= 0.0 else -1.0
+	o["hit"] = hit_t / 0.62 if hit_t >= 0.0 else -1.0
+	o["tuck"] = 0.0
+	o["climb"] = null
+	o["aim_at"] = null
 	if over_t >= 0.0:
 		o["tuck"] = sin(PI * clampf(over_t / float(over["T"]), 0.0, 1.0))
 		o["climb"] = over["edge"]

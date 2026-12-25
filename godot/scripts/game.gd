@@ -1468,10 +1468,11 @@ func _trigger() -> void:
 		reload()
 
 func _kit_sounds() -> void:
-	var s := [gun["id"], vm.parts["fit"]["sight"]]
-	if _was["sight"].size() > 0 and _was["sight"][0] == s[0] and _was["sight"][1] != s[1]:
-		Sfx.ui("flip")
-	_was["sight"] = s
+	var w: Array = _was["sight"]
+	if w.is_empty() or w[0] != gun["id"] or w[1] != vm.parts["fit"]["sight"]:
+		if not w.is_empty() and w[0] == gun["id"]:
+			Sfx.ui("flip")
+		_was["sight"] = [gun["id"], vm.parts["fit"]["sight"]]
 	if player.aiming != _was["aim"] and not dead:
 		Sfx.ui("aim_on" if player.aiming else "aim_off", -4.0, randf_range(0.95, 1.05))
 	_was["aim"] = player.aiming

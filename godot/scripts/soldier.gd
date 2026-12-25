@@ -96,6 +96,12 @@ const EYE := Vector3(-0.032, 0.085, 0.095) # the right eye from the head bone (m
 const BLADE := 0.34
 const BLADE_READY := 0.16
 const LOW_READY := 0.42
+static var Q_LOW := Rig.eul(-LOW_READY, 0.06, 0.04)
+static var Q_PORT := Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z)
+static var Q_RELOAD := Rig.eul(-0.28, 0.25, 0.55)
+static var Q_HIT := Rig.eul(0.6, 1.5, 0.35)
+static var Q_BACK := Quaternion(Vector3.UP, PI) # (the model faces the other way)
+static var Q_BACK_INV := Q_BACK.inverse()
 const HUNCH := 0.16
 const HEAD_DOWN := 0.34
 const HEAD_TILT := 0.3
@@ -459,8 +465,7 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 	rig.set_w(_b_clav_r, chest * _q(AXY, 0.07 * a + 0.03) * _q(AXZ, -0.2 * a) * rig.rest_w[_b_clav_r], chest_w)
 	rig.set_w(_b_clav_l, chest * _q(AXY, -(0.16 * a + 0.03)) * _q(AXZ, 0.04 * a) * rig.rest_w[_b_clav_l], chest_w)
 
-	var ry := Quaternion(AXY, PI)
-	var chest_q := (ry * chest * ry.inverse()).normalized()
+	var chest_q := (Q_BACK * chest * Q_BACK_INV).normalized()
 	var chest_p := rig.where(_b_sp2)
 	var to_model := wrapper.transform.affine_inverse()
 	if W["unarmed"]:
@@ -484,28 +489,29 @@ func update(dt: float, vf: float, vs: float, aim: float, pitch: float, o := {}) 
 	var gp := pocket - q_aim * butt
 	gp += (eye + way * 0.07 - (q_aim * ocular + gp)).limit_length(0.09) * 0.75
 	gp += way * (-_s_recoil * 0.03)
-	var q_low := q_aim * Rig.eul(-LOW_READY, 0.06, 0.04)
+	var q_low := q_aim * Q_LOW
 	var pos := (pocket + chest_q * Vector3(0.01, -0.03, 0.02) - q_low * butt).lerp(gp, a)
 	var gq := q_low.slerp(q_aim * Rig.eul(_s_recoil * 0.06, 0, 0), a)
 	if _s_port > 1e-3:
 		var k := _ease(_s_port)
 		pos = pos.lerp(chest_q * PORT + chest_p, k)
-		gq = gq.normalized().slerp((chest_q * Rig.eul(-PORT_ANG.x, PORT_ANG.y, PORT_ANG.z)).normalized(), k)
+		gq = gq.normalized().slerp((chest_q * Q_PORT).normalized(), k)
 	if reloading:
 		var k := sin(PI * clampf(ru * 1.15, 0.0, 1.0))
 		pos = pos.lerp(chest_q * RELOAD + chest_p, k)
-		gq = gq.normalized().slerp((chest_q * Rig.eul(-0.28, 0.25, 0.55)).normalized(), k)
+		gq = gq.normalized().slerp((chest_q * Q_RELOAD).normalized(), k)
 	var hu: float = o.get("hit", -1.0)
 	if hu >= 0.0 and D < 0.01: # (round with the hips, the butt first)
 		var hk := _ease(minf(1.0, hu / 0.2)) * (1.0 - _ease(maxf(0.0, (hu - 0.45) / 0.55)))
 		pos = pos.lerp(chest_q * Vector3(-0.02, 0.06, -0.3 - 0.26 * sin(PI * clampf((hu - 0.12) / 0.4, 0.0, 1.0))) + chest_p, hk)
-		gq = gq.normalized().slerp((chest_q * Rig.eul(0.6, 1.5, 0.35)).normalized(), hk)
+		gq = gq.normalized().slerp((chest_q * Q_HIT).normalized(), hk)
 	if D > 1e-3: # (sat on the ground, held in one hand)
 		pos = pos.lerp(chest_q * Vector3(0.09, 0.14, -0.2) + chest_p, D)
 		gq = gq.normalized().slerp((chest_q * Rig.eul(pitch * 0.6 - 0.8, -0.22, 0.0)).normalized(), D)
 	var dip := maxf(0.0, _k_dip.x)
-	pos += chest_q * Vector3(0, -dip * 0.14, dip * 0.04)
-	gq = gq.normalized() * Rig.eul(-dip * 0.7, dip * 0.25, 0.0)
+	if dip > 0.0:
+		pos += chest_q * Vector3(0, -dip * 0.14, dip * 0.04)
+		gq = gq.normalized() * Rig.eul(-dip * 0.7, dip * 0.25, 0.0)
 	pos.y += sin(P.phase * TAU * 2.0) * 0.006 * A * (1.0 - a)
 	var one: bool = W["armL"] >= 0.5 or D > 0.5
 	if one and D < 0.5:

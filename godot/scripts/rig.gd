@@ -152,6 +152,21 @@ class Arm:
 	var n0: Vector3 # the palm's way at rest, the model's frame
 	var f0: Vector3 # the fingers'
 	var frame0: Quaternion # x the thumb's side, y the fingers, z the palm
+	# what solve asks of the rest pose each time, which never changes (set_palm)
+	var frame0_inv: Quaternion
+	var off: Vector3 # the hand from its wrist
+	var se: Vector3 # from the shoulder to the elbow, from there to the wrist: their ways
+	var ew: Vector3
+	var near := 0.0 # the least and the most the arm reaches
+	var most := 0.0
+	var up := -1 # what the shoulder hangs from
+	var qs: Quaternion
+	var qe: Quaternion
+	var qw: Quaternion
+	var qh: Quaternion
+	# as solve left it, in the model's frame: the reach it was asked for, and the one it had
+	var asked := 0.0
+	var had := 0.0
 	var thumb_ax := Vector3.ZERO
 	var sign := 1.0
 	var l1 := 0.0
@@ -197,6 +212,17 @@ func set_palm(arm: Arm, n0: Vector3, f0: Vector3) -> void:
 	arm.frame0 = basis_q(arm.f0.cross(arm.n0), arm.f0, arm.n0)
 	arm.l1 = rest_p[arm.E].distance_to(rest_p[arm.S])
 	arm.l2 = rest_p[arm.W].distance_to(rest_p[arm.E])
+	arm.frame0_inv = arm.frame0.inverse()
+	arm.off = rest_p[arm.H] - rest_p[arm.W]
+	arm.se = (rest_p[arm.E] - rest_p[arm.S]).normalized()
+	arm.ew = (rest_p[arm.W] - rest_p[arm.E]).normalized()
+	arm.near = absf(arm.l1 - arm.l2) + arm.l1 * 0.02
+	arm.most = (arm.l1 + arm.l2) * 0.998
+	arm.up = parent[arm.S]
+	arm.qs = rest_w[arm.S]
+	arm.qe = rest_w[arm.E]
+	arm.qw = rest_w[arm.W]
+	arm.qh = rest_w[arm.H]
 
 ## The elbow a hinge: the forearm folds one way only (fwd at rest).
 func use_hinge(arm: Arm, fwd := Vector3(0, 0, 1)) -> Arm:
@@ -212,19 +238,20 @@ func use_hinge(arm: Arm, fwd := Vector3(0, 0, 1)) -> Arm:
 
 ## Poses one arm: hand (x the thumb's side, y the fingers, z the palm's normal, at the
 ## hand bone) and pole (where the elbow points) in the space to_model maps into the
-## model's frame. Returns [wrist, reach wanted, reach had] in the model's frame.
-func solve(arm: Arm, to_model: Transform3D, shoulder: Vector3, hand: Transform3D, pole: Vector3, pose: PackedFloat32Array) -> Array:
+## model's frame. Leaves the reach wanted and the reach had in the arm (asked, had).
+func solve(arm: Arm, to_model: Transform3D, shoulder: Vector3, hand: Transform3D, pole: Vector3, pose: PackedFloat32Array) -> void:
 	var m := to_model * hand
-	var rd := m.basis.orthonormalized().get_rotation_quaternion() * arm.frame0.inverse()
-	var wrist_pos := m.origin - rd * (rest_p[arm.H] - rest_p[arm.W])
+	var rd := m.basis.orthonormalized().get_rotation_quaternion() * arm.frame0_inv
+	var wrist_pos := m.origin - rd * arm.off
 	var sp := to_model * shoulder
 	var pole_p := to_model * pole
 	var d0 := wrist_pos - sp
 	var d := d0.length()
 	var dir := d0 / maxf(d, 1e-6)
-	var dd := clampf(d, absf(arm.l1 - arm.l2) + arm.l1 * 0.02, (arm.l1 + arm.l2) * 0.998)
-	var a := (arm.l1 * arm.l1 - arm.l2 * arm.l2 + dd * dd) / (2.0 * dd)
-	var h := sqrt(maxf(arm.l1 * arm.l1 - a * a, 0.0))
+	var dd := clampf(d, arm.near, arm.most)
+	var l1 := arm.l1
+	var a := (l1 * l1 - arm.l2 * arm.l2 + dd * dd) / (2.0 * dd)
+	var h := sqrt(maxf(l1 * l1 - a * a, 0.0))
 	var pv := pole_p - sp
 	pv -= dir * pv.dot(dir)
 	if pv.length_squared() < 1e-8:
@@ -232,8 +259,8 @@ func solve(arm: Arm, to_model: Transform3D, shoulder: Vector3, hand: Transform3D
 	pv = pv.normalized()
 	var elbow := sp + dir * a + pv * h
 	var wrist := sp + dir * dd
-	var parent_q := world_q(parent[arm.S])
-	var qh := (rd * rest_w[arm.H]).normalized()
+	var parent_q := world_q(arm.up)
+	var qh := (rd * arm.qh).normalized()
 	if arm.hinge:
 		var x := (elbow - sp).normalized()
 		var yb := wrist - sp
@@ -242,32 +269,33 @@ func solve(arm: Arm, to_model: Transform3D, shoulder: Vector3, hand: Transform3D
 			yb = -pv + x * pv.dot(x)
 		yb = yb.normalized()
 		var z := x.cross(yb)
-		var qs := basis_q(x, yb, z) * arm.up_inv * rest_w[arm.S]
+		var qs := basis_q(x, yb, z) * arm.up_inv * arm.qs
 		set_w(arm.S, qs, parent_q)
 		var xf := (wrist - elbow).normalized()
-		var qe := basis_q(xf, z.cross(xf), z) * arm.fore_inv * rest_w[arm.E]
+		var qe := basis_q(xf, z.cross(xf), z) * arm.fore_inv * arm.qe
 		set_w(arm.E, qe, qs)
 		set_w(arm.H, qh, qe)
 	else:
-		var qs := arc((rest_p[arm.E] - rest_p[arm.S]).normalized(), (elbow - sp).normalized()) * rest_w[arm.S]
+		var qs := arc(arm.se, (elbow - sp).normalized()) * arm.qs
 		set_w(arm.S, qs, parent_q)
 		var dir_ew := (wrist - elbow).normalized()
-		var arc_e := arc((rest_p[arm.W] - rest_p[arm.E]).normalized(), dir_ew)
+		var arc_e := arc(arm.ew, dir_ew)
 		var nf := arc_e * arm.n0
 		var nh := rd * arm.n0
 		nf = (nf - dir_ew * nf.dot(dir_ew)).normalized()
 		nh = (nh - dir_ew * nh.dot(dir_ew)).normalized()
 		var roll := atan2(dir_ew.dot(nf.cross(nh)), nf.dot(nh))
-		var qe := Quaternion(dir_ew, roll * pose[20]) * arc_e * rest_w[arm.E]
+		var qe := Quaternion(dir_ew, roll * pose[20]) * arc_e * arm.qe
 		set_w(arm.E, qe, qs)
 		if arm.H != arm.W:
-			var qw := rd * rest_w[arm.W]
+			var qw := rd * arm.qw
 			set_w(arm.W, qw, qe)
 			set_w(arm.H, qh, qw)
 		else:
 			set_w(arm.H, qh, qe)
 	curl(arm, pose)
-	return [wrist, d, dd]
+	arm.asked = d
+	arm.had = dd
 
 ## The fingers curled about the palm. (A finger's turn on its knuckle does not depend
 ## on the hand's own: worked out only when the pose changes.)

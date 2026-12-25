@@ -392,18 +392,21 @@ func _solve(side: String, hand: Transform3D, pole: Vector3, pose: PackedFloat32A
 	var sk := rig.skel
 	sk.set_bone_pose_position(arm.S, rig.rest_pos[arm.S])
 	var s := rig.where(arm.S)
-	var rd := (wrapper.transform.basis.orthonormalized().inverse() * hand.basis.orthonormalized()).get_rotation_quaternion() * arm.frame0.inverse()
-	var wrist := hand.origin - wrapper.transform.basis * (rd * (rig.rest_p[arm.H] - rig.rest_p[arm.W]))
+	var wx := wrapper.transform
+	var wrist := hand.origin
+	if arm.H != arm.W: # (the hand turns about a wrist that is not its own joint)
+		var rd := (wx.basis.orthonormalized().inverse() * hand.basis.orthonormalized()).get_rotation_quaternion() * arm.frame0_inv
+		wrist -= wx.basis * (rd * arm.off)
 	var full := (arm.l1 + arm.l2) * rig.unit
 	var d := s.distance_to(wrist)
 	var by := maxf(0.0, d - full * STRETCH)
 	if K["kind"] == "pistol":
 		by += minf(0.0, d - full * PISTOL_ARM) * (1.0 - loose)
 	if absf(by) > 1e-4:
-		var to_s := (wrapper.transform * rig.K * sk.get_bone_global_pose(rig.parent[arm.S])).affine_inverse()
+		var to_s := (wx * rig.K * sk.get_bone_global_pose(arm.up)).affine_inverse()
 		sk.set_bone_pose_position(arm.S, to_s * (s + (wrist - s) * (by / maxf(d, 1e-4))))
-	var r := rig.solve(arm, wrapper.transform.affine_inverse(), rig.where(arm.S), hand, pole, pose)
-	short[side] = (r[1] - r[2]) * rig.unit
+	rig.solve(arm, wx.affine_inverse(), rig.where(arm.S), hand, pole, pose)
+	short[side] = (arm.asked - arm.had) * rig.unit
 
 # ---------------------------------------------------------------- the guns
 func _held(n: Node3D) -> void:
@@ -868,7 +871,20 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 	_sprint += (run - _sprint) * (1.0 - exp(-dt / 0.14))
 	fov = lerpf(FOV_HIP, K["line"]["fov"], a)
 	for g: Array in parts["glass"].get("own" if parts["fit"]["sight"] == "own" else "sight", []):
-		g[1].set_shader_parameter("aim", _smooth(aim, 0.5, 1.0) if g[0] == "scope" else (_smooth(aim, 0.45, 1.0) if g[0] == "holo" else (0.0 if g[0] == "lens" else 1.0)))
+		var kind: String = g[0]
+		var on := 1.0
+		if kind == "scope":
+			on = _smooth(aim, 0.5, 1.0)
+		elif kind == "holo":
+			on = _smooth(aim, 0.45, 1.0)
+		elif kind == "lens":
+			on = 0.0
+		if g.size() < 3: # (what it was last told: only another is told)
+			g.append(on)
+		elif g[2] == on:
+			continue
+		g[2] = on
+		g[1].set_shader_parameter("aim", on)
 	# the carry
 	var c: Dictionary = P_HIP if K["kind"] == "pistol" else CARRIES[carry]
 	var ck := 1.0 - exp(-dt / 0.16)
