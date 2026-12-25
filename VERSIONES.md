@@ -11,7 +11,7 @@ repositorio es público.
 | 0.2 | `31d6607` (apk-46) | 24/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 | 0.1 | `22a2671` | 23/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 
-Se sigue desde la 0.3: después vienen `5d146b8` (apk-50) y `ee5810c` (apk-51), que todavía no tienen versión completa.
+Se sigue desde la 0.3: después vienen `5d146b8` (apk-50), `ee5810c` (apk-51) y `f48f4b7` (apk-52), que todavía no tienen versión completa.
 
 ## Las públicas
 
@@ -19,6 +19,7 @@ Cada una es una descarga de este repositorio, hecha con el código del commit qu
 
 | Descarga | Código | Fecha | Juego | Qué trajo |
 | --- | --- | --- | --- | --- |
+| [apk-52](https://github.com/PentaVM/fpsthree.js/releases/tag/apk-52) | `f48f4b7` | 25/12/2026 | Godot | Less asked of the card and of the processor for the same picture: the floods' maps, the men, the floor |
 | [apk-51](https://github.com/PentaVM/fpsthree.js/releases/tag/apk-51) | `ee5810c` | 25/12/2026 | Godot | Less done over again at every frame: the screen, the men, the smoke, the floods' shadows |
 | [apk-50](https://github.com/PentaVM/fpsthree.js/releases/tag/apk-50) | `5d146b8` | 24/12/2026 | Godot | Godot: packs of an older game left beside the new one no longer put their maps in the way |
 | [apk-49](https://github.com/PentaVM/fpsthree.js/releases/tag/apk-49) | `cbf433a` | 24/12/2026 | Godot | Godot: walls that were lit as if they faced away, right again |
