@@ -49,7 +49,7 @@ void vertex() {
 }
 // how much farther than x (its depth 1) the wall behind it is seen, from an eye e metres before that wall and x d metres
 float past(float e, float d) { return e <= 0.0 ? 1e3 : e / max(e - d, 1e-4) - 1.0; }
-vec4 frame(sampler2D t, vec2 uv, float f, float lod) {
+mediump vec4 frame(sampler2D t, vec2 uv, float f, float lod) {
 	return textureLod(t, (vec2(mod(f, 8.0), floor(f / 8.0)) + clamp(uv, 0.01, 0.99)) / 8.0, lod);
 }
 varying vec3 lp; // right, top, back
@@ -59,9 +59,9 @@ void fragment() {
 	float i = floor(f), k = fract(f);
 	vec2 uv = UV;
 	if (cust.w > 0.5) uv.x = 1.0 - uv.x;
-	vec4 a = mix(frame(ta, uv, i, UV2.y), frame(ta, uv, i + 1.0, UV2.y), k);
+	mediump vec4 a = mix(frame(ta, uv, i, UV2.y), frame(ta, uv, i + 1.0, UV2.y), k);
 	// (the picture's heart is full: capped, or the faintest breath would be a solid lump there)
-	float alpha = clamp(1.0 - pow(1.0 - min(a.a, 0.97), density * cust.y), 0.0, 1.0);
+	mediump float alpha = clamp(1.0 - pow(1.0 - min(a.a, 0.97), density * cust.y), 0.0, 1.0);
 	if (alpha < 0.003) discard;
 	// soft where it meets the ground, the walls and the lens
 	float mine = -VERTEX.z;
@@ -79,16 +79,16 @@ void fragment() {
 	alpha *= clamp(more / max(UV2.x * 0.55, 0.02), 0.0, 1.0) * clamp((mine - 0.12) / max(min(UV2.x * 0.6, 0.8), 0.05), 0.0, 1.0);
 	if (alpha < 0.003) discard;
 	ALPHA = alpha;
-	vec4 b = mix(frame(tb, uv, i, UV2.y), frame(tb, uv, i + 1.0, UV2.y), k);
+	mediump vec4 b = mix(frame(tb, uv, i, UV2.y), frame(tb, uv, i + 1.0, UV2.y), k);
 	if (cust.w > 0.5) { float t = a.r; a.r = b.r; b.r = t; }
 	lp = a.rgb;
 	ln = b.rgb;
-	vec3 tint = COLOR.rgb;
+	mediump vec3 tint = COLOR.rgb;
 	ALBEDO = tint;
 	ROUGHNESS = 1.0;
 	SPECULAR = 0.0;
 	// burning: orange where it is hottest, dying to nothing
-	float h = b.a * cust.z;
+	mediump float h = b.a * cust.z;
 	vec3 e = vec3(h, h * h * 0.16 + h * 0.22, h * h * 0.018 + h * 0.03);
 	// (no brighter than the picture goes, its own colour kept, and white where it is far past that:
 	// cut short one channel at a time it had a green rim)

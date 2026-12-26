@@ -30,15 +30,16 @@ global uniform vec4 g_room_edge; // the rim round each picture, and what is left
 const float O_SHADES = 4096.0; // (scripts/eye.gd one_lamp)
 
 // how much of a light comes by: the sixteen points of the shadows' picture about p, those between which it lies by halves
-float o_by(vec3 p) {
+mediump float o_by(vec3 p) {
 	vec2 t = p.xy * O_SHADES - 0.5, i = floor(t), f = t - i;
-	vec4 a = step(textureGather(g_shade, i / O_SHADES, 0), vec4(p.z));
-	vec4 b = step(textureGather(g_shade, (i + vec2(2.0, 0.0)) / O_SHADES, 0), vec4(p.z));
-	vec4 c = step(textureGather(g_shade, (i + vec2(0.0, 2.0)) / O_SHADES, 0), vec4(p.z));
-	vec4 d = step(textureGather(g_shade, (i + vec2(2.0, 2.0)) / O_SHADES, 0), vec4(p.z));
+	mediump vec4 a = step(textureGather(g_shade, i / O_SHADES, 0), vec4(p.z));
+	mediump vec4 b = step(textureGather(g_shade, (i + vec2(2.0, 0.0)) / O_SHADES, 0), vec4(p.z));
+	mediump vec4 c = step(textureGather(g_shade, (i + vec2(0.0, 2.0)) / O_SHADES, 0), vec4(p.z));
+	mediump vec4 d = step(textureGather(g_shade, (i + vec2(2.0, 2.0)) / O_SHADES, 0), vec4(p.z));
 	// (in each: below left, below right, above right, above left)
-	vec2 x = vec2(1.0 - f.x, 1.0), z = vec2(1.0, f.x);
-	float s = (dot(a.wz, x) + dot(b.wz, z)) * (1.0 - f.y) + dot(a.xy, x) + dot(b.xy, z) + dot(c.wz, x) + dot(d.wz, z) + (dot(c.xy, x) + dot(d.xy, z)) * f.y;
+	mediump vec2 g = f;
+	mediump vec2 x = vec2(1.0 - g.x, 1.0), z = vec2(1.0, g.x);
+	mediump float s = (dot(a.wz, x) + dot(b.wz, z)) * (1.0 - g.y) + dot(a.xy, x) + dot(b.xy, z) + dot(c.wz, x) + dot(d.wz, z) + (dot(c.xy, x) + dot(d.xy, z)) * g.y;
 	return s / 9.0;
 }
 // (half the figures are enough for what is only colour. Not in what a function is given, though: the engine's own

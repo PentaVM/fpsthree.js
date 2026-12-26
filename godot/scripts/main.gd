@@ -635,7 +635,10 @@ func apply(k: String) -> void:
 	if all or k == "edges":
 		eye.msaa_3d = {4: Viewport.MSAA_4X, 2: Viewport.MSAA_2X}.get(v["edges"], Viewport.MSAA_DISABLED)
 	if all or k == "maxFps":
-		Engine.max_fps = v["maxFps"] if not args.has("fixed-fps") else 0
+		if args.has("fixed-fps"):
+			Engine.max_fps = 0
+		else:
+			Settings.pace(int(v["maxFps"]))
 	if all or k == "torchShadow":
 		game.beam.shades(v["torchShadow"])
 	if k == "wetMirror":

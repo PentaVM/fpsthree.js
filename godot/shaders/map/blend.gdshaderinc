@@ -16,7 +16,9 @@ uniform vec4 paint; // where, how sharp, tiling (0: none), how wide
 uniform vec4 soil; // where, how sharp, tiling (0: none), kept to what is low
 uniform vec4 soilh;
 
-float cut_at(float v, vec4 k) {
+mediump float cut_at(float v_, vec4 k_) {
+	mediump float v = v_;
+	mediump vec4 k = k_;
 	v = clamp((v - 0.5) * k.y + k.x, 0.0, 1.0);
 	return k.w < 0.0 ? 1.0 - v : v;
 }
@@ -26,24 +28,24 @@ vec2 by_world(vec3 n) {
 	return a.y > max(a.x, a.z) ? p.xz : (a.x > a.z ? vec2(p.z, -p.y) : vec2(p.x, -p.y));
 }
 void fragment() {
-	vec4 o = texture(t_o, UV);
-	vec4 q = texture(t_mask, UV);
+	mediump vec4 o = texture(t_o, UV);
+	mediump vec4 q = texture(t_mask, UV);
 	vec3 face = FACE;
 	vec2 w = by_world(face);
-	float g = grunge.z > 0.0 ? cut_at(q.g, grunge) : 0.0;
+	mediump float g = grunge.z > 0.0 ? cut_at(q.g, grunge) : 0.0;
 	if (tri1.z > 0.0) {
-		float s = cut_at(texture(t_mask, w * tri1.z).b, tri1);
+		mediump float s = cut_at(texture(t_mask, w * tri1.z).b, tri1);
 		g = grunge.z > 0.0 ? g * s * 1.3 : s;
 	}
 	if (high.z > 0.0) g *= cut_at(q.r, high);
 	if (tri2.z > 0.0) g *= cut_at(texture(t_mask, w * tri2.z).a, tri2);
 	if (paint.z > 0.0) {
-		float laid = 1.0 - COLOR.a;
+		mediump float laid = 1.0 - COLOR.a;
 		g = max(g, clamp((laid * 2.0 - 1.0 + cut_at(texture(t_mask, w * paint.z).a, vec4(paint.xy, 0.0, 1.0)) + paint.w * laid), 0.0, 1.0) * step(0.004, laid));
 	}
 	g = clamp(g, 0.0, 1.0);
 	vec2 dx = dFdx(UV), dy = dFdy(UV);
-	vec3 c = vec3(0.0), n = vec3(0.0), m = vec3(0.0);
+	mediump vec3 c = vec3(0.0), n = vec3(0.0), m = vec3(0.0);
 	if (g < 1.0) {
 		c = textureGrad(t_b, UV, dx, dy).rgb * mix(tint.rgb, tint2.rgb, o.a) * (1.0 - g);
 		n = relief_at(t_n, UV, dx, dy, 1.0) * (1.0 - g);
@@ -56,7 +58,7 @@ void fragment() {
 	}
 	n = normalize(n);
 	if (soil.z > 0.0) {
-		float s = clamp((texture(t_mask, w * soil.z).b - 0.5) * soil.y + soil.x, 0.0, 1.0);
+		mediump float s = clamp((texture(t_mask, w * soil.z).b - 0.5) * soil.y + soil.x, 0.0, 1.0);
 		if (soil.w > 0.0) s *= 1.0 - cut_at(q.r, vec4(soilh.xy, 0.0, 1.0));
 		c = mix(c, c * 0.35 + dirt_c.rgb * 0.65, s * 0.75);
 		m.y = mix(m.y, max(m.y, 0.85), s);

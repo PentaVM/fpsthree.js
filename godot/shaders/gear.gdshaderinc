@@ -72,21 +72,21 @@ void fragment() {
 		if (VERTEX.z < cut.z - 0.0005 && dot(a, a) < cut.w * cut.w / (cut.z * cut.z)) discard;
 	}
 #endif
-	vec4 t = texture(albedo_tex, UV) * albedo;
-	vec3 orm = texture(orm_tex, UV).rgb;
-	float rough = orm.g * roughness, metal = orm.b * metallic;
-	vec3 col = t.rgb;
-	vec3 nm = vec3(0.5, 0.5, 1.0);
+	mediump vec4 t = texture(albedo_tex, UV) * albedo;
+	mediump vec3 orm = texture(orm_tex, UV).rgb;
+	mediump float rough = orm.g * roughness, metal = orm.b * metallic;
+	mediump vec3 col = t.rgb;
+	mediump vec3 nm = vec3(0.5, 0.5, 1.0);
 	if (has_normal) nm = texture(normal_tex, UV).rgb;
 	if (knit) {
 		// (threads crossing, a coarser grain over them, dark in the seams)
 		vec2 w = UV * vec2(260.0, 260.0);
 		float over = step(0.5, fract((floor(w.x) + floor(w.y)) * 0.5));
 		vec2 c = fract(w) - 0.5;
-		float thread = mix(1.0 - 4.0 * c.x * c.x, 1.0 - 4.0 * c.y * c.y, over);
-		float here = vn(vec3(UV * 38.0, 1.0));
-		float grain = here * 0.6 + vn(vec3(UV * 120.0, 5.0)) * 0.4;
-		float fade = 1.0 - smoothstep(0.25, 1.2, fwidth(w.x));
+		mediump float thread = mix(1.0 - 4.0 * c.x * c.x, 1.0 - 4.0 * c.y * c.y, over);
+		mediump float here = vn(vec3(UV * 38.0, 1.0));
+		mediump float grain = here * 0.6 + vn(vec3(UV * 120.0, 5.0)) * 0.4;
+		mediump float fade = 1.0 - smoothstep(0.25, 1.2, fwidth(w.x));
 		col *= mix(1.0, 0.62 + 0.5 * thread, fade) * (0.72 + 0.5 * grain);
 		nm.xy += mix(vec2(c.x, 0.0), vec2(0.0, c.y), over) * -0.55 * fade;
 		nm.xy += (vec2(vn(vec3(UV * 38.0 + vec2(0.03, 0.0), 1.0)), vn(vec3(UV * 38.0 + vec2(0.0, 0.03), 1.0))) - here) * 1.6;
@@ -95,18 +95,19 @@ void fragment() {
 	if (camo && g_camo > 0.5) {
 		vec3 q = lp * 17.0;
 		float a = vn(q) * 0.65 + vn(q * 2.3 + 7.0) * 0.35;
-		vec3 paint = g_camo_a.rgb;
+		mediump vec3 paint = g_camo_a.rgb;
 		if (a >= 0.4) paint = vn(q * 1.7 + 19.0) < 0.5 ? g_camo_b.rgb : g_camo_c.rgb;
 		col = paint * min(1.3, 0.85 + 1.4 * dot(col, vec3(0.3, 0.59, 0.11)));
 		metal = mix(metal * 0.4, 1.0, g_camo_metal);
 		rough = mix(rough, 0.42, g_camo_metal * 0.6);
 	}
 	// ---- wet: a film that darkens and smooths, and beads that run
+	mediump float wet = g_wet;
 	float d = length(VERTEX);
-	float near = 1.0 - smoothstep(3.0, 9.0, d);
-	float up = clamp(upw * 0.5 + 0.5, 0.0, 1.0);
-	float film = g_wet * mix(0.45, 1.0, up);
-	float porous = (1.0 - metal) * smoothstep(0.35, 0.9, rough);
+	mediump float near = 1.0 - smoothstep(3.0, 9.0, d);
+	mediump float up = clamp(upw * 0.5 + 0.5, 0.0, 1.0);
+	mediump float film = wet * mix(0.45, 1.0, up);
+	mediump float porous = (1.0 - metal) * smoothstep(0.35, 0.9, rough);
 	col *= mix(1.0, 0.62, film * porous);
 	rough = mix(rough, cloth ? rough * 0.72 : max(0.12, rough * 0.55), film);
 	vec3 n = NORMAL;
@@ -115,8 +116,8 @@ void fragment() {
 		vec3 p = cloth ? vec3(UV * 6.0, 0.004) : lp;
 		vec3 b1 = beads(p, 0.0085, TIME, m1);
 		vec3 b2 = beads(p * vec3(1.0, 0.45, 1.0) + vec3(0.0, cloth ? 0.0 : TIME * 0.02, 0.0), 0.014, TIME * 0.7, m2);
-		float m = max(m1, m2) * near * g_wet * mix(0.35, 1.0, up) * (cloth ? 0.55 : 1.0);
-		vec3 bump = (b1 + b2 * 0.7) * near;
+		mediump float m = max(m1, m2) * near * g_wet * mix(0.35, 1.0, up) * (cloth ? 0.55 : 1.0);
+		mediump vec3 bump = (b1 + b2 * 0.7) * near;
 		if (cloth) nm.xy += bump.xy * vec2(0.12, -0.12);
 		else n = normalize(n + (VIEW_MATRIX * MODEL_MATRIX * vec4(bump, 0.0)).xyz / max(length(MODEL_MATRIX[0].xyz), 1e-4) * 0.5 * g_wet);
 		rough = mix(rough, 0.05, m);
@@ -132,7 +133,7 @@ void fragment() {
 #endif
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
-	SPECULAR = mix(0.5, 0.2, g_day.w * (1.0 - g_wet)); // (a dry, dull finish under the sun)
+	SPECULAR = mix(0.5, 0.2, g_day.w * (1.0 - wet)); // (a dry, dull finish under the sun)
 	AO = v_open;
 	AO_LIGHT_AFFECT = 0.0;
 	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }

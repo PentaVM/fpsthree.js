@@ -11,19 +11,23 @@ vec2 tt_fold(vec3 d) {
 	if (d.y < 0.0) p = (1.0 - abs(p.yx)) * vec2(p.x < 0.0 ? -1.0 : 1.0, p.y < 0.0 ? -1.0 : 1.0);
 	return p * 0.4375 + 0.5;
 }
-vec3 tt_round(vec3 n) { return textureLod(g_sky, tt_fold(n), 4.0).rgb + g_skylight.rgb; }
+mediump vec3 tt_round(vec3 n) { mediump vec3 s = textureLod(g_sky, tt_fold(n), 4.0).rgb, b = g_skylight.rgb; return s + b; }
 // (all: the light from all round, what of it gets in already taken off; shine: what stands where it would be mirrored)
-vec3 tt_lit(vec3 all, vec3 shine, float nv, vec3 albedo, float metal, float rough, float spec) {
-	vec4 e = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-	float a = min(e.x * e.x, exp2(-9.28 * nv)) * e.x + e.y;
-	vec3 f0 = mix(vec3(0.16 * spec * spec), albedo, metal);
+mediump vec3 tt_lit(vec3 all_, vec3 shine_, float nv_, vec3 albedo_, float metal_, float rough_, float spec_) {
+	mediump vec3 all = all_, shine = shine_, albedo = albedo_;
+	mediump float nv = nv_, metal = metal_, rough = rough_, spec = spec_;
+	mediump vec4 e = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	mediump float a = min(e.x * e.x, exp2(-9.28 * nv)) * e.x + e.y;
+	mediump vec3 f0 = mix(vec3(0.16 * spec * spec), albedo, metal);
 	return all * albedo * (1.0 - metal) + shine * (f0 * (e.z - 1.04 * a) + (e.w + 1.04 * a) * clamp(50.0 * f0.g, metal, 1.0));
 }
-vec3 tt_skylight(vec3 n, vec3 v, vec3 albedo, float metal, float rough, float spec, float ao) {
+mediump vec3 tt_skylight(vec3 n, vec3 v, vec3 albedo, float metal, float rough, float spec, float ao) {
 	vec3 r = mix(reflect(-v, n), n, rough * rough);
-	float over = clamp(1.0 + dot(r, n), 0.0, 1.0); // (on a thin rail's edge n is longer than one: unbounded, that was a white spark)
-	vec3 shine = textureLod(g_sky, tt_fold(r), sqrt(rough) * 4.0).rgb * (over * over * (1.0 + g_skylight.b));
-	return tt_lit(tt_round(n) * ao, shine, clamp(dot(n, v), 0.0, 1.0), albedo, metal, rough, spec);
+	mediump float over = clamp(1.0 + dot(r, n), 0.0, 1.0); // (on a thin rail's edge n is longer than one: unbounded, that was a white spark)
+	mediump float bolt = 1.0 + g_skylight.b, in_it = ao;
+	mediump vec3 shine = textureLod(g_sky, tt_fold(r), sqrt(rough) * 4.0).rgb;
+	shine *= over * over * bolt;
+	return tt_lit(tt_round(n) * in_it, shine, clamp(dot(n, v), 0.0, 1.0), albedo, metal, rough, spec);
 }
 // (before SPARKS, when what a thing is made of has been said)
 #define SKYLIGHT if (g_skylight.w > 0.0) EMISSION += tt_skylight(mat3(INV_VIEW_MATRIX) * NORMAL, mat3(INV_VIEW_MATRIX) * VIEW, ALBEDO, METALLIC, ROUGHNESS, SPECULAR, AO) * g_skylight.w;

@@ -18,6 +18,10 @@ window/stretch/aspect="expand"
 window/handheld/orientation=0
 ; (the engine's own choice, 2, drops to a steady 30 whenever the phone draws between 40 and 60)
 window/frame_pacing/android/swappy_mode=0
+; (on a phone a picture done late waited for the next beat of the screen with the card idle meanwhile, a quarter of its
+; time: now it goes on with the next one, and the screen takes the last that is whole. As many as the screen shows, and
+; no more: settings.gd pace)
+window/vsync/vsync_mode.android=3
 
 [input_devices]
 pointing/emulate_touch_from_mouse=false
@@ -43,6 +47,7 @@ lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile=3
 shading/overrides/force_lambert_over_burley.mobile=false
 reflections/specular_occlusion/enabled=false
 rendering_device/pipeline_cache/save_chunk_size_mb=1e+30
+rendering_device/vsync/swapchain_image_count.android=4
 reflections/reflection_atlas/reflection_count=25
 reflections/sky_reflections/texture_array_reflections.mobile=true
 reflections/sky_reflections/ggx_samples.mobile=32

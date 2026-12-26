@@ -101,7 +101,7 @@ void fragment() {
 	float r = length(q);
 	if (r > 1.0) discard;
 	float age = max(0.0, now - cust.z);
-	vec3 n = vec3(0.0, 0.0, 1.0);
+	mediump vec3 n = vec3(0.0, 0.0, 1.0);
 	if (kind < 0.5) { // painted steel
 		float e = 0.02;
 		vec2 g = vec2(height(q + vec2(e, 0)) - height(q - vec2(e, 0)), height(q + vec2(0, e)) - height(q - vec2(0, e))) / (2.0 * e);

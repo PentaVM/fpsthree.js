@@ -4,6 +4,8 @@ the "datos", that outlives the updates: on Android the game copies it out of its
 
   update.py first <full.apk> <out.apk> <n>              the full APK, told what to keep; leaves <out.apk>.json beside it
   update.py small <full.apk> <first.apk.json> <out.apk>        a newer full APK without what the phone has
+  update.py tight <full.apk> <out.apk>                  the same bytes in less room: an APK of over 2 GB is not to be
+                                                        counted on everywhere, nor is it signed as Python writes it
   update.py exe <full.exe> <out.exe> <datos.pck> <n>    the .exe on its own and its datos; leaves <datos.pck>.json
   update.py exe-small <full.exe> <datos.pck.json> <out.exe>    a newer .exe without what the datos have
 The APKs come out aligned and unsigned (apksigner sign)."""
@@ -48,7 +50,51 @@ class Dir:
         return d
 
 
-def apk(src, dst, change):
+zipfile.ZIP64_LIMIT = 0xFFFFFFFE  # (past 2 GB it wrote places in a way no APK is read)
+
+
+def tighter(b):
+    """What Godot packed in blocks of 4 KB, in blocks of 4 MB and as tight as it goes; None where it already is."""
+    import zstandard
+    if b[:4] != b"RSCC" or struct.unpack_from("<I", b, 4)[0] != 2:
+        return None
+    size, all_ = struct.unpack_from("<2I", b, 8)
+    if size >= 1 << 22 or all_ < 200000:
+        return None
+    n, un, raw = all_ // size + 1, zstandard.ZstdDecompressor(), []
+    at = 16 + 4 * n
+    for i, l in enumerate(struct.unpack_from("<%dI" % n, b, 16)):
+        u = size if i < n - 1 else all_ % size
+        raw.append(un.decompress(b[at : at + l], max_output_size=u) if u else b"")
+        at += l
+    raw = b"".join(raw)
+    assert len(raw) == all_ and b[at:] == b"RSCC"
+    z, big = zstandard.ZstdCompressor(level=22), 1 << 22
+    q = [z.compress(raw[i * big : (i + 1) * big]) for i in range(all_ // big + 1)]
+    assert b"".join(un.decompress(x, max_output_size=big) if len(raw) > i * big else b"" for i, x in enumerate(q)) == raw
+    o = b"RSCC" + struct.pack("<3I", 2, big, all_) + struct.pack("<%dI" % len(q), *map(len, q)) + b"".join(q) + b"RSCC"
+    return o if len(o) < len(b) else None
+
+
+def tight_one(a):
+    return a[1], tighter(zipfile.ZipFile(a[0]).read(a[1]))
+
+
+def tight(src, dst):
+    from multiprocessing import Pool
+    q = sorted((-i.file_size, i.filename) for i in zipfile.ZipFile(src).infolist() if i.filename.endswith((".scn", ".res")))
+    with Pool() as p:
+        new = {n: b for n, b in p.imap_unordered(tight_one, [(src, n) for _, n in q]) if b}
+    def change(d):
+        for f in d.files:
+            b = new.get("assets/" + f[0])
+            if b:
+                f[2], f[3] = len(b), hashlib.md5(b).digest()
+    apk(src, dst, change, new)
+    print(len(new), "files packed tighter")
+
+
+def apk(src, dst, change, other={}):
     """A copy of an APK with its list of files changed, and what is on it no more left out."""
     a = zipfile.ZipFile(src)
     d = Dir(a.read("assets/assets.sparsepck"))
@@ -63,7 +109,7 @@ def apk(src, dst, change):
                 to = 16384 if q.filename.endswith(".so") else 4
                 at = o.fp.tell() + 30 + len(q.filename.encode()) + 6
                 q.extra = struct.pack("<HHH", 0xD935, 2 + -at % to, to) + b"\0" * (-at % to)
-            o.writestr(q, b)
+            o.writestr(q, b, compresslevel=9)
         for i in a.infolist():
             n = i.filename
             if n.startswith("META-INF/") and n.rsplit(".", 1)[-1] in ("SF", "RSA", "MF", "EC", "DSA"):
@@ -73,7 +119,7 @@ def apk(src, dst, change):
                 continue
             q = zipfile.ZipInfo(n, i.date_time)
             q.compress_type, q.external_attr = i.compress_type, i.external_attr
-            put(q, bytes(d.head[:104]) + d.list() if n == "assets/assets.sparsepck" else a.read(n))
+            put(q, bytes(d.head[:104]) + d.list() if n == "assets/assets.sparsepck" else other.get(n) or a.read(n))
         for p, b in new.items():
             put(zipfile.ZipInfo("assets/" + p, (2026, 1, 1, 0, 0, 0)), b)
 
@@ -210,4 +256,4 @@ def exe_small(src, man, dst):
 
 
 if __name__ == "__main__":
-    {"first": first, "small": small, "exe": exe, "exe-small": exe_small}[sys.argv[1]](*sys.argv[2:])
+    {"first": first, "tight": tight, "small": small, "exe": exe, "exe-small": exe_small}[sys.argv[1]](*sys.argv[2:])

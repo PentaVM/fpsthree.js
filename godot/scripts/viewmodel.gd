@@ -1192,6 +1192,9 @@ func update(dt: float, cam: Camera3D, o: Dictionary) -> void:
 			parts["hammer"].transform = K["hammer0"] * Transform3D(Basis(Vector3.RIGHT, -0.85 * (1.0 - _seg(_bolt_t, 0.08, 0.3)) if _bolt_t < 0.3 else 0.0))
 	K["flash"].show_for(_flash_t)
 	_flash_t = maxf(0.0, _flash_t - dt)
+	if not visible: # (over the shoulder nobody sees these arms)
+		_rack = 0.0
+		return
 	# ---- the arms
 	var sh: Vector3 = (_cy["sh"] as Vector3).lerp(P_SH_AIM if K["kind"] == "pistol" else SH_AIM, a)
 	sh.y -= 0.03 * sp

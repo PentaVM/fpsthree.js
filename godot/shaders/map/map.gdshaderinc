@@ -98,20 +98,24 @@ void vertex() {
 #endif
 }
 
-vec3 own(vec3 c, vec4 a) {
-	return max(mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, a.y), 0.0) * a.x;
+mediump vec3 own(vec3 c, vec4 a) {
+	mediump vec3 b = c;
+	mediump vec2 k = a.xy;
+	return max(mix(vec3(dot(b, vec3(0.2126, 0.7152, 0.0722))), b, k.y), 0.0) * k.x;
 }
-vec3 relief(sampler2D t, vec2 uv, float k) {
-	vec2 n = (texture(t, uv).rg * 2.0 - 1.0) * k;
+mediump vec3 relief(sampler2D t, vec2 uv, float k) {
+	mediump float by = k;
+	mediump vec2 n = (texture(t, uv).rg * 2.0 - 1.0) * by;
 	return vec3(n, sqrt(max(1.0 - dot(n, n), 0.0)));
 }
 // the same where the screen's own steps cannot be told (within a branch): dx, dy of the uv
-vec3 relief_at(sampler2D t, vec2 uv, vec2 dx, vec2 dy, float k) {
-	vec2 n = (textureGrad(t, uv, dx, dy).rg * 2.0 - 1.0) * k;
+mediump vec3 relief_at(sampler2D t, vec2 uv, vec2 dx, vec2 dy, float k) {
+	mediump float by = k;
+	mediump vec2 n = (textureGrad(t, uv, dx, dy).rg * 2.0 - 1.0) * by;
 	return vec3(n, sqrt(max(1.0 - dot(n, n), 0.0)));
 }
 // which of two surfaces is on top: `paint` how much of it was laid, `h` how high the under one stands there
-float over(float paint, float h, float sharp) {
+mediump float over(float paint, float h, float sharp) {
 	return clamp(mix(-sharp, sharp + 1.0, clamp(h - 1.0 + paint * 2.0, 0.0, 1.0)), 0.0, 1.0);
 }
 // the baked light (and that of the lamps: tools/unreal/lamps.py) at a point, for a normal in the world and that of the face it is the relief of
@@ -129,11 +133,11 @@ vec3 baked(vec2 uv2, vec3 n, vec3 face, out vec3 from) {
 #else
 	if (v_layer < -0.5) return l_least * g_pre;
 	vec3 at = vec3(uv2, floor(v_layer + 0.5));
-	vec4 l = texture(l_lean, at);
+	mediump vec4 l = texture(l_lean, at);
 	from = (l.xyz - 0.50196) * 6.0;
 	vec3 c = texture(l_rgb, at).rgb * max(dot(from, n - face * v_fine) + 1.0, 0.0);
 	if (l_moon.z > 0.0) {
-		float seen = clamp(l.a * 20.0 - 9.5, 0.0, 1.0);
+		mediump float seen = clamp(l.a * 20.0 - 9.5, 0.0, 1.0);
 		seen *= seen * max(dot(n, l_moon_to), 0.0) * v_room;
 		if (l_moon.x > 1.0 && seen > 0.0) seen *= men(v_at, g_men) * men(v_at, g_men_too); // (by day)
 		c += l_moon * seen;

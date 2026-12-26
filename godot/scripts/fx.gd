@@ -102,6 +102,7 @@ var _streak_mm: MultiMesh
 var _decal_mm: MultiMesh
 var _decal_mat: ShaderMaterial
 var _decal_n := 0
+var _all: Array[MultiMeshInstance3D] = []
 var _t := 0.0
 var wind := Vector3(0.483, 0, 1.335) * 0.35
 var _flash_light: OmniLight3D # (a blast is rare, and the shadows it throws are half of it)
@@ -176,6 +177,7 @@ func _layer(n: int, mat: ShaderMaterial, prio: int, layers := 1) -> MultiMesh:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	mi.custom_aabb = AABB(Vector3(-400, -20, -400), Vector3(800, 120, 800))
 	add_child(mi)
+	_all.append(mi)
 	return mm
 
 static func rv(a: float, b: float) -> Vector3:
@@ -496,6 +498,10 @@ func _process(dt: float) -> void:
 			_streak_mm.set_instance_color(i, Color(c.x, c.y, c.z))
 		_streak_mm.visible_instance_count = n
 		streaks.clear()
+	for mi in _all: # (with nothing in the air there is nothing to draw)
+		var some := mi.multimesh.visible_instance_count > 0
+		if mi.visible != some:
+			mi.visible = some
 	for i in range(_fogs.size() - 1, -1, -1):
 		var f: Array = _fogs[i]
 		f[1] += dt

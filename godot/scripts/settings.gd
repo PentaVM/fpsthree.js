@@ -137,6 +137,14 @@ const WHAT := {
 	"camo": "La pintura de tus armas. Se ganan con los desafíos de abajo.",
 	"reticle": "La forma de la marca del centro. Se ganan con los desafíos.",
 }
+## How many pictures a second at the most: what he chose, or as many as the screen shows, where the pictures do not wait
+## for it (project.godot vsync_mode).
+static func pace(most: int) -> void:
+	if most == 0 and DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_MAILBOX:
+		var hz := DisplayServer.screen_get_refresh_rate()
+		most = roundi(hz) if hz > 20.0 else 60
+	Engine.max_fps = most
+
 const SECTIONS := ["Escenario", "Rendimiento", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
 
 static var again := false # (this is not the first ground of this run: what was chosen in the menu counts, not the command line)

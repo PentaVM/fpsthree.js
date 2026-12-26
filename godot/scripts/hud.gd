@@ -783,6 +783,18 @@ func _look_about() -> void:
 		_radar_was = Vector4.INF
 		_radar_c.queue_redraw()
 
+## A full round, from one picture of it: worked out side by side at each drawing, a dozen of them took a millisecond.
+static var _round: ImageTexture
+static func _disc(c: Control, p: Vector2, r: float, col: Color) -> void:
+	if _round == null:
+		var im := Image.create(64, 64, false, Image.FORMAT_RGBA8)
+		for y in 64:
+			for x in 64:
+				im.set_pixel(x, y, Color(1, 1, 1, clampf((28.0 - Vector2(x - 31.5, y - 31.5).length()) / 2.6 + 0.5, 0.0, 1.0)))
+		_round = ImageTexture.create_from_image(im)
+	var s := r * 32.0 / 28.0
+	c.draw_texture_rect(_round, Rect2(p.x - s, p.y - s, s * 2.0, s * 2.0), false, col)
+
 func _draw_radar() -> void:
 	var c := _radar_c
 	var r := _radar.size.x * 0.5
@@ -810,9 +822,9 @@ func _draw_radar() -> void:
 			c.draw_colored_polygon(PackedVector2Array([p + d * 5.0, p - d * 3.0 - n * 4.0, p - d * 3.0 + n * 4.0]), Color(col, 0.85))
 			continue
 		if kind == 2.0:
-			c.draw_circle(p, 7.0, Color(col, 0.35 + 0.3 * sin(_pulse * 9.0)), true, -1, true)
-		c.draw_circle(p, 4.4, Color(0, 0, 0, 0.7), true, -1, true)
-		c.draw_circle(p, 3.6, col, true, -1, true)
+			_disc(c, p, 7.0, Color(col, 0.35 + 0.3 * sin(_pulse * 9.0)))
+		_disc(c, p, 4.4, Color(0, 0, 0, 0.7))
+		_disc(c, p, 3.6, col)
 
 func _draw_me() -> void:
 	var arrow := PackedVector2Array([Vector2(0, -6.5), Vector2(4.7, 5.2), Vector2(0, 2.5), Vector2(-4.7, 5.2)])

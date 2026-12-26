@@ -82,6 +82,37 @@ static func mark() -> String:
 			o += "%s %d %d " % [f, FileAccess.get_modified_time("user://vulkan/" + f), FileAccess.get_size("user://vulkan/" + f)]
 	return o
 
+## Until the last of them is made, and not only asked for. They are made by a few threads of the engine's pool, as many as
+## it lends to work that can wait, one after another; when as many tasks of ours are all in hand at once, none of those
+## threads has a program left. What was written (keep) while seven of them were still at it cost those seven: the driver
+## gave them up, and what they were for was drawn with the slow one for the rest of the session. And whatever was not yet
+## made then was not kept either, and was made again at every start.
+static func done(frame: Callable, most := 40.0) -> void:
+	var t0 := Time.get_ticks_msec()
+	var n := int(ProjectSettings.get_setting("threading/worker_pool/max_threads", -1))
+	if n <= 0:
+		n = OS.get_processor_count()
+	n = clampi(int(n * float(ProjectSettings.get_setting("threading/worker_pool/low_priority_thread_ratio", 0.3))), 1, maxi(1, n - 1))
+	var job := {"in": 0, "over": false}
+	var lock := Mutex.new()
+	var ids := []
+	for i in n:
+		ids.append(WorkerThreadPool.add_task(func() -> void:
+			lock.lock()
+			job["in"] += 1
+			if job["in"] >= n: # (the last one in lets them all go itself: what draws may be waiting for one of these threads)
+				job["over"] = true
+			lock.unlock()
+			while not job["over"] and Time.get_ticks_msec() - t0 < most * 1000.0:
+				OS.delay_msec(4), false, "all made"))
+	while not job["over"] and Time.get_ticks_msec() - t0 < most * 1000.0:
+		await frame.call()
+	job["over"] = true
+	for id: int in ids:
+		while not WorkerThreadPool.is_task_completed(id):
+			await frame.call()
+		WorkerThreadPool.wait_for_task_completion(id)
+
 static func made() -> int:
 	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)
 

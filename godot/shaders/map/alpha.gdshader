@@ -1,9 +1,9 @@
 shader_type spatial;
 #include "res://shaders/map/map.gdshaderinc"
 void fragment() {
-	vec4 b = texture(t_b, UV);
-	vec4 o = texture(t_o, UV);
-	vec3 c = own(b.rgb, adj) * tint.rgb;
+	mediump vec4 b = texture(t_b, UV);
+	mediump vec4 o = texture(t_o, UV);
+	mediump vec3 c = own(b.rgb, adj) * tint.rgb;
 	ALPHA = b.a;
 	vec3 from = vec3(0.0);
 	vec3 face = FACE;

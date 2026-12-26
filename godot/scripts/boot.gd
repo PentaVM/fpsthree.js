@@ -30,6 +30,7 @@ func _ready() -> void:
 		if (x.begins_with("--shot") or x.begins_with("--test")) and not a.has("--boot") and not Settings.again: # (checks: straight in)
 			get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 			return
+	Settings.pace(0)
 	_font = Hud._font("inter", 500)
 	_bold = Hud._font("archivo", 800)
 	_view = Control.new()
@@ -178,7 +179,7 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 			n.visible = false
 		elif n is ReflectionProbe: # (once all is as it will be: site.gd)
 			n.visible = false
-		elif n is GeometryInstance3D and n.visible:
+		elif n is GeometryInstance3D and (n.visible or n.get_parent() is Fx): # (what flies about is hidden while there is none)
 			var k := _key(n)
 			if not steps.has(k):
 				steps[k] = []
@@ -269,6 +270,11 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	if main.near:
 		main.near.begin()
 	await Skins.settle(_frame)
+	if main.hud and main.hud.menu:
+		await main.hud.menu.warm(_frame)
+	await Programs.done(func() -> void:
+		_say("Terminando los programas de la gráfica", 0.999)
+		await _frame())
 	_say("Listo", 1.0)
 	Programs.keep()
 	main._trim()

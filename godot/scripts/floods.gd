@@ -41,6 +41,7 @@ var _k: PackedVector2Array # tangent, reach
 var _far: PackedFloat32Array # how deep each flood sees, the most of each block of its map
 var _n := 0 # blocks a side
 var _f := 0
+var _out := false # (by day none of them burns, and there is nothing to ask)
 
 func setup(world: Node3D) -> void:
 	I = self
@@ -175,6 +176,17 @@ func _ask(o: One) -> bool:
 
 func _process(_dt: float) -> void:
 	_f += 1
+	if Weather.I and Weather.I.day:
+		_out = true
+		if _f % 120 == 0:
+			for i in range(_all.size() - 1, -1, -1):
+				if not is_instance_valid(_all[i].root):
+					_all.remove_at(i)
+		return
+	if _out: # (night again: all of them anew)
+		_out = false
+		for o in _all:
+			o.bits = -1
 	var looked := false
 	for i in range(_all.size() - 1, -1, -1):
 		var o := _all[i]

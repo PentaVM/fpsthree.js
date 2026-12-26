@@ -51,11 +51,11 @@ uniform vec2 wet_k; // roughness, opacity
 
 void fragment() {
 #ifdef FLAT
-	vec4 b = vec4(1.0);
-	vec4 o = vec4(1.0, flat_rough, flat_metal, 0.5);
+	mediump vec4 b = vec4(1.0);
+	mediump vec4 o = vec4(1.0, flat_rough, flat_metal, 0.5);
 #else
-	vec4 b = texture(t_b, UV);
-	vec4 o = texture(t_o, UV);
+	mediump vec4 b = texture(t_b, UV);
+	mediump vec4 o = texture(t_o, UV);
 #endif
 #ifdef CUT
 #ifdef OWN
@@ -67,30 +67,30 @@ void fragment() {
 	ALPHA_SCISSOR_THRESHOLD = 0.3333;
 #endif
 #endif
-	vec3 c = own(b.rgb, adj);
+	mediump vec3 c = own(b.rgb, adj);
 	vec3 face = FACE;
 #ifdef FLAT
-	vec3 n = vec3(0.0, 0.0, 1.0);
+	mediump vec3 n = vec3(0.0, 0.0, 1.0);
 #else
-	vec3 n = relief(t_n, UV, orm.w);
+	mediump vec3 n = relief(t_n, UV, orm.w);
 #endif
-	vec3 m = vec3(pow(o.r, orm.x), o.g * orm.y, o.b * orm.z);
-	float h = o.a;
+	mediump vec3 m = vec3(pow(o.r, orm.x), o.g * orm.y, o.b * orm.z);
+	mediump float h = o.a;
 #ifdef WALL
 	c *= mix(tint2.rgb, tint.rgb, texture(t_mask, v_uv3).r);
 	// the paint come off to the plaster, and that to the bare concrete (each looked up only where it shows)
 	vec2 dx = dFdx(UV), dy = dFdy(UV);
-	float w1 = over((1.0 - COLOR.r) * blend1.z, 1.0 - h, blend1.y * 0.12);
+	mediump float w1 = over((1.0 - COLOR.r) * blend1.z, 1.0 - h, blend1.y * 0.12);
 	if (w1 > 0.0) {
-		vec4 o1 = textureGrad(t_o1, UV, dx, dy);
+		mediump vec4 o1 = textureGrad(t_o1, UV, dx, dy);
 		c = mix(c, textureGrad(t_b1, UV, dx, dy).rgb, w1);
 		n = mix(n, relief_at(t_n1, UV, dx, dy, orm1.w), w1);
 		m = mix(m, vec3(pow(o1.r, orm1.x), o1.g * orm1.y, o1.b * orm1.z), w1);
 		h = mix(h, o1.a, w1);
 	}
-	float w2 = over((1.0 - COLOR.g) * blend2.z, 1.0 - h, blend2.y * 0.12);
+	mediump float w2 = over((1.0 - COLOR.g) * blend2.z, 1.0 - h, blend2.y * 0.12);
 	if (w2 > 0.0) {
-		vec4 o2 = textureGrad(t_o2, UV, dx, dy);
+		mediump vec4 o2 = textureGrad(t_o2, UV, dx, dy);
 		c = mix(c, textureGrad(t_b2, UV, dx, dy).rgb, w2);
 		n = mix(n, relief_at(t_n2, UV, dx, dy, orm2.w), w2);
 		m = mix(m, vec3(pow(o2.r, orm2.x), o2.g * orm2.y, o2.b * orm2.z), w2);
@@ -105,10 +105,10 @@ void fragment() {
 	{
 		vec2 u = (moss.w > 0.5 ? UV : v_at.xz) * moss.x;
 		float lie = TURNED(n, face).y;
-		float k = moss_painted > 0.5 ? 1.0 - COLOR.r : smoothstep(moss.y, moss.z, lie);
+		mediump float k = moss_painted > 0.5 ? 1.0 - COLOR.r : smoothstep(moss.y, moss.z, lie);
 		vec2 ux = dFdx(u), uy = dFdy(u);
 		if (k > 0.1) { // (below that its height never brings it out)
-			vec4 g = textureGrad(t_moss, u, ux, uy);
+			mediump vec4 g = textureGrad(t_moss, u, ux, uy);
 			k = clamp((k * 1.5 + g.a * 0.5 - 0.5 - (1.0 - k) * 0.3) * 2.0, 0.0, 1.0);
 			c = mix(c, g.rgb, k);
 			n = normalize(mix(n, relief_at(t_moss_n, u, ux, uy, 1.0), k));
@@ -117,17 +117,17 @@ void fragment() {
 	}
 #endif
 #ifdef DIRT
-	float laid = 1.0 - COLOR.b;
+	mediump float laid = 1.0 - COLOR.b;
 	vec2 lx = dFdx(UV) * (dirt_k.x * 1.7), ly = dFdy(UV) * (dirt_k.x * 1.7);
 	if (laid > 0.004) {
-		float g = textureGrad(t_o, UV * dirt_k.x * 1.7 + 0.37, lx, ly).a;
-		float d = smoothstep(0.0, dirt_k.y, laid * 1.6 - (1.0 - laid) * g);
+		mediump float g = textureGrad(t_o, UV * dirt_k.x * 1.7 + 0.37, lx, ly).a;
+		mediump float d = smoothstep(0.0, dirt_k.y, laid * 1.6 - (1.0 - laid) * g);
 		c = mix(c, c * mix(dirt_e.rgb, dirt_c.rgb, smoothstep(0.35, 1.0, d)), d * dirt_k.z);
 		m.y = mix(m.y, min(1.0, m.y * dirt_k.w), d * dirt_k.z);
 	}
 #endif
 #ifdef WET
-	float w = smoothstep(0.0, 0.15, (1.0 - COLOR.a) * 1.4 - h * 0.4);
+	mediump float w = smoothstep(0.0, 0.15, (1.0 - COLOR.a) * 1.4 - h * 0.4);
 	c *= mix(vec3(1.0), wet_c.rgb, w * wet_k.y);
 	m.y = mix(m.y, 0.04 + wet_k.x, w * 0.92);
 	n = mix(n, vec3(0.0, 0.0, 1.0), w * 0.9);

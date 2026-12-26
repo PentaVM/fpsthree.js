@@ -26,15 +26,15 @@ varying vec3 vWp;
 #define TT_ND(q, dx, dy) textureGrad(grain_tex, (q) / 256.0, (dx) / 256.0, (dy) / 256.0)
 vec2 flipv(vec2 u) { return vec2(u.x, 1.0 - u.y); }
 global uniform sampler3D g_rings : filter_linear, repeat_enable; // ten cells of them, all they do in a round of time (tools/bake_rain.gd)
-vec2 tt_ring(vec2 p) { return g_wet > 0.0 ? textureLod(g_rings, vec3(p / 10.0, TIME * 1.3), 0.0).rg * 2.0 - 1.0 : vec2(0.0); }
-vec2 tt_ripples(vec2 p) { return (tt_ring(p) + tt_ring(p * 1.7 + 7.3)) * 0.5; }
+mediump vec2 tt_ring(vec2 p) { return g_wet > 0.0 ? textureLod(g_rings, vec3(p / 10.0, TIME * 1.3), 0.0).rg * 2.0 - 1.0 : vec2(0.0); }
+mediump vec2 tt_ripples(vec2 p) { return (tt_ring(p) + tt_ring(p * 1.7 + 7.3)) * 0.5; }
 
 // The yard repeats every 27.5 m of its length: a block of bays, 16.14 m, and the lane beside it. (Twice, and a
 // block with none.) From the quay to the first of them there are the crane's rails and the trucks' lanes.
 //   y  how far into its own block; k  which; quay  before them all
-float tt_line(float d, float w) { return 1.0 - smoothstep(w * 0.5 - 0.012, w * 0.5 + 0.012, abs(d)); }
+mediump float tt_line(float d, float w) { return 1.0 - smoothstep(w * 0.5 - 0.012, w * 0.5 + 0.012, abs(d)); }
 // painted markings: lane edges, centre dashes, bay slots, the aisle box, the quay's edge. Yellow and white.
-vec2 tt_markings(vec2 p, float y, float k, bool quay) {
+mediump vec2 tt_markings(vec2 p, float y, float k, bool quay) {
 	float ax = abs(p.x);
 	if (quay) {
 		// the edge's yellow band and the crane rails' safety lines
@@ -57,7 +57,7 @@ vec2 tt_markings(vec2 p, float y, float k, bool quay) {
 	return vec2(max(box, hatch * 0.9), 0.0);
 }
 // each bay's name, at both sides of the lane, to be read from it
-float tt_labels(vec2 p, float y, float k, vec2 dx, vec2 dy) {
+mediump float tt_labels(vec2 p, float y, float k, vec2 dx, vec2 dy) {
 	float side = sign(p.x + 1e-5), i = floor((abs(p.x) - 6.2) / 12.8);
 	bool far = y > 21.82;
 	float d = far ? 1.0 : -1.0;
@@ -72,8 +72,8 @@ void vertex() {
 	vWp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
-	vec3 dc = vec3(1.0);
-	float tt_rough; vec3 tt_nofs; float tt_puddle; vec2 tt_hit; vec3 tt_refl = vec3(0.0);
+	mediump vec3 dc = vec3(1.0);
+	mediump float tt_rough; mediump vec3 tt_nofs; mediump float tt_puddle; mediump vec2 tt_hit; vec3 tt_refl = vec3(0.0);
 {
   vec2 p = vWp.xz, px = dFdx(p), py = dFdy(p);
   vec2 wide = max(abs(px), abs(py));
@@ -82,47 +82,51 @@ void fragment() {
   // concrete slabs 6 x 6 m with sawn joints, some replaced with asphalt
   vec2 slab = floor(p / 6.0);
   vec2 sf = fract(p / 6.0) * 6.0;
-  float joint = (1.0 - smoothstep(0.0, 0.035, min(min(sf.x, 6.0 - sf.x), min(sf.y, 6.0 - sf.y)))) * clamp(1.5 - max(wide.x, wide.y) * 30.0, 0.0, 1.0);
-  float slabTone = tt_hash12(slab);
+  mediump float joint = (1.0 - smoothstep(0.0, 0.035, min(min(sf.x, 6.0 - sf.x), min(sf.y, 6.0 - sf.y)))) * clamp(1.5 - max(wide.x, wide.y) * 30.0, 0.0, 1.0);
+  mediump float slabTone = tt_hash12(slab);
   // where things are, baked over the whole yard (bakeGroundFields)
-  vec4 fld = texture(fields, flipv((p - vec2(-210.0, -70.0)) / vec2(420.0, 150.0)));
-  float asphalt = smoothstep(0.545, 0.56, (fld.a - 0.5) / 20.0 + 0.5525);
-  float grain = TT_F(p * 1.7).r;
-  float fine = TT_N(p * 7.0).g;
-  vec3 concrete = vec3(0.28, 0.272, 0.256) * mix(0.75, 1.1, slabTone) * mix(0.8, 1.15, grain);
-  vec3 asph = vec3(0.085, 0.085, 0.09) * mix(0.75, 1.25, grain) * mix(0.9, 1.1, fine);
-  vec3 col = mix(concrete, asph, asphalt);
+  mediump vec4 fld = texture(fields, flipv((p - vec2(-210.0, -70.0)) / vec2(420.0, 150.0)));
+  mediump float asphalt = smoothstep(-0.15, 0.15, fld.a - 0.5);
+  mediump float grain = TT_F(p * 1.7).r;
+  mediump float fine = TT_N(p * 7.0).g;
+  mediump vec3 concrete = vec3(0.28, 0.272, 0.256) * mix(0.75, 1.1, slabTone) * mix(0.8, 1.15, grain);
+  mediump vec3 asph = vec3(0.085, 0.085, 0.09) * mix(0.75, 1.25, grain) * mix(0.9, 1.1, fine);
+  mediump vec3 col = mix(concrete, asph, asphalt);
   col *= 1.0 - joint * 0.55 * (1.0 - asphalt);
   // the stacking areas are paved with heavy-duty concrete
   // blocks (200 x 100 mm, laid in running bond), as most yards are: each
   // block a slightly different grey, sand in the joints, the pattern fading
   // into an even tone with distance
-  float pav = step(fract((p.y + 28.8) / 27.5), 0.64509) * step(-28.8, p.y) * step(p.y, 43.9) * step(abs(p.x), 92.0) * step(6.40, abs(p.x));
-  vec2 pq = p / vec2(0.2, 0.1);
-  pq.x += mod(floor(pq.y), 2.0) * 0.5;
-  vec2 pc = floor(pq), pf = fract(pq);
-  float pj = min(min(pf.x, 1.0 - pf.x) * 0.2, min(pf.y, 1.0 - pf.y) * 0.1);
+  mediump float pav = step(fract((p.y + 28.8) / 27.5), 0.64509) * step(-28.8, p.y) * step(p.y, 43.9) * step(abs(p.x), 92.0) * step(6.40, abs(p.x));
   // a joint is 8% of a row: fade the pattern before it gets thinner than a
   // pixel, or the rows alias into stripes at the far ground line
   vec2 pfw = wide / vec2(0.2, 0.1);
-  float pfade = clamp((0.12 - max(pfw.x, pfw.y)) / 0.07, 0.0, 1.0);
-  vec2 own = tt_hash22(pc);
-  float pjoint = (1.0 - smoothstep(0.003, 0.008, pj)) * pfade;
-  float ptone = mix(1.0, mix(0.72, 1.18, own.x), pfade);
-  vec3 paver = vec3(0.25, 0.245, 0.232) * ptone * mix(0.8, 1.12, grain);
+  mediump float pfade = clamp((0.12 - max(pfw.x, pfw.y)) / 0.07, 0.0, 1.0);
+  mediump vec2 own = vec2(0.5);
+  mediump float pjoint = 0.0, ptone = 1.0;
+  if (pav * pfade > 0.0) { // (no block is told from the next farther off, nor are there any on the lanes)
+    vec2 pq = p / vec2(0.2, 0.1);
+    pq.x += mod(floor(pq.y), 2.0) * 0.5;
+    vec2 pf = fract(pq);
+    float pj = min(min(pf.x, 1.0 - pf.x) * 0.2, min(pf.y, 1.0 - pf.y) * 0.1);
+    own = tt_hash22(floor(pq));
+    pjoint = (1.0 - smoothstep(0.003, 0.008, pj)) * pfade;
+    ptone = mix(1.0, mix(0.72, 1.18, own.x), pfade);
+  }
+  mediump vec3 paver = vec3(0.25, 0.245, 0.232) * ptone * mix(0.8, 1.12, grain);
   paver *= 1.0 - pjoint * 0.45;
   col = mix(col, paver, pav);
   // oil stains, tyre-blackened tracks along the lanes, patch repairs
-  float oil = smoothstep(0.62, 0.78, fld.b);
+  mediump float oil = smoothstep(0.62, 0.78, fld.b);
   col *= 1.0 - oil * 0.5;
-  float track = k < 1.5 ? 1.0 - smoothstep(0.4, 1.6, abs(abs(y - 21.82) - 2.2)) : 0.0;
+  mediump float track = k < 1.5 ? 1.0 - smoothstep(0.4, 1.6, abs(abs(y - 21.82) - 2.2)) : 0.0;
   col *= 1.0 - track * 0.3 * (0.6 + 0.4 * grain);
   // paint, worn by tyres
-  vec2 mk = tt_markings(p, y, k, quay);
+  mediump vec2 mk = tt_markings(p, y, k, quay);
   if (y > 17.0) mk.y = tt_labels(p, y, k, px, py); // (none of them on another mark)
-  float yel = 0.0, wht = 0.0;
+  mediump float yel = 0.0, wht = 0.0;
   if (mk.x + mk.y > 0.0) { // (little of the yard has any)
-    float wear = smoothstep(0.45, 0.8, TT_FD(p * 0.9 + 1.0, px * 0.9, py * 0.9).a) * 0.6 + smoothstep(0.6, 0.9, TT_FD(p * 4.0 + 7.0, px * 4.0, py * 4.0).a) * 0.2 + track * 0.4;
+    mediump float wear = smoothstep(0.45, 0.8, TT_FD(p * 0.9 + 1.0, px * 0.9, py * 0.9).a) * 0.6 + smoothstep(0.6, 0.9, TT_FD(p * 4.0 + 7.0, px * 4.0, py * 4.0).a) * 0.2 + track * 0.4;
     yel = mk.x * (1.0 - wear * 0.8);
     wht = mk.y * (1.0 - wear * 0.8);
   }
@@ -131,12 +135,12 @@ void fragment() {
   // crane rails along the quay: a steel head polished by the wheels, set in
   // a groove that holds water
   float rail = abs(abs(p.y + 51.75) - 15.25);
-  float groove = 1.0 - smoothstep(0.17, 0.2, rail), head = 1.0 - smoothstep(0.035, 0.045, rail);
+  mediump float groove = 1.0 - smoothstep(0.17, 0.2, rail), head = 1.0 - smoothstep(0.035, 0.045, rail);
   col = mix(col, vec3(0.02), groove * 0.85);
   col = mix(col, vec3(0.3, 0.29, 0.27), head);
   // cast-iron drain grates along the lane edges and across the apron
   vec2 g = quay ? vec2(mod(p.x + 3.0, 18.0) - 9.0, p.y + 52.0) : vec2(mod(p.x + 6.4, 25.6) - 12.8, y - 17.04);
-  float grate = step(abs(g.x), 0.5) * step(abs(g.y), quay ? 0.3 : 0.22) * step(k, 1.5), gslot = grate * step(0.45, fract(g.x / 0.05));
+  mediump float grate = step(abs(g.x), 0.5) * step(abs(g.y), quay ? 0.3 : 0.22) * step(k, 1.5), gslot = grate * step(0.45, fract(g.x / 0.05));
   col = mix(col, mix(vec3(0.05, 0.047, 0.043), vec3(0.003), gslot), grate);
   // standing water: low spots, along joints and in the tyre ruts
   // big shallow basins between the drains plus smaller dips, each with an
@@ -144,16 +148,16 @@ void fragment() {
   float low = (fld.r - 0.5) / 3.5 + 0.47 + track * 0.12 + joint * 0.05 - grain * 0.05;
   tt_puddle = smoothstep(0.515, 0.545, low) * g_wet;
   tt_puddle = max(tt_puddle * (1.0 - grate), groove * g_wet * (1.0 - head));
-  float damp = g_wet;
+  mediump float damp = g_wet;
   // soaked: water fills the pores and darkens concrete far more than asphalt
   col *= mix(1.0, mix(0.36, 0.7, asphalt * (1.0 - pav)), damp);
   // in a downpour a film of water runs over everything: glossy, but its
   // thickness varies, so the gloss comes in patches
-  float film = smoothstep(0.15, 0.55, fld.g);
+  mediump float film = smoothstep(0.15, 0.55, fld.g);
   // under standing water the ground loses most of its diffuse light
   col *= mix(1.0, 0.45, tt_puddle);
   dc = col;
-  float r = mix(0.86, 0.6, asphalt) - fine * 0.08;
+  mediump float r = mix(0.86, 0.6, asphalt) - fine * 0.08;
   r = mix(r, mix(0.36, 0.09, film), damp);
   // water stands in the sanded joints, so they are as glossy as the faces
   // and only darker; the blocks rock and settle a little, each tilted its
@@ -164,8 +168,8 @@ void fragment() {
   tt_rough = mix(mix(r, 0.2, head), 0.45, grate * (1.0 - gslot));
   // micro-relief everywhere, rain rings in the water, wind ripples
   // (each asked for only where there is water to show it: a dry yard has none of the three)
-  vec2 bump = TT_N(p * 9.0).gb - 0.5;
-  vec2 rip = vec2(0.0), wind = vec2(0.0), flow = vec2(0.0);
+  mediump vec2 bump = TT_N(p * 9.0).gb - 0.5;
+  mediump vec2 rip = vec2(0.0), wind = vec2(0.0), flow = vec2(0.0);
   if (g_rain > 0.0 && film * damp + tt_puddle > 0.0) rip = (tt_ripples(p * 5.5) + tt_ripples(p.yx * 8.0 + 3.0).yx) * 0.6 * g_rain;
   if (tt_puddle > 0.0) {
     const vec2 u1 = vec2(2.0, 6.0), u2 = vec2(6.0, 2.0);
@@ -177,7 +181,7 @@ void fragment() {
     vec2 flowP = vec2(p.x * 1.3 + TT_N(p * 0.7).g * 2.0, p.y * 3.5 - TIME * 1.4);
     flow = TT_N(flowP).gb - 0.5;
   }
-  vec2 n2 = mix(bump * 0.12 + (rip * 0.3 + flow * 0.18) * film * damp, rip * 1.2 + wind * 0.06, tt_puddle);
+  mediump vec2 n2 = mix(bump * 0.12 + (rip * 0.3 + flow * 0.18) * film * damp, rip * 1.2 + wind * 0.06, tt_puddle);
   // impacts: a 3 cm patch throws up a crown of droplets for a frame now and
   // then, which glints wherever a flood catches it; faded out where the
   // patches get smaller than a pixel
@@ -186,23 +190,23 @@ void fragment() {
   if (g_rain > 0.0 && gfw < 0.03) {
   vec2 cellF = floor(p / 0.022);
   float frm = floor(TIME * 30.0);
-  float hit = step(0.955, tt_hash13(vec3(cellF, frm)));
-  vec2 tilt = (tt_hash22(cellF + frm * 0.37) - 0.5) * 1.5;
-  float near = clamp(1.6 - wide.x / 0.022 * 1.2, 0.0, 1.0);
+  mediump float hit = step(0.955, tt_hash13(vec3(cellF, frm)));
+  mediump vec2 tilt = (tt_hash22(cellF + frm * 0.37) - 0.5) * 1.5;
+  mediump float near = clamp(1.6 - wide.x / 0.022 * 1.2, 0.0, 1.0);
   // only the reflections show them: a crown breaks the mirror for a frame
   tt_hit = tilt * hit * near * damp * g_rain;
   }
   // ripples and rings smaller than a few pixels only alias into glitter
   // where the ground meets the distance: fade them and let the gloss widen
-  float nfade = clamp((0.14 - gfw) / 0.08, 0.0, 1.0);
+  mediump float nfade = clamp((0.14 - gfw) / 0.08, 0.0, 1.0);
   n2 *= mix(0.2, 1.0, nfade);
   tt_rough = min(1.0, tt_rough + (1.0 - nfade) * 0.08);
   n2 += (own - 0.5) * 0.07 * pav * pfade;
   // looked down on from close by, the stones of the surface stand through the film and the
   // drops keep it in slopes: a flood overhead glares off it as broken sparks, not one ball
-  float tt_down = smoothstep(0.2, 0.7, normalize(CAMERA_POSITION_WORLD - vWp).y) * damp;
+  mediump float tt_down = smoothstep(0.2, 0.7, normalize(CAMERA_POSITION_WORLD - vWp).y) * damp;
   if (g_wet > 0.0) {
-    vec2 grit = TT_N(p * 23.0).gb + TT_N(p.yx * 57.0 + 0.37).gb - 1.0;
+    mediump vec2 grit = TT_N(p * 23.0).gb + TT_N(p.yx * 57.0 + 0.37).gb - 1.0;
     n2 += (bump * 0.25 + grit * 0.3) * tt_down * nfade * (1.0 - 0.65 * tt_puddle);
   }
   tt_rough = max(tt_rough, 0.3 * g_rain * tt_down);
@@ -217,16 +221,16 @@ void fragment() {
   vec4 mc = mirror_vp * vec4(vWp, 1.0);
   vec2 uv = mc.xy / mc.w * 0.5 + 0.5; uv.y = 1.0 - uv.y;
   // (looked down on, the same ripple throws the reflection much further aside)
-  float steep = smoothstep(0.3, 0.8, normalize(CAMERA_POSITION_WORLD - vWp).y);
+  mediump float steep = smoothstep(0.3, 0.8, normalize(CAMERA_POSITION_WORLD - vWp).y);
   uv += (tt_nofs.xz * vec2(0.05, 0.16) + tt_hit * vec2(0.01, 0.025)) * mix(vec2(1.0), vec2(3.0, 1.5), steep);
   // rain hammering a puddle never leaves a clean mirror: over a 1/30 s
   // exposure the rings average into the same vertical smear as wet concrete
-  float rr = max(tt_rough, tt_puddle * g_rain * 0.2);
+  mediump float rr = max(tt_rough, tt_puddle * g_rain * 0.2);
   vec3 refl = vec3(0.0);
   // wet tarmac smears each light into a long vertical streak, broken up by
   // the surface texture
   float stretch = 0.05 + rr * 0.5;
-  float brk = 0.6 + 0.8 * TT_N(vWp.xz * vec2(3.0, 0.8)).g;
+  mediump float brk = 0.6 + 0.8 * TT_N(vWp.xz * vec2(3.0, 0.8)).g;
   // from above, a lamp's own glare on the water comes from its light (the sparks it strikes
   // on the wet stones): its picture here is held down, or it would be there twice, as a ball
   float most = exp(mix(6.0, -1.2, steep)) * g_pre;
@@ -253,9 +257,9 @@ void fragment() {
 }
 	// the mirror stands in for the sky's reflection: weighted as a wet
 	// surface's (Schlick, water's F0) and its gloss
-	float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
-	float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
+	mediump float nv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	mediump float fr = 0.02 + 0.98 * pow(1.0 - nv, 5.0);
+	mediump float gloss = 1.0 - smoothstep(0.1, 0.9, tt_rough);
 	// (the web's floor under it, for the lights far off; from above, water gives back what it does: little)
 	EMISSION = tt_refl * mix(fr, 1.0, 0.25 * (1.0 - g_day.w) * (1.0 - smoothstep(0.35, 0.8, nv))) * mix(0.25, 1.0, gloss);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0); // (not the sky's as well)

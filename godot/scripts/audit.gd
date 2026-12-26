@@ -368,6 +368,27 @@ func _process(_dt: float) -> void:
 	depth = 0
 	var ms := (now - _last) / 1000.0 if _last else 0.0
 	_last = now
+	# (while he just plays, one picture in six is asked about; of the rest its time alone is new. A late one is, always)
+	_light += 1
+	if not deep and not running and playing and _light % 6 and _last_row.size() == ROW and ms < maxf(30.0, _mid * 1.6) and now - _sec_t < 1000000:
+		var r := _last_row.duplicate()
+		r[0] = now / 1000000.0
+		r[1] = ms
+		r[11] = 0.0
+		(_rows.get_or_add(_phase, []) as Array).append(r)
+		_mid += (minf(ms, 200.0) - _mid) * 0.02
+		for i in ROW:
+			_acc[i] += r[i]
+		_acc[ROW] = maxf(_acc[ROW], ms)
+		_acc[ROW + 1] += 1
+		_was_phys = _phys
+		_was_steps = _steps
+		_step = 0
+		_steps = 0
+		_waits(now)
+		_self += (Time.get_ticks_usec() - now) / 1000.0
+		_selfs += 1
+		return
 	# (the frame before: its physics and its game were timed before it was drawn)
 	var fresh := PackedStringArray()
 	_lock.lock()
@@ -402,6 +423,7 @@ func _process(_dt: float) -> void:
 			q[3] = maxi(q[3], a)
 	_rest = maxf(0.0, ms - _was_phys - _was_game - _draw)
 	var row := PackedFloat32Array([now / 1000000.0, ms, _gpu(), cpu, _was_game, _was_phys, _was_steps, _draw, _rest, draws, tris, many])
+	_last_row = row
 	if ms > 0.0 and ms < 20000.0:
 		(_rows.get_or_add(_phase, []) as Array).append(row)
 		_mid += (minf(ms, 200.0) - _mid) * 0.02
@@ -425,6 +447,8 @@ func _process(_dt: float) -> void:
 	_self += (Time.get_ticks_usec() - now) / 1000.0
 	_selfs += 1
 
+var _light := 0
+var _last_row := PackedFloat32Array()
 var _selfs := 0
 var _was_phys := 0.0
 var _was_game := 0.0
@@ -495,7 +519,7 @@ func _second(now: int) -> void:
 	_acc.fill(0.0)
 	# (what is drawn, looked at seldom where it would be felt)
 	_looks += 1
-	if not _phase.begins_with("arranque") and _phase != "medir por partes" and (playing or _phase != "sesión") and (deep or _looks % (3 if _phase == "paseo" else 5) == 0):
+	if not _phase.begins_with("arranque") and _phase != "medir por partes" and (playing or _phase != "sesión") and (deep or _looks % (3 if _phase == "paseo" else 30) == 0):
 		_inventory()
 	if _secs.size() % 10 == 1:
 		_states.append([now / 1000000.0] + _state())

@@ -168,11 +168,11 @@ void hurt(vec4 w, float n, float run, inout float hole, inout float lip, inout f
 }
 
 void fragment() {
-	vec4 a = texture(skins, vec3(UV, v_kind.x));
-	vec3 nm = texture(reliefs, vec3(UV, v_kind.x)).rgb;
+	mediump vec4 a = texture(skins, vec3(UV, v_kind.x));
+	mediump vec3 nm = texture(reliefs, vec3(UV, v_kind.x)).rgb;
 	float kind = v_kind.y, seed = v_kind.z;
-	vec3 col = a.rgb;
-	float rough = a.a, ao = nm.b;
+	mediump vec3 col = a.rgb;
+	mediump float rough = a.a, ao = nm.b;
 #ifdef HAIR
 	ALPHA = a.a;
 	ALPHA_SCISSOR_THRESHOLD = 0.42;
@@ -182,12 +182,12 @@ void fragment() {
 	if (!FRONT_FACING) NORMAL = -NORMAL;
 #endif
 	// ---- no two of them the same: their clothes of other dyes, their skin of another day
-	float grey = dot(col, vec3(0.3, 0.59, 0.11));
-	float s1 = fract(seed * 7.31), s2 = fract(seed * 17.77), s3 = fract(seed * 31.13);
+	mediump float grey = dot(col, vec3(0.3, 0.59, 0.11));
+	mediump float s1 = fract(seed * 7.31), s2 = fract(seed * 17.77), s3 = fract(seed * 31.13);
 	if (kind > 0.5 && kind < 1.5) {
-		float red = 1.0 - smoothstep(0.5, 0.75, rough); // (not the blood)
-		vec3 dye = mix(vec3(1.0), 0.55 + 0.9 * vec3(s1, s2, s3), 0.55);
-		vec3 other = mix(col, vec3(grey), 0.75 * step(0.35, s2) * s1) * dye * mix(0.62, 1.12, s3);
+		mediump float red = 1.0 - smoothstep(0.5, 0.75, rough); // (not the blood)
+		mediump vec3 dye = mix(vec3(1.0), 0.55 + 0.9 * vec3(s1, s2, s3), 0.55);
+		mediump vec3 other = mix(col, vec3(grey), 0.75 * step(0.35, s2) * s1) * dye * mix(0.62, 1.12, s3);
 		col = mix(other, col, red);
 	} else if (kind < 0.5) {
 		col *= mix(vec3(1.0), mix(vec3(0.86, 0.94, 0.82), vec3(0.92, 0.84, 0.86), s1), 0.8) * mix(0.82, 1.06, s2);
@@ -204,13 +204,13 @@ void fragment() {
 		hurt(v_w2, n, run, hole, lip, blood);
 		hurt(v_w3, n, run, hole, lip, blood);
 	}
-	float open = smoothstep(0.03, 0.06, v_gore);
+	mediump float open = smoothstep(0.03, 0.06, v_gore);
 	if (hole + open > 0.0) {
 		vec3 q = v_rest * 9.0;
 		vec2 uv = 0.5 + fract(vec2(q.x + q.z, q.y + q.z * 0.6)) * 0.5;
 		float far = clamp(log2(length(fwidth(v_rest)) * 6500.0), 0.0, 8.0);
-		vec3 m = textureLod(skins, vec3(uv, meat_layer), far).rgb;
-		vec3 mn = textureLod(reliefs, vec3(uv, meat_layer), far).rgb;
+		mediump vec3 m = textureLod(skins, vec3(uv, meat_layer), far).rgb;
+		mediump vec3 mn = textureLod(reliefs, vec3(uv, meat_layer), far).rgb;
 		m *= mix(1.0, 0.35, hole * (1.0 - open)); // (dark, in there)
 		if (open > 0.0) { // a bone in the middle of it
 			float shaft = smoothstep(0.70, 0.76, v_gore);
@@ -219,7 +219,7 @@ void fragment() {
 			NORMAL = normalize(mix(NORMAL, normalize(cross(dFdx(VERTEX), dFdy(VERTEX))), open * 0.8));
 			if (dot(NORMAL, VIEW) < 0.0) NORMAL = -NORMAL;
 		}
-		float k = max(hole, open);
+		mediump float k = max(hole, open);
 		col = mix(col, m, k);
 		nm = mix(nm, mn, k);
 		ao = mix(ao, 1.0, k);
@@ -229,12 +229,12 @@ void fragment() {
 	col = mix(col, vec3(0.046, 0.0022, 0.0018) * (0.7 + 1.1 * grey), blood * 0.94);
 	rough = mix(rough, 0.24, blood);
 	// ---- the rain on him
-	float film = g_wet * mix(0.45, 1.0, clamp(v_up * 0.5 + 0.5, 0.0, 1.0));
+	mediump float film = g_wet * mix(0.45, 1.0, clamp(v_up * 0.5 + 0.5, 0.0, 1.0));
 	col *= mix(1.0, 0.62, film * smoothstep(0.35, 0.9, rough));
 	rough = mix(rough, max(0.12, rough * 0.62), film);
 	if (kind > 3.5 && kind < 4.5) rough = 0.10;
 	ALBEDO = col;
-	vec2 lean = nm.rg * 2.0 - 1.0; // (as the engine leans it by the picture, here already: the sky's light asks for it)
+	mediump vec2 lean = nm.rg * 2.0 - 1.0; // (as the engine leans it by the picture, here already: the sky's light asks for it)
 	NORMAL = normalize(TANGENT * lean.x + BINORMAL * lean.y + NORMAL * sqrt(max(0.0, 1.0 - dot(lean, lean))));
 	ROUGHNESS = clamp(rough, 0.05, 1.0);
 	SPECULAR = 0.45;

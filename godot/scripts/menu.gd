@@ -84,9 +84,40 @@ func _process(_dt: float) -> void:
 	if open:
 		_layout()
 
-func _page_new(kind: String, dim: float) -> VBoxContainer:
-	if _page:
+## The page of the settings, once built, is kept as it was for as long as it would say the same: it was a quarter of a
+## second to build it at every opening.
+var _kept: Control
+var _kept_as := []
+func _says() -> Array:
+	return [_sec, size, hud.U, hud._pad, hud.touch, hash(Settings.v), hash(Progress.P), Eye.I.size if Eye.I else Vector2i.ZERO, hud.game.site != null if hud.game else false]
+
+func _put_by() -> void:
+	if _page == null:
+		return
+	if _kind == "settings" and _sec != "Arsenal" and _shows == _says(): # (no other than it was built from)
+		if _kept != _page and is_instance_valid(_kept):
+			_kept.queue_free()
+		_kept = _page
+		_kept.visible = false
+		_kept_as = _shows
+	else:
+		if _kept == _page:
+			_kept = null
 		_page.queue_free()
+	_page = null
+var _shows := [] # (what the page before him was built from)
+
+## Built behind the loading screen, so that not even the first opening waits for it.
+func warm(frame: Callable) -> void:
+	if not hud.touch or open:
+		return
+	settings()
+	for i in 3:
+		await frame.call()
+	hide_all()
+
+func _page_new(kind: String, dim: float) -> VBoxContainer:
+	_put_by()
 	_style()
 	_kind = kind
 	open = true
@@ -107,9 +138,7 @@ func _page_new(kind: String, dim: float) -> VBoxContainer:
 	return v
 
 func hide_all() -> void:
-	if _page:
-		_page.queue_free()
-		_page = null
+	_put_by()
 	open = false
 	_kind = ""
 
@@ -209,6 +238,16 @@ func resume() -> void:
 # ---------------------------------------------------------------- the settings
 func settings(from := "pause") -> void:
 	_back = from
+	if is_instance_valid(_kept) and _kept != _page and _kept_as == _says():
+		_put_by()
+		_page = _kept
+		_shows = _kept_as
+		_page.visible = true
+		_kind = "settings"
+		open = true
+		hud.let_go()
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		return
 	_page_new("settings", 0.93)
 	_page.get_child(0).queue_free()
 	var m := MarginContainer.new()
@@ -282,6 +321,7 @@ func _profiles() -> void:
 		_tab_look(b, p[1].keys().all(func(k: String) -> bool: return Settings.v[k] is bool and Settings.v[k] == p[1][k] or not Settings.v[k] is bool and is_equal_approx(float(Settings.v[k]), float(p[1][k]))))
 
 func _rows() -> void:
+	_shows = _says()
 	for c in _list.get_children():
 		c.queue_free()
 	if _sec == "Rendimiento":

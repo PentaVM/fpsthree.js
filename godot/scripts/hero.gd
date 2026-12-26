@@ -141,6 +141,10 @@ func _ready() -> void:
 		s.layers = layers_mask
 		(mi as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(mi as MeshInstance3D).set_instance_shader_parameter("fill", FILL)
+		# (the engine weighs what a lighter level of him loses by how his normals turn as well, and kept all his 141 000
+		# triangles, most of them smaller than a pixel, from ten metres off. Measured, the first of them is within 1.3 mm
+		# of him nearly everywhere and 2.3 mm at the worst hundredth, which is a pixel from over his shoulder)
+		(mi as MeshInstance3D).lod_bias = 0.15
 	legs = Legs.new(rig)
 	arm_l = rig.use_hinge(rig.make_arm(Rig.VALVE, "L"))
 	arm_r = rig.use_hinge(rig.make_arm(Rig.VALVE, "R"))

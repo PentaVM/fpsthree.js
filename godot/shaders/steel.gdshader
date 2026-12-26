@@ -32,23 +32,24 @@ void vertex() {
 }
 void fragment() {
 	// the exported colours are linear already (three.js working space)
-	vec3 base = v_col;
+	mediump vec3 base = v_col;
 	float a = 1.0;
 	if (has_map) {
-		vec4 t = texture(map, map_flip ? vec2(UV.x, 1.0 - UV.y) : UV);
+		mediump vec4 t = texture(map, map_flip ? vec2(UV.x, 1.0 - UV.y) : UV);
 		base *= t.rgb;
 	}
+	mediump float wet = g_wet;
 	vec3 an = abs(nw);
 	vec2 p = an.y > 0.6 ? wp.xz : (an.x > an.z ? wp.zy : wp.xy);
-	float streak = smoothstep(0.55, 0.9, tt_fbm(vec2(p.x * 3.0, p.y * 0.25)));
-	float blotch = smoothstep(0.6, 0.85, tt_fbm(p * 1.5 + 3.0));
-	float rust = max(streak * 0.55, blotch * 0.7);
-	vec3 rustCol = mix(vec3(0.09, 0.035, 0.015), vec3(0.3, 0.12, 0.045), tt_fbm3(p * 6.0));
+	mediump float streak = smoothstep(0.55, 0.9, tt_fbm(vec2(p.x * 3.0, p.y * 0.25)));
+	mediump float blotch = smoothstep(0.6, 0.85, tt_fbm(p * 1.5 + 3.0));
+	mediump float rust = max(streak * 0.55, blotch * 0.7);
+	mediump vec3 rustCol = mix(vec3(0.09, 0.035, 0.015), vec3(0.3, 0.12, 0.045), tt_fbm3(p * 6.0));
 	base = mix(base, rustCol, rust * 0.7);
-	base *= mix(0.75, 1.05, tt_fbm3(p * 0.7)) * mix(1.0, 0.8, g_wet);
-	float r = mix(v_mr.y, 0.85, rust * 0.6);
+	base *= mix(0.75, 1.05, tt_fbm3(p * 0.7)) * mix(1.0, 0.8, wet);
+	mediump float r = mix(v_mr.y, 0.85, rust * 0.6);
 	ALBEDO = base;
-	ROUGHNESS = mix(r, r * 0.55, g_wet);
+	ROUGHNESS = mix(r, r * 0.55, wet);
 	METALLIC = v_mr.x;
 	AO = tt_open(wp, nw);
 	SKYLIGHT

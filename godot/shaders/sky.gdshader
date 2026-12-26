@@ -31,10 +31,10 @@ vec3 daylight(vec3 d, bool all) {
 	vec2 drift = g_wind * g_time * 0.004;
 	if (kind == 1) {
 		vec2 p = d.xz / (up + 0.13) * 0.5;
-		float c1 = tt_fbm(p * 0.8 - drift * 2.5);
-		float c2 = tt_fbm(p * 2.3 - drift * 5.0 + 4.0);
-		float c = c1 * 0.65 + c2 * 0.45;
-		vec3 col = mix(vec3(0.40, 0.45, 0.50), vec3(1.0, 1.04, 1.06), smoothstep(0.32, 0.8, c));
+		mediump float c1 = tt_fbm(p * 0.8 - drift * 2.5);
+		mediump float c2 = tt_fbm(p * 2.3 - drift * 5.0 + 4.0);
+		mediump float c = c1 * 0.65 + c2 * 0.45;
+		mediump vec3 col = mix(vec3(0.40, 0.45, 0.50), vec3(1.0, 1.04, 1.06), smoothstep(0.32, 0.8, c));
 		// (brighter overhead than at its edges, but for a pale line under the deck out at sea)
 		col *= 0.5 + 0.62 * up;
 		col = mix(col, vec3(0.60, 0.65, 0.68), exp(-up * 9.0) * 0.8);
@@ -44,20 +44,20 @@ vec3 daylight(vec3 d, bool all) {
 	vec3 s = g_sun.xyz;
 	float mu = max(dot(d, s), 0.0);
 	float h = exp(-up * 5.0);
-	vec3 col = mix(vec3(0.17, 0.36, 0.78), vec3(0.92, 1.05, 1.16), h * 0.85 + 0.06);
+	mediump vec3 col = mix(vec3(0.17, 0.36, 0.78), vec3(0.92, 1.05, 1.16), h * 0.85 + 0.06);
 	col += vec3(1.0, 0.86, 0.62) * (pow(mu, 6.0) * 0.28 + pow(mu, 90.0) * 0.7 + (all ? 0.0 : pow(mu, 1400.0) * 5.0));
 	vec2 p = d.xz / (up + 0.1) * 0.42;
-	float veil = tt_fbm(p * vec2(0.9, 2.6) + 7.0 - drift) * smoothstep(0.02, 0.25, up);
+	mediump float veil = tt_fbm(p * vec2(0.9, 2.6) + 7.0 - drift) * smoothstep(0.02, 0.25, up);
 	col = mix(col, vec3(1.25, 1.27, 1.3), smoothstep(0.5, 0.95, veil) * 0.45);
-	float big = tt_fbm(p * 0.75 - drift);
-	float fine = tt_fbm(p * 3.1 - drift * 1.6 + 2.0);
-	float dens = big * 0.78 + fine * 0.3;
-	float body = smoothstep(0.55, 0.70, dens);
+	mediump float big = tt_fbm(p * 0.75 - drift);
+	mediump float fine = tt_fbm(p * 3.1 - drift * 1.6 + 2.0);
+	mediump float dens = big * 0.78 + fine * 0.3;
+	mediump float body = smoothstep(0.55, 0.70, dens);
 	if (body > 0.0) {
 		vec2 to = normalize(s.xz - d.xz * 0.2) * 0.07;
-		float past = tt_fbm(p * 0.75 - drift + to) * 0.78 + tt_fbm(p * 3.1 - drift * 1.6 + 2.0 + to * 3.0) * 0.3;
-		float lit = clamp(0.62 + (dens - past) * 4.5 - (dens - 0.62) * 1.1, 0.0, 1.0);
-		vec3 c = mix(vec3(0.62, 0.70, 0.84), vec3(1.95, 1.86, 1.7), lit) * (1.0 + pow(mu, 5.0) * 0.5);
+		mediump float past = tt_fbm(p * 0.75 - drift + to) * 0.78 + tt_fbm(p * 3.1 - drift * 1.6 + 2.0 + to * 3.0) * 0.3;
+		mediump float lit = clamp(0.62 + (dens - past) * 4.5 - (dens - 0.62) * 1.1, 0.0, 1.0);
+		mediump vec3 c = mix(vec3(0.62, 0.70, 0.84), vec3(1.95, 1.86, 1.7), lit) * (1.0 + pow(mu, 5.0) * 0.5);
 		col = mix(col, mix(c, vec3(0.95, 1.05, 1.14), h * 0.75), body * smoothstep(0.0, 0.09, up));
 	}
 	if (!all) col += vec3(1.0, 0.93, 0.8) * smoothstep(0.99986, 0.99994, mu) * 60.0;
@@ -76,9 +76,9 @@ void sky() {
 	float up = max(d.y, 0.0);
 	vec2 p = d.xz / max(d.y + 0.08, 0.02) * 0.6;
 	vec2 drift = g_wind * g_time * 0.012;
-	float c1 = tt_fbm(p * 0.9 - drift);
-	float c2 = tt_fbm(p * 2.6 - drift * 2.2 + 4.0);
-	float cloud = smoothstep(0.25, 0.85, c1 * 0.7 + c2 * 0.45);
+	mediump float c1 = tt_fbm(p * 0.9 - drift);
+	mediump float c2 = tt_fbm(p * 2.6 - drift * 2.2 + 4.0);
+	mediump float cloud = smoothstep(0.25, 0.85, c1 * 0.7 + c2 * 0.45);
 	float horizon = exp(-up * 2.6);
 	float inland = mix(0.3, 1.0, smoothstep(-0.7, 0.5, d.z));
 	vec3 glow = vec3(0.9, 0.48, 0.22) * (0.045 + 0.07 * horizon * inland) * (0.35 + cloud * 0.9);

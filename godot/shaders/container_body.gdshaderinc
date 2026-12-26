@@ -31,57 +31,58 @@ void vertex() {
 	vTz = normalize((MODELVIEW_MATRIX * vec4(0.0, 0.0, 1.0, 0.0)).xyz);
 }
 void fragment() {
-	vec3 dc = vPaint;
-	float tt_rough; vec3 tt_nofs; float tt_ao;
+	mediump vec3 dc = vPaint;
+	mediump float tt_rough; mediump vec3 tt_nofs; mediump float tt_ao;
 {
   float seed = vInfo.x;
-  vec3 n = vNl;
+  mediump vec3 n = vNl;
   bool side = abs(n.z) > 0.5;
   bool endF = abs(n.x) > 0.5;
   bool top = n.y > 0.5;
   // face coordinates in metres
   float u = side ? (n.z > 0.0 ? vLoc.x : -vLoc.x) : (endF ? (n.x > 0.0 ? -vLoc.z : vLoc.z) : vLoc.x);
   float v = top ? vLoc.z : vLoc.y;
+  mediump float vh = v, part = vPart, wet = g_wet, old = vInfo.z;
   vec2 fp = vec2(u, v) + seed * 37.0;
-  vec3 paint = dc;
+  mediump vec3 paint = dc;
   // fade and repaint patches
   vec2 wp = vec2(u, v) / vec2(16.0, 4.0) + fract(seed * vec2(7.31, 3.77));
-  vec4 wa = texture(g_wear_a, wp, -0.5), wb = texture(g_wear_b, wp, -0.5);
-  float fade = wa.r;
+  mediump vec4 wa = texture(g_wear_a, wp, -0.5), wb = texture(g_wear_b, wp, -0.5);
+  mediump float fade = wa.r;
   paint *= mix(0.82, 1.12, fade);
-  float patchN = tt_hash12(floor(fp * vec2(0.45, 0.9)));
+  mediump float patchN = tt_hash12(floor(fp * vec2(0.45, 0.9)));
   paint *= patchN > 0.94 ? mix(0.93, 1.05, (patchN - 0.94) / 0.06) : 1.0;
   // rust: streaks hanging from the top rail, corrosion along the bottom,
   // pitting on frames and castings
-  float hTop = 2.6 - v;
-  float streak = wb.r * (smoothstep(2.4, 0.2, hTop) * 0.8 + 0.2);
-  float bottom = smoothstep(0.55, 0.0, v) * wa.b;
+  mediump float hTop = 2.6 - vh;
+  mediump float streak = wb.r * (smoothstep(2.4, 0.2, hTop) * 0.8 + 0.2);
+  mediump float bottom = smoothstep(0.55, 0.0, vh) * wa.b;
 #if TT_DETAILED == 1 || TT_REEFER == 1
-  float pits = smoothstep(0.66, 0.8, tt_fbm(fp * 7.0)); // (these are seen from close by)
+  mediump float pits = smoothstep(0.66, 0.8, tt_fbm(fp * 7.0)); // (these are seen from close by)
 #else
-  float pits = wa.g;
+  mediump float pits = wa.g;
 #endif
-  float rust = max(max(streak * 0.75, bottom), pits * (vPart < 0.5 ? 0.22 : 0.6)) * mix(0.35, 1.0, vInfo.z);
-  if (vPart > 0.5 && vPart < 1.5) rust = max(rust, wa.a * 0.9);
-  if (vPart > 3.5) rust = max(rust, 0.7);
-  vec3 rustCol = mix(vec3(0.075, 0.032, 0.016), vec3(0.32, 0.12, 0.04), wb.b);
+  mediump float rust = max(max(streak * 0.75, bottom), pits * (part < 0.5 ? 0.22 : 0.6)) * mix(0.35, 1.0, old);
+  if (part > 0.5 && part < 1.5) rust = max(rust, wa.a * 0.9);
+  if (part > 3.5) rust = max(rust, 0.7);
+  mediump vec3 rustCol = mix(vec3(0.075, 0.032, 0.016), vec3(0.32, 0.12, 0.04), wb.b);
   // grime: rain-washed dirt runs down from ledges, darker near the ground
-  float grime = wb.g * 0.35 + smoothstep(1.2, 0.0, v) * 0.25;
-  vec3 col = mix(paint, rustCol, clamp(rust, 0.0, 1.0));
+  mediump float grime = wb.g * 0.35 + smoothstep(1.2, 0.0, vh) * 0.25;
+  mediump vec3 col = mix(paint, rustCol, clamp(rust, 0.0, 1.0));
   col *= 1.0 - grime * 0.55;
   // dirt and wear gather at every edge: rails, corner posts, castings, so
   // each box reads as its own box in a stack
   if (side) {
-    float edgeD = min(min(v, 2.896 - v), len * 0.5 - abs(vLoc.x));
+    mediump float edgeD = min(min(vh, 2.896 - vh), len * 0.5 - abs(vLoc.x));
     col *= mix(0.5, 1.0, smoothstep(0.0, 0.22, edgeD));
   }
-  if (vPart > 2.5 && vPart < 3.5) col = mix(vec3(0.05, 0.05, 0.05), rustCol, 0.5 + 0.5 * pits);
+  if (part > 2.5 && part < 3.5) col = mix(vec3(0.05, 0.05, 0.05), rustCol, 0.5 + 0.5 * pits);
   // lettering: the line's name on the sides, the ISO code by the doors, and on them its data and the name again,
   // small. No two of them meet, so there is one place to read at most.
-  float ink = 0.0; vec3 inkCol = vec3(0.0);
+  mediump float ink = 0.0; mediump vec3 inkCol = vec3(0.0);
   vec4 at = vec4(0.0); // where the piece begins on the wall, and its size
   vec4 on = vec4(0.0); // where on the sheet, and its size there
-  if (side && vPart < 0.5) {
+  if (side && part < 0.5) {
     if (v < 2.01) {
       at = vec4(-4.3, 0.78, 8.6, 1.22);
       on = vec4(0.0, vInfo.y * 120.0, 2048.0, vInfo.y >= 0.0 ? 120.0 : 0.0);
@@ -89,7 +90,7 @@ void fragment() {
       at = vec4(n.z > 0.0 ? len * 0.5 - 1.9 : -len * 0.5 + 0.45, 2.02, 1.45, 0.42);
       on = vec4(mod(vInfo.w, 8.0) * 256.0, 720.0 + floor(vInfo.w / 8.0) * 76.0, 256.0, 76.0);
     }
-  } else if (endF && n.x > 0.0 && vPart > 1.5 && vPart < 2.5) {
+  } else if (endF && n.x > 0.0 && part > 1.5 && part < 2.5) {
     if (u < 0.0) {
       at = vec4(-1.05, 2.05, 0.95, 0.22);
       on = vec4(573.44, vInfo.y * 120.0 + 18.0, 901.12, vInfo.y >= 0.0 ? 84.0 : 0.0);
@@ -105,7 +106,7 @@ void fragment() {
     vec2 q = (vec2(u, v) - at.xy) / at.zw;
     if (q.x > 0.0 && q.x < 1.0 && q.y > 0.0 && q.y < 1.0) {
       vec2 per = on.zw / (at.zw * vec2(2048.0, 1280.0));
-      vec4 a = textureGrad(atlas, (on.xy + vec2(q.x, 1.0 - q.y) * on.zw) / vec2(2048.0, 1280.0), dFdx(vec2(u, -v)) * per, dFdy(vec2(u, -v)) * per);
+      mediump vec4 a = textureGrad(atlas, (on.xy + vec2(q.x, 1.0 - q.y) * on.zw) / vec2(2048.0, 1280.0), dFdx(vec2(u, -v)) * per, dFdy(vec2(u, -v)) * per);
       ink = a.a; inkCol = a.rgb;
     }
   }
@@ -114,19 +115,19 @@ void fragment() {
   col = mix(col, inkCol * mix(0.75, 0.95, fade), ink);
   dc = col;
   // wetness: wet paint, rivulets running down the walls
-  float riv = 0.0;
-  float bead = 0.0;
+  mediump float riv = 0.0;
+  mediump float bead = 0.0;
   if (!top && g_wet > 0.0) {
     float lane = floor(u * 9.0), across = u * 9.0 - lane - 0.5;
     float down = v * 1.6 + TIME * (0.6 + 1.4 * fract(lane * 0.618 + seed * 5.3)), cell = floor(down), f = down - cell;
-    float run = textureLod(g_cells, (vec2(lane * 7.0, cell + f * f * (3.0 - 2.0 * f)) + 0.5) / 256.0, 0.0).r;
-    riv = smoothstep(0.62, 0.8, run) * (1.0 - smoothstep(0.0, 0.22, abs(across) * 2.0 - 0.6)) * g_wet;
+    mediump float run = textureLod(g_cells, (vec2(lane * 7.0, cell + f * f * (3.0 - 2.0 * f)) + 0.5) / 256.0, 0.0).r;
+    riv = smoothstep(0.62, 0.8, run) * (1.0 - smoothstep(0.0, 0.22, abs(across) * 2.0 - 0.6)) * wet;
     bead = across;
   }
-  tt_rough = mix(mix(0.62, 0.2, g_wet), 0.1, riv);
+  tt_rough = mix(mix(0.62, 0.2, wet), 0.1, riv);
   tt_rough = mix(tt_rough, 0.8, rust * 0.6);
   tt_rough = mix(tt_rough, 0.5, ink * 0.3);
-  dc *= mix(1.0, 0.78, g_wet * (1.0 - rust * 0.5));
+  dc *= mix(1.0, 0.78, wet * (1.0 - rust * 0.5));
   // shader corrugation for the plain distant boxes
   tt_nofs = vec3(0.0);
 #if TT_REEFER == 1
@@ -134,37 +135,37 @@ void fragment() {
   // machinery grille at one end and plain doors with four bars at the other
   if (side) {
     float q = vLoc.x / 0.1;
-    float aa = clamp(1.0 - fwidth(q) * 1.0 * 1.6, 0.0, 1.0);
-    float rib = sin(q * 6.2832);
+    mediump float aa = clamp(1.0 - fwidth(q) * 1.0 * 1.6, 0.0, 1.0);
+    mediump float rib = sin(q * 6.2832);
     tt_nofs += vTx * rib * 0.1 * aa * (n.z > 0.0 ? 1.0 : -1.0);
-    float seam = 1.0 - smoothstep(0.0, 0.015, abs(fract(vLoc.x / 1.52 + 0.5) - 0.5) * 1.52);
+    mediump float seam = 1.0 - smoothstep(0.0, 0.015, abs(fract(vLoc.x / 1.52 + 0.5) - 0.5) * 1.52);
     dc *= 1.0 - seam * 0.3;
     tt_rough *= 0.8;
   }
   if (endF && n.x < 0.0) {
     float gx = abs(vLoc.z), gy = vLoc.y;
-    float inside = step(gx, 1.05) * step(0.32, gy) * step(gy, 2.4);
-    float slat = smoothstep(0.3, 0.5, abs(fract(gy / 0.07) - 0.5) * 2.0);
-    vec3 grille = mix(vec3(0.03), vec3(0.11, 0.115, 0.12), slat);
+    mediump float inside = step(gx, 1.05) * step(0.32, gy) * step(gy, 2.4);
+    mediump float slat = smoothstep(0.3, 0.5, abs(fract(gy / 0.07) - 0.5) * 2.0);
+    mediump vec3 grille = mix(vec3(0.03), vec3(0.11, 0.115, 0.12), slat);
     // the control box and its little window, lower left
-    float box = step(abs(vLoc.z + 0.55), 0.32) * step(abs(gy - 1.0), 0.26);
+    mediump float box = step(abs(vLoc.z + 0.55), 0.32) * step(abs(gy - 1.0), 0.26);
     grille = mix(grille, vec3(0.16, 0.17, 0.17), box);
     dc = mix(dc, grille, inside);
     tt_nofs += vTy * (slat - 0.5) * 0.5 * inside * (1.0 - box);
     tt_rough = mix(tt_rough, 0.55, inside);
   }
   if (endF && n.x > 0.0) {
-    float bars = 0.0;
+    mediump float bars = 0.0;
     for (int k = 0; k < 4; k++) {
       float bx = -0.92 + float(k) * 0.61 + (k > 1 ? 0.0 : 0.0);
       bars = max(bars, 1.0 - smoothstep(0.018, 0.03, abs(vLoc.z - bx)));
     }
-    float mid = 1.0 - smoothstep(0.004, 0.012, abs(vLoc.z));
+    mediump float mid = 1.0 - smoothstep(0.004, 0.012, abs(vLoc.z));
     dc = mix(dc, vec3(0.18, 0.18, 0.17), max(bars * 0.85, mid));
     tt_nofs += vTz * (bars > 0.1 ? 0.25 : 0.0);
   }
 #elif TT_DETAILED == 0
-  if (vPart < 0.5 && (side || (endF && n.x < 0.0))) {
+  if (part < 0.5 && (side || (endF && n.x < 0.0))) {
     // The modelled wall's corrugation, on a flat panel: same place, same
     // profile, and seen the way the real one is. Looking along a wall you
     // see the slopes that face you and little of the rest, which is most of
@@ -172,34 +173,34 @@ void fragment() {
     // make a box change brightness the moment it traded its real corrugation
     // for this one. g_ribs averages what is visible across the pixel, so
     // the ribs fade into their true mean far away instead of shimmering.
-    vec3 ttT = side ? vTx : vTz;
-    vec3 ttN = side ? vTz * (n.z > 0.0 ? 1.0 : -1.0) : -vTx;
-    vec3 ttV = VIEW;
+    mediump vec3 ttT = side ? vTx : vTz;
+    mediump vec3 ttN = side ? vTz * (n.z > 0.0 ? 1.0 : -1.0) : -vTx;
+    mediump vec3 ttV = VIEW;
     float drift = -dot(ttV, ttT) / max(dot(ttV, ttN), 0.04);
     float x0 = side ? vLoc.x + len * 0.5 - 0.16 : vLoc.z + 1.059;
     tt_nofs += ttT * textureLod(g_ribs, vec3(x0 / 0.278, (0.5 + clamp(2.0 * log2(fwidth(x0) * 1.25 / 0.004), 0.0, 16.0)) / 17.0,
         (0.5 + clamp((drift + 3.9) / 7.8, 0.0, 1.0) * 23.0) / 24.0), 0.0).r * 2.0 - ttT;
   }
-  if (endF && n.x > 0.0 && vPart > 1.5 && vPart < 2.5) {
+  if (endF && n.x > 0.0 && part > 1.5 && part < 2.5) {
     // far doors: the four locking bars and the three ribs of each leaf
     float bz = abs(vLoc.z), ry = vLoc.y - 0.655;
-    float bars = 1.0 - smoothstep(0.02, 0.035, min(abs(bz - 0.86), abs(bz - 0.32)));
-    float ribs = 1.0 - smoothstep(0.03, 0.045, abs(ry - clamp(floor(ry / 0.67 + 0.5), 0.0, 2.0) * 0.67));
+    mediump float bars = 1.0 - smoothstep(0.02, 0.035, min(abs(bz - 0.86), abs(bz - 0.32)));
+    mediump float ribs = 1.0 - smoothstep(0.03, 0.045, abs(ry - clamp(floor(ry / 0.67 + 0.5), 0.0, 2.0) * 0.67));
     dc *= 1.0 - ribs * 0.18;
     dc = mix(dc, mix(vec3(0.05), rustCol, 0.5 + 0.5 * pits), bars * 0.9);
   }
 #endif
   // door leaves are corrugated too, with vertical ribs
-  if (vPart > 1.5 && vPart < 2.5 && endF) {
+  if (part > 1.5 && part < 2.5 && endF) {
     float ph = fract(u / 0.24);
-    float s2 = (ph > 0.2 && ph < 0.45) ? -1.0 : ((ph > 0.7 && ph < 0.95) ? 1.0 : 0.0);
+    mediump float s2 = (ph > 0.2 && ph < 0.45) ? -1.0 : ((ph > 0.7 && ph < 0.95) ? 1.0 : 0.0);
     tt_nofs += vTz * s2 * 0.35;
   }
   // dents
   vec2 dp = fp * 1.3, di = floor(dp), df = dp - di;
-  vec2 dent = textureLod(g_cells, (di + df * df * (3.0 - 2.0 * df) + 0.5) / 256.0, 0.0).rg - 0.5;
+  mediump vec2 dent = textureLod(g_cells, (di + df * df * (3.0 - 2.0 * df) + 0.5) / 256.0, 0.0).rg - 0.5;
   tt_nofs += vTx * (dent.x * 0.12 + bead * riv * 0.6) + vTy * (dent.y * 0.12);
-  tt_ao = side ? mix(0.75, 1.0, smoothstep(0.0, 0.6, v)) : 1.0;
+  tt_ao = side ? mix(0.75, 1.0, smoothstep(0.0, 0.6, vh)) : 1.0;
 }
 	ALBEDO = dc;
 	ROUGHNESS = tt_rough;
