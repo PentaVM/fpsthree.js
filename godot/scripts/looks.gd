@@ -13,20 +13,16 @@ static var _wet_skin: ShaderMaterial
 ## The shader for a thing of the first person's (held) or of the world's, one side of it drawn or both.
 static func _shader(held: bool, both: bool) -> Shader:
 	if both:
-		return OwnLight.lit(load("res://shaders/gear_both.gdshader" if held else "res://shaders/worn_both.gdshader"))
-	return OwnLight.lit(GEAR if held else WORN)
+		return load("res://shaders/gear_both.gdshader" if held else "res://shaders/worn_both.gdshader")
+	return GEAR if held else WORN
 
 static func _gear(m: BaseMaterial3D, camo: bool, held: bool, cloth: bool) -> Material:
-	var key := "%d|%s|%s|%s|%s" % [m.get_instance_id(), camo, held, cloth, OwnLight.on]
+	var key := "%d|%s|%s|%s" % [m.get_instance_id(), camo, held, cloth]
 	if _made.has(key):
 		return _made[key]
 	var name := m.resource_name
-	var clear := m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or name.begins_with("Glass")
-	if clear and not OwnLight.on:
+	if m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or name.begins_with("Glass"):
 		var g := m.duplicate() as BaseMaterial3D
-		for t: String in Near.PLAIN:
-			if m.get(t) is PlaceholderTexture2D:
-				Skins.put(g, t, m.get(t))
 		g.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 		if name.begins_with("Glass"):
 			g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
@@ -42,22 +38,19 @@ static func _gear(m: BaseMaterial3D, camo: bool, held: bool, cloth: bool) -> Mat
 		_made[key] = g
 		return g
 	var s := ShaderMaterial.new()
-	s.shader = OwnLight.lit(load("res://shaders/gear_clear.gdshader" if held else "res://shaders/worn_clear.gdshader")) if clear else _shader(held, m.cull_mode == BaseMaterial3D.CULL_DISABLED)
+	s.shader = _shader(held, m.cull_mode == BaseMaterial3D.CULL_DISABLED)
 	s.resource_name = name
 	s.set_shader_parameter("albedo", m.albedo_color)
 	if m.albedo_texture:
-		Skins.put(s, "albedo_tex", m.albedo_texture)
+		s.set_shader_parameter("albedo_tex", m.albedo_texture)
 	s.set_shader_parameter("metallic", m.metallic)
 	s.set_shader_parameter("roughness", m.roughness)
-	if name.begins_with("Glass"):
-		s.set_shader_parameter("albedo", Color(m.albedo_color, minf(m.albedo_color.a, 0.22)))
-		s.set_shader_parameter("roughness", 0.04)
 	var orm: Texture2D = m.roughness_texture if m.roughness_texture else m.metallic_texture
 	if orm:
-		Skins.put(s, "orm_tex", orm)
+		s.set_shader_parameter("orm_tex", orm)
 		s.set_shader_parameter("has_ao", m.ao_enabled and m.ao_texture == orm)
 	if m.normal_enabled and m.normal_texture:
-		Skins.put(s, "normal_tex", m.normal_texture)
+		s.set_shader_parameter("normal_tex", m.normal_texture)
 		s.set_shader_parameter("has_normal", true)
 	if m.emission_enabled:
 		s.set_shader_parameter("emission", Vector3(m.emission.r, m.emission.g, m.emission.b) * m.emission_energy_multiplier)
@@ -86,10 +79,7 @@ static func _swap(mi: MeshInstance3D, camo: bool, held: bool, cloth: bool) -> vo
 	for i in mi.mesh.get_surface_count():
 		var m := mi.get_active_material(i) as BaseMaterial3D
 		if m:
-			var g := _gear(m, camo, held, cloth)
-			mi.set_surface_override_material(i, g)
-			Skins.worn(g, mi)
-	OwnLight.mine(mi)
+			mi.set_surface_override_material(i, _gear(m, camo, held, cloth))
 
 static func gun(mi: MeshInstance3D, camo := false, held := false) -> void:
 	_swap(mi, camo, held, false)

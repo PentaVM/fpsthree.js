@@ -151,14 +151,6 @@ func _give_back(dt: float) -> void:
 	_back.global_position = at
 	_back.set_meta("cut", Vector4(-n.x, -n.y, -n.z, -n.dot(at)))
 
-## (said again, the engine looks anew at all that it lights)
-var on_held := true # whether it falls on his gun and hands too
-func _only(mask: int) -> void:
-	on_held = mask == EVERYTHING
-	mask = OwnLight.falls(mask)
-	if _light.light_cull_mask != mask:
-		_light.light_cull_mask = mask
-
 func _shine(dt: float) -> void:
 	if trial:
 		var c := player.cam.global_transform
@@ -187,11 +179,11 @@ func _shine(dt: float) -> void:
 			_light.global_transform = Transform3D(player.hero.rifle.global_basis.orthonormalized(), e + Vector3(0, 0.12, 0) - player.hero.rifle.global_basis.z.normalized() * 0.22)
 		else: # (it follows the head a little behind)
 			var at0 := h * Vector3(0.1, 0.1, 0.0)
-			_worn = _worn.slerp(h.basis.get_rotation_quaternion(), 1.0 - exp(-dt * 16.0)) if not on_held else h.basis.get_rotation_quaternion()
+			_worn = _worn.slerp(h.basis.get_rotation_quaternion(), 1.0 - exp(-dt * 16.0)) if _light.light_cull_mask != EVERYTHING else h.basis.get_rotation_quaternion()
 			_light.global_transform = Transform3D(Basis(_worn), at0)
-		_only(EVERYTHING & ~ViewModel.VM_LAYERS) # (not on his own gun and hands, right under it)
+		_light.light_cull_mask = 0x1FFFFF & ~ViewModel.VM_LAYERS # (not on his own gun and hands, right under it)
 		return
-	_only(EVERYTHING)
+	_light.light_cull_mask = EVERYTHING
 	if from == null or not third and not vm.visible:
 		k = ""
 	_light.visible = k == "light" or k == "both"

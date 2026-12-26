@@ -13,7 +13,6 @@ const SPARE := 192.0 # megabytes of larger ones than are needed that are kept: h
                      # each was read again, two thousand times in three minutes (those longest not needed go first)
 const EVERY := 0.2 # seconds from one look around to the next
 const AT_ONCE := 3 # on their way, while playing
-const AT_ONCE_MB := 24.0 # put together by the card in one image
 const NEARER := 0.25 # (metres: what is touched is no nearer than that to the eye)
 
 static var I: Near
@@ -37,6 +36,7 @@ var _asked := {} # those to come -> how many times smaller
 var _going := {} # those being read -> the task
 var _come := {} # those read -> [the picture, how many times smaller]
 var _lock := Mutex.new()
+static var _one := Mutex.new()
 var _task := -1
 var _need := PackedFloat32Array() # what the last look found: texels needed soon, and to keep, one after the other
 var _t := 0.0
@@ -111,7 +111,10 @@ func _take(m: Material, by: Dictionary) -> void:
 
 ## The file with all of it, of a picture whose name now means the small one ("~": tools/near.py).
 static func _whole(path: String) -> String:
-	var f := Strips.file_of(path)
+	var c := ConfigFile.new()
+	if c.load(path + ".import") != OK:
+		return ""
+	var f: String = c.get_value("remap", "path", "")
 	if not f.ends_with("~.ctex"):
 		return ""
 	f = f.trim_suffix("~.ctex") + ".ctex"
@@ -293,17 +296,10 @@ func _take_in() -> void:
 	var got := _come
 	_come = {}
 	_lock.unlock()
-	var moved := 0.0
 	for i: int in got:
-		if moved > 0.0 and moved + Strips.weight(got[i][0]) > AT_ONCE_MB and _frames > 0: # (the rest, with the next image)
-			_lock.lock()
-			_come[i] = got[i]
-			_lock.unlock()
-			continue
-		moved += Strips.weight(got[i][0])
 		WorkerThreadPool.wait_for_task_completion(_going[i])
 		_going.erase(i)
-		var t := Strips.join(got[i][0])
+		var t: Texture2D = got[i][0]
 		if t == null:
 			push_warning("not to be read: " + _file[i])
 			_file[i] = ""
@@ -315,12 +311,72 @@ func _take_in() -> void:
 
 func _read(i: int, file: String, cut: int) -> void:
 	var from := Time.get_ticks_usec()
-	var p := Strips.read(file, cut)
-	if Audit.on and p:
-		Audit.note("Texturas leídas otra vez mientras se juega", Audit._bare(file), (Time.get_ticks_usec() - from) / 1000.0, p["size"].x * p["size"].y * 4.0 / 3.0 / 1048576.0)
+	var t := smaller(file, cut)
+	if Audit.on and t:
+		Audit.note("Texturas leídas otra vez mientras se juega", Audit._bare(file), (Time.get_ticks_usec() - from) / 1000.0, t.get_width() * t.get_height() * 4.0 / 3.0 / 1048576.0)
 	_lock.lock()
-	_come[i] = [p, cut]
+	_come[i] = [t, cut]
 	_lock.unlock()
+
+## A picture of 1/cut of the size of that in a .ctex, from the copies of it that the file has: only they are read.
+static func smaller(file: String, cut: int) -> Texture2D:
+	var f := FileAccess.open(file, FileAccess.READ)
+	if f == null or f.get_length() < 140:
+		return null
+	var h := f.get_buffer(140) # (the engine's own 56, four of how it is kept, the KTX2 file's 80)
+	if h.decode_u32(36) != 3 or h.slice(60, 72) != PackedByteArray([0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]):
+		return null
+	var K := 60 # (where the KTX2 file begins)
+	var all := h.decode_u32(K + 40)
+	var skip := 0
+	while 1 << skip < cut:
+		skip += 1
+	var n := all - skip
+	if n < 1:
+		return null
+	var index := f.get_buffer(all * 24)
+	var say := h.decode_u32(K + 48)
+	var say_n := h.decode_u32(K + 52)
+	f.seek(K + say)
+	var about := f.get_buffer(say_n)
+	var size := Vector2i(maxi(1, h.decode_u32(K + 20) >> skip), maxi(1, h.decode_u32(K + 24) >> skip))
+	# what goes before it in a PortableCompressedTexture2D: kept as Basis Universal, its format, its copies, its size
+	var out := PackedByteArray()
+	out.resize(20)
+	out.encode_u16(0, PortableCompressedTexture2D.COMPRESSION_MODE_BASIS_UNIVERSAL)
+	out.encode_u32(4, h.decode_u32(48))
+	out.encode_u32(8, n)
+	out.encode_u32(12, size.x)
+	out.encode_u32(16, size.y)
+	out.append_array(h.slice(56, 140))
+	var O := 24 # (where the KTX2 file begins now)
+	out.encode_u32(O + 20, size.x)
+	out.encode_u32(O + 24, size.y)
+	out.encode_u32(O + 40, n)
+	out.encode_u32(O + 48, 80 + n * 24)
+	out.encode_u32(O + 52, say_n)
+	out.encode_u32(O + 56, 0) # (of what is said of it in words, nothing)
+	out.encode_u32(O + 60, 0)
+	out.append_array(index.slice(skip * 24))
+	out.append_array(about)
+	for i in range(n - 1, -1, -1): # (the smallest first, as they are in the file)
+		var at := index.decode_u64((i + skip) * 24)
+		var long := index.decode_u64((i + skip) * 24 + 8)
+		out.encode_u64(O + 80 + i * 24, out.size() - O)
+		f.seek(K + at)
+		var b := f.get_buffer(long)
+		if b.size() != long:
+			return null
+		out.append_array(b)
+	var t := PortableCompressedTexture2D.new()
+	# (the largest one after another: each thread that sends one keeps for good the room it took to send it)
+	var big := maxi(size.x, size.y) > 2048
+	if big:
+		_one.lock()
+	t.set("_data", out)
+	if big:
+		_one.unlock()
+	return t if t.get_width() == size.x else null
 
 ## The rooms' mirrors have been drawn: from now on, what he sees.
 func begin() -> void:

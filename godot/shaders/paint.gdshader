@@ -6,7 +6,6 @@ shader_type spatial;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
-#include "res://shaders/map/lamps.gdshaderinc"
 #include "res://shaders/skylight.gdshaderinc"
 uniform vec3 color : source_color = vec3(0.5);
 uniform float rough = 0.5;
@@ -64,10 +63,7 @@ void fragment() {
 	vec3 gn = textureLod(g_lean, p * 5.625, 0.0).rgb * 2.0 - 1.0;
 	NORMAL = normalize(NORMAL - (VIEW_MATRIX * MODEL_MATRIX * vec4(gn * (0.10 + 0.25 * rust + 0.2 * wood), 0.0)).xyz);
 	AO = v_open;
-	AO_LIGHT_AFFECT = 0.0;
 	SKYLIGHT
-	ROOMS
-	LAMPS
 	SPARKS
 	HAZE
 }

@@ -5,13 +5,9 @@
 #include "res://shaders/day.gdshaderinc"
 global uniform float g_wet;
 global uniform float g_pre;
-#ifndef SHADE // (what only throws a shadow must not hold the picture of them)
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
-#define BURLEY
-#include "res://shaders/map/lamps.gdshaderinc"
 #include "res://shaders/skylight.gdshaderinc"
-#endif
 uniform sampler2D poses : filter_linear, repeat_disable;
 uniform sampler2D live : filter_nearest, repeat_disable;
 uniform sampler2DArray skins : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -138,23 +134,13 @@ void vertex() {
 	}
 	VERTEX = o;
 	float side = dot(cross(NORMAL, TANGENT), BINORMAL) < 0.0 ? -1.0 : 1.0;
-#ifndef SHADE
 	NORMAL = normalize(n);
 	TANGENT = normalize(t);
 	BINORMAL = cross(NORMAL, TANGENT) * side;
 	vec3 wn = normalize(mat3(MODEL_MATRIX) * NORMAL);
 	v_up = wn.y;
 	v_open = IN_SHADOW_PASS ? 1.0 : tt_open((MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz, wn);
-#endif
 }
-#ifdef SHADE
-void fragment() {
-#ifdef HAIR
-	ALPHA = texture(skins, vec3(UV, v_kind.x)).a;
-	ALPHA_SCISSOR_THRESHOLD = 0.42;
-#endif
-}
-#else
 
 // a wound of his: how far inside it a point lies (1 its lip), and what ran out of it
 void hurt(vec4 w, float n, float run, inout float hole, inout float lip, inout float blood) {
@@ -241,9 +227,6 @@ void fragment() {
 	AO = v_open * ao;
 	AO_LIGHT_AFFECT = 0.25 * (1.0 - g_day.w);
 	SKYLIGHT
-	ROOMS
-	LAMPS
 	SPARKS
 	HAZE
 }
-#endif

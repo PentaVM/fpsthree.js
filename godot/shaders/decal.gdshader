@@ -10,7 +10,6 @@ render_mode depth_draw_never, cull_back, skip_vertex_transform; // (in the shade
 #include "res://shaders/spark.gdshaderinc"
 #include "res://shaders/skylight.gdshaderinc"
 #include "res://shaders/six.gdshaderinc"
-#include "res://shaders/map/lamps.gdshaderinc"
 // (what goes from its corners to its pixels is packed: a phone's card takes few such things from one shader, and
 // where they are too many the engine draws a plain white square: tools/limits.py)
 varying flat vec4 cust; // kind, seed, time it was made; its own x axis (before the eye) in the three that are left over
@@ -177,6 +176,5 @@ void fragment() {
 	AO *= s4.w;
 	SPECULAR *= 1.0 - 0.75 * g_day.w; // (what it would mirror by day is the stacks round it, not the bare sky)
 	SKYLIGHT
-	ROOMS
 	SPARKS
 }

@@ -39,7 +39,7 @@ func _ready() -> void:
 ## A grenade's model, as tall as it is, about its middle.
 static func model(kind: String) -> Node3D:
 	if not _proto.has(kind):
-		var inner: Node3D = Skins.model("res://assets/%s.glb" % kind).instantiate()
+		var inner: Node3D = load("res://assets/%s.glb" % kind).instantiate()
 		var g := Node3D.new()
 		var h := Node3D.new()
 		g.add_child(h)
@@ -73,9 +73,7 @@ func throw(kind: String, p: Vector3, v: Vector3) -> void:
 	cy.height = k["height"]
 	cs.shape = cy
 	rb.add_child(cs)
-	var seen := model(kind)
-	OwnLight.casts(seen)
-	rb.add_child(seen)
+	rb.add_child(model(kind))
 	add_child(rb)
 	rb.global_position = p
 	rb.linear_velocity = v

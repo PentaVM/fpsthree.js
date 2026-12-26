@@ -14,7 +14,7 @@ var _neck := 0
 
 func setup(h: Hero) -> void:
 	hero = h
-	model = Skins.model("res://assets/character.glb").instantiate()
+	model = load("res://assets/character.glb").instantiate()
 	var w := Node3D.new()
 	w.rotation.y = PI
 	w.scale = Vector3.ONE * Hero.SCALE

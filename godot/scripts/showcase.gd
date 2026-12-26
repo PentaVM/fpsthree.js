@@ -21,6 +21,7 @@ func _init(unit: float) -> void:
 	stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	_vp = SubViewport.new()
+	_vp.add_to_group(Eye.PICTURES)
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
 	_vp.msaa_3d = Viewport.MSAA_4X
@@ -64,7 +65,6 @@ func _init(unit: float) -> void:
 	_cam = Camera3D.new()
 	_cam.fov = 24.0
 	_cam.near = 0.02
-	_cam.cull_mask &= ~(1 << 11) # (another place than the one played in: shaders/map/lamps.gdshaderinc)
 	_vp.add_child(_cam)
 	texture = _vp.get_texture()
 

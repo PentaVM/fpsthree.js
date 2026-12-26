@@ -6,8 +6,6 @@ global uniform float g_wet;
 global uniform float g_pre;
 #include "res://shaders/haze.gdshaderinc"
 #include "res://shaders/spark.gdshaderinc"
-#define BURLEY
-#include "res://shaders/map/lamps.gdshaderinc"
 #include "res://shaders/skylight.gdshaderinc"
 uniform float studio = 0.0;   // on the arsenal's turntable: a light of its own
 global uniform float g_camo;
@@ -127,19 +125,13 @@ void fragment() {
 	nm.xy = nm.xy * 2.0 - 1.0;
 	NORMAL = normalize(TANGENT * nm.x + BINORMAL * nm.y + n * sqrt(max(0.0, 1.0 - dot(nm.xy, nm.xy))));
 	ALBEDO = col;
-#ifdef CLEAR
-	ALPHA = t.a;
-#endif
 	METALLIC = metal;
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
 	SPECULAR = mix(0.5, 0.2, g_day.w * (1.0 - g_wet)); // (a dry, dull finish under the sun)
 	AO = v_open;
-	AO_LIGHT_AFFECT = 0.0;
 	if (has_ao) { AO = orm.r * v_open; AO_LIGHT_AFFECT = 0.3 * (1.0 - g_day.w); }
 	EMISSION = (emission + col * fill * (0.35 + 0.65 * clamp(dot(NORMAL, VIEW), 0.0, 1.0))) * mix(g_pre, 1.0, studio);
 	if (studio < 0.5) { SKYLIGHT }
-	ROOMS
-	LAMPS
 	SPARKS
 	if (studio < 0.5) { HAZE } else { FOG = vec4(0.0); }
 }

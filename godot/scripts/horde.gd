@@ -28,14 +28,12 @@ class Cap:
 class Kind:
 	var body: CrowdBody
 	var mats: Array[ShaderMaterial] = []
-	var shades: Array[ShaderMaterial] = [] # (of their shadows, where they are apart: dress)
 	var caps: Array[Cap] = []
 	var data: PackedByteArray
 	var wide := 0
 
 static var I: Horde
 static var kinds := {}
-static var _on := false
 static var _skins: TextureLayered
 static var _reliefs: TextureLayered
 var _img: Image
@@ -50,11 +48,8 @@ func _ready() -> void:
 	_rows.resize(ROWS)
 	_img = Image.create_empty(COLS, ROWS, false, Image.FORMAT_RGBAF)
 	_tex = ImageTexture.create_from_image(_img)
-	if _on != OwnLight.on: # (another kind of place: they are lit another way)
-		_on = OwnLight.on
-		kinds.clear()
 	for k: Kind in kinds.values():
-		for m in k.mats + k.shades:
+		for m in k.mats:
 			m.set_shader_parameter("live", _tex)
 
 static func has(name: String) -> bool:
@@ -64,8 +59,8 @@ func kind(name: String) -> Kind:
 	if kinds.has(name):
 		return kinds[name]
 	if _skins == null:
-		_skins = Strips.layers("res://crowd/albedo.webp")
-		_reliefs = Strips.layers("res://crowd/normal.webp")
+		_skins = load("res://crowd/albedo.webp")
+		_reliefs = load("res://crowd/normal.webp")
 	var k := Kind.new()
 	k.body = load("res://crowd/%s.res" % name)
 	k.data = k.body.poses.get_data()
@@ -74,7 +69,7 @@ func kind(name: String) -> Kind:
 	var R := k.body.rest
 	for s in k.body.mesh.get_surface_count():
 		var m := ShaderMaterial.new()
-		m.shader = OwnLight.lit(load("res://shaders/crowd_hair.gdshader") if k.body.mesh.surface_get_name(s) == "hair" else load("res://shaders/crowd.gdshader"))
+		m.shader = load("res://shaders/crowd_hair.gdshader") if k.body.mesh.surface_get_name(s) == "hair" else load("res://shaders/crowd.gdshader")
 		m.set_shader_parameter("poses", poses)
 		m.set_shader_parameter("live", _tex)
 		m.set_shader_parameter("skins", _skins)
@@ -87,10 +82,6 @@ func kind(name: String) -> Kind:
 			c[q[3]] = Vector4(q[0].x, q[0].y, q[0].z, q[2])
 		m.set_shader_parameter("cuts", c)
 		k.mats.append(m)
-		if OwnLight.on:
-			var d := m.duplicate() as ShaderMaterial
-			d.shader = load("res://shaders/crowd_hair_shade.gdshader" if k.body.mesh.surface_get_name(s) == "hair" else "res://shaders/crowd_shade.gdshader")
-			k.shades.append(d)
 	var fat := 1.35 if name == "fat" else 1.0
 	var up := k.body.tall
 	_cap(k, "head", HEAD, R[HEAD] + Vector3(0, 0.055, 0.02), R[HEAD] + Vector3(0, maxf(up - R[HEAD].y - 0.105, 0.07), 0.015), 0.098, 0.0, 1)
@@ -110,35 +101,6 @@ func kind(name: String) -> Kind:
 		_cap(k, "foot", l + 2, R[l + 2] + Vector3(0, -0.03, 0), R[l + 3], 0.045, sd, 7 + s * 2)
 	kinds[name] = k
 	return k
-
-## What one of them wears, and the line that says what he does. Where things light themselves his shadow is another mesh
-## of the same, that casts it and is not seen.
-static func dress(mi: MeshInstance3D, k: Kind, row: int) -> void:
-	mi.mesh = k.body.mesh
-	for i in k.mats.size():
-		mi.set_surface_override_material(i, k.mats[i])
-	mi.set_instance_shader_parameter("row", row)
-	if k.shades.is_empty():
-		return
-	OwnLight.mine(mi)
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var s := mi.get_node_or_null("Shade") as MeshInstance3D
-	if s == null:
-		s = MeshInstance3D.new()
-		s.name = "Shade"
-		s.layers = mi.layers
-		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
-		s.custom_aabb = mi.custom_aabb
-		mi.add_child(s)
-	s.mesh = k.body.mesh
-	for i in k.shades.size():
-		s.set_surface_override_material(i, k.shades[i])
-	s.set_instance_shader_parameter("row", row)
-
-static func room(mi: MeshInstance3D, box: AABB) -> void:
-	mi.custom_aabb = box
-	if mi.has_node("Shade"):
-		(mi.get_node("Shade") as MeshInstance3D).custom_aabb = box
 
 func _cap(k: Kind, zone: String, bone: int, a: Vector3, b: Vector3, r: float, side: float, cut := 0) -> void:
 	var c := Cap.new()

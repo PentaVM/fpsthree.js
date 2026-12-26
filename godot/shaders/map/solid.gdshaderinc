@@ -1,10 +1,4 @@
 #include "res://shaders/map/map.gdshaderinc"
-#ifdef FIRST
-void fragment() {
-	if (thick(t_b, UV, texture(t_b, UV).a) < 0.5) discard; // (its thin edge does not hide what is behind it: it is laid over that)
-	ALBEDO = vec3(0.0);
-}
-#else
 #ifdef FLAT
 uniform float flat_rough = 0.8;
 uniform float flat_metal = 0.0;
@@ -58,17 +52,10 @@ void fragment() {
 	vec4 o = texture(t_o, UV);
 #endif
 #ifdef CUT
-#ifdef OWN
-	float all = thick(t_b, UV, b.a);
-	if (all < 0.3333) discard;
-	ALPHA = min((all - 0.3333) * 4.0 + 0.3333, 1.0); // (whole from where the first drawing hides what is behind)
-#else
 	ALPHA = thick(t_b, UV, b.a);
 	ALPHA_SCISSOR_THRESHOLD = 0.3333;
 #endif
-#endif
 	vec3 c = own(b.rgb, adj);
-	vec3 face = FACE;
 #ifdef FLAT
 	vec3 n = vec3(0.0, 0.0, 1.0);
 #else
@@ -104,7 +91,7 @@ void fragment() {
 #ifdef MOSS
 	{
 		vec2 u = (moss.w > 0.5 ? UV : v_at.xz) * moss.x;
-		float lie = TURNED(n, face).y;
+		float lie = (mat3(INV_VIEW_MATRIX) * normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z)).y;
 		float k = moss_painted > 0.5 ? 1.0 - COLOR.r : smoothstep(moss.y, moss.z, lie);
 		vec2 ux = dFdx(u), uy = dFdy(u);
 		if (k > 0.1) { // (below that its height never brings it out)
@@ -132,29 +119,31 @@ void fragment() {
 	m.y = mix(m.y, 0.04 + wet_k.x, w * 0.92);
 	n = mix(n, vec3(0.0, 0.0, 1.0), w * 0.9);
 #endif
-	vec3 from = vec3(0.0);
-	vec3 wn = TURNED(n, face);
-	c = clamp(c, 0.0, 1.0);
-	m.y = clamp(m.y, 0.04, 1.0);
+	ALBEDO = clamp(c, 0.0, 1.0);
+	AO = m.x;
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = clamp(m.y, 0.04, 1.0);
 #ifdef CLOTH
-	m.z = 0.0; // (never metal; and with one that is worked out, light through the leaf and all its own colour were lost)
+	METALLIC = 0.0; // (never metal; and with one that is worked out, light through the leaf and all its own colour were lost)
 #else
-	m.z = clamp(m.z, 0.0, 1.0);
+	METALLIC = clamp(m.z, 0.0, 1.0);
+#endif
+	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
+	vec3 face = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
+	NORMAL = nv;
+	vec3 from = vec3(0.0);
+	vec3 wn = mat3(INV_VIEW_MATRIX) * nv;
+	IRRADIANCE = LIT(wn, face, from);
+	vec3 off = shine(IRRADIANCE.rgb, from, wn, face, mat3(INV_VIEW_MATRIX) * VIEW, ROUGHNESS, mix(vec3(0.04), ALBEDO, METALLIC));
+	EMISSION = off;
+#ifdef CLOTH
+	BACKLIGHT = ALBEDO * 0.55;
 #endif
 #ifdef GLOW
 	// (held to what the lighter renderer's short numbers can carry: beyond it they turn to nothing, black)
 	vec3 e = texture(t_e, UV).rgb;
 	e = lit_sheet ? c * (e.r * glow_tint.rgb + e.g * glow_two.rgb) : e * glow_tint.rgb;
-	e = min(e * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
-#else
-	const vec3 e = vec3(0.0);
+	EMISSION = off + min(e * (min(glow * l_gain, 400.0) * v_room * g_pre), vec3(120.0));
 #endif
-	SHOWN(c, m, 0.5, wn, face, e, c * 0.55)
-#ifdef CLOTH
-#ifndef OWN
-	BACKLIGHT = ALBEDO * 0.55;
-#endif
-#endif
-	SPARKS_TOO
+	SPARKS
 }
-#endif

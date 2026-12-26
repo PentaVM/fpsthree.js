@@ -103,14 +103,12 @@ func prepare() -> void:
 	set_meta("leaves", null)
 	var done := {}
 	for g: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
-		OwnLight.mine(g)
 		var mi := g as MeshInstance3D
 		var me: Mesh = mi.mesh if mi else (g as MultiMeshInstance3D).multimesh.mesh
 		for i in me.get_surface_count():
 			var m := (mi.get_active_material(i) if mi else me.surface_get_material(i)) as ShaderMaterial
 			if m and not done.has(m):
 				done[m] = true
-				_twice(m)
 				m.set_shader_parameter("l_least", Vector3(dim.r, dim.g, dim.b))
 				if day:
 					m.set_shader_parameter("l_moon", day.get_meta("sun"))
@@ -120,47 +118,8 @@ func prepare() -> void:
 					m.set_shader_parameter("l_top", Vector3(kind["rooms"][0][4], kind["rooms"][1][4], kind["rooms"][2][4]))
 				for k: String in maps:
 					m.set_shader_parameter("l_" + k, maps[k])
-	for n in get_node("Still").get_children():
-		OwnLight.casts(n)
 	_shades()
 	_mirrors()
-
-## Leaves, wire and cloth are drawn twice where they light themselves: how near they are, by their one picture alone, and
-## then their light, of the nearest of them only (shaders/map/map.gdshaderinc).
-static var _first := {} # their shader -> that of how near
-func _twice(m: ShaderMaterial) -> void:
-	if not OwnLight.on or not m.shader.code.contains("#define CUT") or m.next_pass:
-		return
-	if not _first.has(m.shader.code):
-		var s := Shader.new()
-		s.code = m.shader.code.replace("#define CUT", "#define CUT\n#define FIRST")
-		_first[m.shader.code] = s
-	var f := ShaderMaterial.new()
-	f.shader = _first[m.shader.code]
-	f.set_shader_parameter("t_b", m.get_shader_parameter("t_b"))
-	f.render_priority = 10 # (after what is solid, that hides them)
-	m.next_pass = f
-	m.render_priority = -100 # (and before all else that is seen through)
-
-## Back to the engine's light, all of them (scripts/own_light.gd).
-func engine_lit() -> void:
-	var to := {}
-	for n in find_children("*", "GeometryInstance3D", true, false):
-		var mi := n as MeshInstance3D
-		if (n as GeometryInstance3D).layers & OwnLight.MINE:
-			(n as GeometryInstance3D).layers = (n as GeometryInstance3D).layers & ~OwnLight.MINE | 1
-		var me: Mesh = mi.mesh if mi else ((n as MultiMeshInstance3D).multimesh.mesh if n is MultiMeshInstance3D else null)
-		for i in me.get_surface_count() if me else 0:
-			var m := (mi.get_active_material(i) if mi else me.surface_get_material(i)) as ShaderMaterial
-			if m == null or not m.shader.code.contains("shaders/map/") or m.shader.code.contains("ENGINE_LIT"):
-				continue
-			var c := m.shader.code
-			if not to.has(c):
-				to[c] = Shader.new()
-				to[c].code = c.replace("shader_type spatial;", "shader_type spatial;\n#define ENGINE_LIT")
-			m.next_pass = null
-			m.render_priority = 0
-			m.shader = to[c]
 
 ## By day: the light that what moves takes from the air, that of the plants, and that of the doors (as bake_map.gd has it).
 func _dawn(day: Resource) -> void:
@@ -229,9 +188,8 @@ func _shades() -> void:
 		return
 	for g: GeometryInstance3D in get_node("Shades").get_children():
 		_cast.append([g, g.global_transform * g.get_aabb(), SHADES, true])
-	for n: GeometryInstance3D in get_node("Still").get_children():
-		var g: GeometryInstance3D = n.get_node("Shade") if n.has_node("Shade") else n
-		if g != n or g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
+	for g: GeometryInstance3D in get_node("Still").get_children():
+		if g.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON:
 			_cast.append([g, g.global_transform * g.get_aabb(), LEAVES, true])
 
 ## By day whoever moves stands in the way of a sun that is baked: the eight nearest, told to the ground.
@@ -279,7 +237,7 @@ func _process(_dt: float) -> void:
 		if near == c[3]:
 			continue
 		c[3] = near
-		if (c[0] as GeometryInstance3D).cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY:
+		if c[2] == SHADES:
 			(c[0] as Node3D).visible = near
 		else:
 			(c[0] as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -319,8 +277,6 @@ func reflect(eye: SubViewport, beam: Node3D, frame: Callable) -> void:
 func _mirrors() -> void:
 	if OS.get_cmdline_user_args().has("--noprobes"):
 		return
-	if OwnLight.rooms(self): # (drawn beforehand: tools/rooms.gd)
-		return
 	for m in get_meta("mirrors"):
 		var p := ReflectionProbe.new()
 		var at := Vector3(m["at"][0], m["at"][1], m["at"][2])
@@ -330,7 +286,7 @@ func _mirrors() -> void:
 		p.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
 		p.box_projection = true
 		p.update_mode = ReflectionProbe.UPDATE_ONCE
-		p.cull_mask = 1 | OwnLight.MINE
+		p.cull_mask = 1
 		p.blend_distance = 1.0
 		# (as wide as its room, as far as the walls let one see from there)
 		var lo := at
@@ -729,7 +685,7 @@ func plan(y: float) -> Array:
 	for q: int in _drawing.keys():
 		if WorkerThreadPool.is_task_completed(_drawing[q][0]):
 			WorkerThreadPool.wait_for_task_completion(_drawing[q][0])
-			_plans[q] = [_drawing[q][1][0], Vector4(box.position.x, box.position.z, ceili(box.size.x / PX) * PX, ceili(box.size.z / PX) * PX)]
+			_plans[q] = [ImageTexture.create_from_image(_drawing[q][1][0]), Vector4(box.position.x, box.position.z, ceili(box.size.x / PX) * PX, ceili(box.size.z / PX) * PX)]
 			_drawing.erase(q)
 	if _plans.has(k) and k != _band:
 		_band = k
@@ -801,4 +757,4 @@ func _plan(nm: NavigationMesh, y: float, out: Array) -> void:
 			if close:
 				img.set_pixel(i, j, Color8(196, 204, 196, 235) if by else Color8(120, 128, 124, 150))
 	img.generate_mipmaps()
-	out.append(ImageTexture.create_from_image(img)) # (sent to the card from here too: it was twenty thousandths of the game's)
+	out.append(img)

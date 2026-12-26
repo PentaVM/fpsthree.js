@@ -1055,7 +1055,10 @@ func piece(z: Zombie, cut: int, B: Array, had: int, d: Vector3, j: float) -> voi
 		horde.put_bone(row, b, inv * W * (B[b] as Transform3D))
 	var mi := MeshInstance3D.new()
 	mi.custom_aabb = AABB(Vector3.ONE * -0.75, Vector3.ONE * 1.5)
-	Horde.dress(mi, z.kind, row)
+	mi.mesh = z.kind.body.mesh
+	for s in mi.mesh.get_surface_count():
+		mi.set_surface_override_material(s, z.kind.mats[s])
+	mi.set_instance_shader_parameter("row", row)
 	rb.add_child(mi)
 	rb.linear_velocity = z.velocity + (d + Vector3(0, 0.7, 0) + Fx.rv(-0.3, 0.3)) * j * 0.6
 	rb.angular_velocity = Fx.rv(-9.0, 9.0)

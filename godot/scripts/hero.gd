@@ -60,7 +60,7 @@ var _plate: Node3D
 var loose: Node3D # the magazine in the left hand during a reload
 var nades := {}
 const MIRROR_LAYER := 1 << 10
-var layers_mask: int = (OwnLight.MINE if OwnLight.on else 1) | FILL_LAYER
+var layers_mask := 1 | FILL_LAYER
 var rifle: Node3D:
 	get:
 		return gun["holder"]
@@ -124,7 +124,7 @@ func _ready() -> void:
 	wrapper.rotation.y = PI # the model faces +z; the body faces -z
 	wrapper.scale = Vector3.ONE * SCALE
 	add_child(wrapper)
-	model = Skins.model("res://assets/character.glb").instantiate()
+	model = load("res://assets/character.glb").instantiate()
 	wrapper.add_child(model)
 	rig = Rig.new(model, wrapper, Rig.VALVE)
 	skel = rig.skel
@@ -160,7 +160,6 @@ func _ready() -> void:
 		g.visible = false
 		add_child(g)
 		nades[k] = g
-		OwnLight.casts(g)
 		_layer(g)
 	set_weapon("ar15")
 
@@ -196,14 +195,12 @@ func _gun_for(id: String) -> Dictionary:
 	parts["root"].position = off
 	add_child(holder)
 	holder.visible = false
-	Skins.belt(holder)
 	var kind: String = kit["kind"]
 	var flash := MuzzleFlash.new()
 	flash.power = MuzzleFlash.of(kit["def"])
 	parts["muzzle"].add_child(flash)
 	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "off": off}
 	_dress(g)
-	OwnLight.casts(parts["root"])
 	_layer(parts["root"])
 	guns[id] = g
 	_cast(holder)

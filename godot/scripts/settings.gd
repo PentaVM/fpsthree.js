@@ -147,11 +147,6 @@ static func place() -> String:
 	var p := _place()
 	return p if Packs.has(p) else "puerto"
 
-## One of them as it was kept, before any is read (boot.gd).
-static func kept_one(k: String) -> String:
-	var d: Variant = read_json(PATH)
-	return d[k] if d is Dictionary and d.get(k) is String else SPEC[k][0]
-
 static func _place() -> String:
 	if not again:
 		for a in OS.get_cmdline_user_args():

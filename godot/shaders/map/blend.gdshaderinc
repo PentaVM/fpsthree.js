@@ -28,8 +28,7 @@ vec2 by_world(vec3 n) {
 void fragment() {
 	vec4 o = texture(t_o, UV);
 	vec4 q = texture(t_mask, UV);
-	vec3 face = FACE;
-	vec2 w = by_world(face);
+	vec2 w = by_world(mat3(INV_VIEW_MATRIX) * NORMAL);
 	float g = grunge.z > 0.0 ? cut_at(q.g, grunge) : 0.0;
 	if (tri1.z > 0.0) {
 		float s = cut_at(texture(t_mask, w * tri1.z).b, tri1);
@@ -61,9 +60,17 @@ void fragment() {
 		c = mix(c, c * 0.35 + dirt_c.rgb * 0.65, s * 0.75);
 		m.y = mix(m.y, max(m.y, 0.85), s);
 	}
-	c = clamp(c, 0.0, 1.0);
-	m = vec3(pow(m.x, orm.x), clamp(m.y * orm.y, 0.06, 1.0), m.z);
+	ALBEDO = clamp(c, 0.0, 1.0);
+	AO = pow(m.x, orm.x);
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = clamp(m.y * orm.y, 0.06, 1.0);
+	METALLIC = m.z;
+	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
+	vec3 face = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
+	NORMAL = nv;
 	vec3 from = vec3(0.0);
-	vec3 wn = TURNED(n, face);
-	SHOWN(c, m, 0.5, wn, face, vec3(0.0), vec3(0.0))
+	vec3 wn = mat3(INV_VIEW_MATRIX) * nv;
+	IRRADIANCE = LIT(wn, face, from);
+	vec3 off = shine(IRRADIANCE.rgb, from, wn, face, mat3(INV_VIEW_MATRIX) * VIEW, ROUGHNESS, mix(vec3(0.04), ALBEDO, METALLIC));
+	EMISSION = off;
 }

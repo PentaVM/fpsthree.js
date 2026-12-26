@@ -91,7 +91,7 @@ func setup(h: Horde, m: Node, g: Node) -> void:
 	game = g
 	body = self
 	_mesh = MeshInstance3D.new()
-	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
+	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
 	add_child(_mesh)
 	visible = false
 	Floods.follow(self, 1.7, 0.9)
@@ -103,7 +103,10 @@ func activate(what: String, who: String, at: Vector3, face: float, level: int, h
 	type = what
 	spec = TYPES[what]
 	kind = horde.kind(who)
-	Horde.dress(_mesh, kind, row)
+	_mesh.mesh = kind.body.mesh
+	for i in _mesh.mesh.get_surface_count():
+		_mesh.set_surface_override_material(i, kind.mats[i])
+	_mesh.set_instance_shader_parameter("row", row)
 	size = randf_range(0.95, 1.05) if what != "boss" else 1.36
 	scale = Vector3.ONE * size
 	full = float(spec["hp"]) * (1.0 + 0.10 * (level - 1)) * float(Rules.now()["tough"])
@@ -154,7 +157,7 @@ func activate(what: String, who: String, at: Vector3, face: float, level: int, h
 		state = "walk"
 		_play(walk, 0.0, _pace)
 		_f = randf() * _clip[1]
-	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
+	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
 	visible = true
 	_put()
 	return true
@@ -607,7 +610,7 @@ func drop(point := Vector3.INF, j := Vector3.ZERO) -> void:
 		get_tree().physics_frame.connect(func() -> void:
 			if doll:
 				doll.hit(p, j), CONNECT_ONE_SHOT)
-	Horde.room(_mesh, AABB(Vector3(-1.6, -1.6, -1.6), Vector3(3.2, 3.2, 3.2)))
+	_mesh.custom_aabb = AABB(Vector3(-1.6, -1.6, -1.6), Vector3(3.2, 3.2, 3.2))
 	_fallen(0.0)
 
 func _fallen(dt: float) -> void:
@@ -655,7 +658,7 @@ func _get_up() -> void:
 	# (his hips stay where they are)
 	var c := global_basis * (Horde.pose(kind, 0, _line()) * R[0])
 	global_position = Vector3(hip.x - c.x, _floor, hip.z - c.z)
-	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
+	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
 	var inv := global_transform.affine_inverse()
 	_melt = W.map(func(t: Transform3D) -> Transform3D: return inv * t)
 	_melt_t = 0.0

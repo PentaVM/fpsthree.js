@@ -4,7 +4,6 @@ extends RefCounted
 ## double one for a kill, a thud by the damage taken, a long one at death.
 
 static var _until := 0
-static var _sent := PackedInt64Array() # (what the other thread was given: to be asked for once it is done)
 
 static func _buzz(ms: int, amp: float, prio := 0) -> void:
 	var k: float = Settings.v["vibration"]
@@ -15,12 +14,7 @@ static func _buzz(ms: int, amp: float, prio := 0) -> void:
 		return
 	_until = t + ms
 	if OS.has_feature("mobile"):
-		# (it goes out of the game to ask the telephone, and waits for it: a thousandth and a half at each round)
-		for i in range(_sent.size() - 1, -1, -1):
-			if WorkerThreadPool.is_task_completed(_sent[i]):
-				WorkerThreadPool.wait_for_task_completion(_sent[i])
-				_sent.remove_at(i)
-		_sent.append(WorkerThreadPool.add_task(Input.vibrate_handheld.bind(maxi(1, roundi(ms * (0.4 + 0.6 * k))), clampf(amp * (0.4 + 0.6 * k), 0.05, 1.0)), true, "buzz"))
+		Input.vibrate_handheld(maxi(1, roundi(ms * (0.4 + 0.6 * k))), clampf(amp * (0.4 + 0.6 * k), 0.05, 1.0))
 	for id in Input.get_connected_joypads():
 		Input.start_joy_vibration(id, amp * k * 0.7, amp * k * 0.5, ms / 1000.0 * 1.6)
 
