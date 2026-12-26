@@ -37,7 +37,7 @@ static func _let_go(r: RID) -> void:
 		RenderingServer.call_on_render_thread(rd.free_rid.bind(r))
 
 static func wanted() -> bool:
-	return RenderingServer.get_current_rendering_method() == "mobile" and RenderingServer.get_rendering_device() != null
+	return Trail.has("tiras") and RenderingServer.get_current_rendering_method() == "mobile" and RenderingServer.get_rendering_device() != null
 
 ## What the engine keeps of a picture of the project, where that is (its .import says).
 static func file_of(path: String) -> String:
@@ -185,6 +185,9 @@ static func _lay(p: Dictionary, on: RID, layer: int) -> void:
 
 ## A pile of pictures of the project (a .ctexarray), six at a time on all threads; as the engine loads it, if it cannot be.
 static func layers(path: String) -> Texture:
+	return Trail.during("tiras", _layers.bind(path))
+
+static func _layers(path: String) -> Texture:
 	var file := file_of(path) if wanted() else ""
 	var f := FileAccess.open(file, FileAccess.READ) if file != "" else null
 	if f == null or f.get_buffer(4) != "GSTL".to_ascii_buffer():

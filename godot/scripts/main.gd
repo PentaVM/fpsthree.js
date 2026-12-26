@@ -59,6 +59,8 @@ func _ready() -> void:
 	world = load(Site.file_of(place)).instantiate()
 	site = world as Site
 	OwnLight.begin(site)
+	if site and not OwnLight.on and RenderingServer.get_current_rendering_method() == "mobile": # (before any of it is made ready to be drawn)
+		site.engine_lit()
 	Fx.site = site
 	Phys.walls = Phys.HULL | Phys.DOOR if site else Phys.SOLID
 	add_child(world)

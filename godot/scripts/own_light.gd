@@ -27,7 +27,7 @@ var _booms := true
 var _told := {} # what the materials know, so as not to say it again
 
 static func wanted() -> bool:
-	return RenderingServer.get_current_rendering_method() == "mobile" and RenderingServer.get_rendering_device() != null
+	return Trail.has("luz") and RenderingServer.get_current_rendering_method() == "mobile" and RenderingServer.get_rendering_device() != null
 
 ## Before anything of the place is made: whether it is one whose things light themselves.
 static func begin(site: Site) -> void:

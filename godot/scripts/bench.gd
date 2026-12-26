@@ -261,6 +261,8 @@ func _write(r: Dictionary, all: PackedFloat32Array) -> void:
 		free = _said("/proc/meminfo", "MemAvailable")
 	l.append("Equipo: %s %s · %s × %d · RAM %d MB (libres %d)" % [OS.get_name(), OS.get_model_name(), OS.get_processor_name(), OS.get_processor_count(), int(has), int(free)])
 	l.append("Gráfica: %s · %s · %s" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version(), RenderingServer.get_current_rendering_method()])
+	if not Trail.out.is_empty():
+		l.append("Apartado en este equipo: %s · %s" % [", ".join(Trail.out), Trail.why])
 	l.append("Pantalla: %d×%d a %.0f Hz · ventana %d×%d · escena al %.0f %%" % [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y, r["hz"], get_window().size.x, get_window().size.y, 100.0 * main.eye.size.y / maxi(1, get_window().size.y)])
 	l.append("FPS: media %.1f · 1 %% peor %.1f · imagen %.2f ms (mitad %.2f, 95 %% %.2f, 99 %% %.2f, peor %.2f)" % [r["avg"], r["low"], r["ms"], at.call(0.5), at.call(0.95), at.call(0.99), at.call(1.0)])
 	l.append("Gráfica %.2f ms · procesador: dibujar %.2f, juego %.2f, física %.2f ms" % [r["gpu"], r["draw"], r["game"], r["physics"]])

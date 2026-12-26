@@ -18,6 +18,7 @@ var _still := 0 # frames since the last step
 var _undo := Callable()
 var _half := false
 var _told := false # (a check: say it all)
+var _noted := ""
 var _font: Font
 var _bold: Font
 
@@ -73,6 +74,11 @@ func _say(what: String, far: float) -> void:
 	_far = far
 	_still = 0
 	Audit.step(what)
+	if far >= 1.0:
+		Trail.done()
+	elif what != _noted:
+		_noted = what
+		Trail.at(what)
 	if _told:
 		print("boot %5d ms  %3d %%  %s" % [Time.get_ticks_msec() - _t0, roundi(far * 100.0), what])
 
@@ -80,6 +86,7 @@ func _run() -> void:
 	AudioServer.set_bus_mute(0, true) # (no rain to hear before there is one to see)
 	await _frame()
 	await _frame()
+	Trail.begin()
 	if Packs.bare(): # (an update alone, on a device that never had the whole game)
 		_ask_data()
 		return

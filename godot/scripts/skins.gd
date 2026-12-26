@@ -25,7 +25,7 @@ static func model(path: String) -> PackedScene:
 ## Stand-ins for the pictures of a model about to be loaded (to be kept until it is).
 static func stand(path: String) -> Array:
 	var held := []
-	if ResourceLoader.has_cached(path):
+	if not Trail.has("armas") or ResourceLoader.has_cached(path):
 		return held
 	for d in ResourceLoader.get_dependencies(path):
 		var p := d.get_slice("::", 2) if d.contains("::") else d
@@ -37,7 +37,7 @@ static func stand(path: String) -> Array:
 
 ## The name alone of a picture.
 static func named(path: String) -> Texture2D:
-	if ResourceLoader.has_cached(path):
+	if not Trail.has("armas") or ResourceLoader.has_cached(path):
 		return load(path)
 	var t := PlaceholderTexture2D.new()
 	t.take_over_path(path)
