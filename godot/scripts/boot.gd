@@ -30,7 +30,7 @@ func _ready() -> void:
 		if (x.begins_with("--shot") or x.begins_with("--test")) and not a.has("--boot") and not Settings.again: # (checks: straight in)
 			get_tree().change_scene_to_file.call_deferred("res://main.tscn")
 			return
-	Settings.pace(0)
+	Engine.max_fps = 0
 	_font = Hud._font("inter", 500)
 	_bold = Hud._font("archivo", 800)
 	_view = Control.new()

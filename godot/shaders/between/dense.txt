@@ -1,0 +1,22 @@
+// Each point's motion: of the four patches over it, each as much as the light it leads to is this point's.
+// a = the grid's size, how many patches. Out: xy from the earlier picture to the later one, zw back.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D one;
+layout(set = 0, binding = 1) uniform sampler2D two;
+layout(set = 0, binding = 2) uniform sampler2D patches;
+layout(set = 0, binding = 3, rgba16f) uniform restrict writeonly image2D into;
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(q, pc.a.xy))) return;
+	vec2 uv = (vec2(q) + 0.5) / vec2(pc.a.xy);
+	float l1 = texelFetch(one, q, 0).r, l2 = texelFetch(two, q, 0).r;
+	vec3 s1 = vec3(0.0), s2 = vec3(0.0);
+	for (int k = 0; k < 4; ++k) {
+		ivec2 p = clamp(q / 4 - ivec2(k & 1, k >> 1), ivec2(0), pc.a.zw - 1);
+		vec2 u = texelFetch(patches, p, 0).xy, v = texelFetch(patches, p + ivec2(pc.a.z, 0), 0).xy;
+		s1 += vec3(u, 1.0) / max(1.0, abs(textureLod(two, uv + u, 0.0).r - l1));
+		s2 += vec3(v, 1.0) / max(1.0, abs(textureLod(one, uv + v, 0.0).r - l2));
+	}
+	imageStore(into, q, vec4(s1.xy / s1.z, s2.xy / s2.z));
+}

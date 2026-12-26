@@ -1,0 +1,21 @@
+// Part of the pictures made between two drawn ones (scripts/between.gd).
+//
+// Derived from ZeroFG 1.3.0, "ReallyZero", its dense flow (shaders/df/*.comp)
+// https://github.com/ZeroFGLabs/ZeroFG   Copyright 2026 hy300leosquizz and the ZeroFG contributors
+// Used under the Apache License, Version 2.0 (licenses/ZeroFG-LICENSE.txt).
+// Changed for this game: written anew in five short passes for the engine's own RenderingDevice; motion kept in shares of
+// the picture and both ways in one texture; one invocation a patch instead of a group; the camera's turn told by the game
+// instead of searched for; no rule for what is written on the screen (it is drawn over the finished picture) and no search
+// for cuts (the game knows them); what is hidden on one side taken from the other; the smoothing of doubtful places left
+// to the finish (post.gdshader).
+layout(push_constant, std430) uniform Push {
+	ivec4 a;
+	vec4 b;
+	vec4 h[3]; // where a far point of the earlier picture lies in the later one, by the camera's turn alone (columns)
+	vec4 g[3]; // and the other way
+} pc;
+
+vec2 turned(int d, vec2 uv) {
+	vec3 q = d == 0 ? pc.h[0].xyz * uv.x + pc.h[1].xyz * uv.y + pc.h[2].xyz : pc.g[0].xyz * uv.x + pc.g[1].xyz * uv.y + pc.g[2].xyz;
+	return q.z > 0.05 ? q.xy / q.z : uv;
+}

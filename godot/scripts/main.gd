@@ -31,6 +31,7 @@ var assist: Assist
 var bench: Bench
 var eye: Eye # the picture of the world: the window itself only finishes it
 var _post_m: ShaderMaterial
+var between: Between # the pictures made between two drawn ones
 var _lens: SubViewport
 var _ran := 0.0
 var _plain := false # (lookdev)
@@ -497,6 +498,8 @@ func _govern(dt: float) -> void:
 	for v in [eye.get_viewport_rid(), get_viewport().get_viewport_rid()] + ([mirror.get_viewport_rid()] if mirror else []):
 		RenderingServer.viewport_set_measure_render_time(v, true)
 		card += RenderingServer.viewport_get_measured_render_time_gpu(v)
+	if between.on: # (what one drawn takes is shared by all that are shown for it)
+		card /= between.ways
 	var was: float = _gov.k
 	var k := was
 	if mean > goal * 1.07:
@@ -528,7 +531,12 @@ func _govern(dt: float) -> void:
 func _scale() -> void:
 	if not Settings.v["dynamicRes"]:
 		_gov.k = 1.0
-	eye.sized(Settings.v["resolution"] * _gov.k)
+	# (Snapdragon GSR brings it to the screen's size: from no fewer than 500 lines. By itself it goes down no further than
+	# six tenths, as it always did)
+	var lines := maxf(float(get_window().size.y), 1.0)
+	var k := maxf(Settings.v["resolution"] * Settings.v["gsr"], minf(Settings.v["resolution"], 500.0 / lines))
+	eye.texture_mipmap_bias = clampf(log(k) / log(2.0), -1.0, 0.0) # (its textures as fine as at the full size)
+	eye.sized(maxf(k * _gov.k, minf(k, maxf(0.6, 540.0 / lines))))
 	_post_m.set_shader_parameter("grown", eye.grown())
 
 var _scope_was := -1.0 # (what the finish has been told)
@@ -630,15 +638,17 @@ func apply(k: String) -> void:
 		weather.apply()
 	if all:
 		_gov.k = clampf(v["res"], 0.6, 1.0)
-	if all or k in ["resolution", "dynamicRes"]:
+	if all or k in ["resolution", "dynamicRes", "gsr"]:
 		_scale()
+	if all or k == "between":
+		between.choose(0 if args.has("shot") and not args.has("between") else int(v["between"]))
 	if all or k == "edges":
 		eye.msaa_3d = {4: Viewport.MSAA_4X, 2: Viewport.MSAA_2X}.get(v["edges"], Viewport.MSAA_DISABLED)
 	if all or k == "maxFps":
 		if args.has("fixed-fps"):
 			Engine.max_fps = 0
 		else:
-			Settings.pace(int(v["maxFps"]))
+			Engine.max_fps = int(v["maxFps"])
 	if all or k == "torchShadow":
 		game.beam.shades(v["torchShadow"])
 	if k == "wetMirror":
@@ -722,6 +732,9 @@ func _post() -> void:
 	add_child(_lens)
 	_post_m.set_shader_parameter("water", _lens.get_texture())
 	_post_m.set_shader_parameter("screen", eye.get_texture())
+	between = Between.new() # (after the eye, before those out of focus)
+	add_child(between)
+	between.setup(eye, _post_m)
 	eye.blurs(_post_m, self)
 	get_window().size_changed.connect(wet_lens)
 

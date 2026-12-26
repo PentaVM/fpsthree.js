@@ -19,6 +19,8 @@ uniform float scope = 0.0;
 uniform float scope_r = 1.0;
 uniform float bloom = 1.0;
 uniform bool grown = false; // the picture is drawn smaller than it is shown
+uniform bool made = false; // it is not one that was drawn, but made between two that were (scripts/between.gd)
+uniform sampler2D unsure : filter_linear, repeat_disable, hint_default_black; // and where that one is doubtful
 global uniform vec4 g_day;
 
 mediump float luma(vec3 c_) { mediump vec3 c = c_; return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -30,6 +32,59 @@ mediump vec3 see(vec2 uv) { return textureLod(screen, uv, 0.0).rgb; }
 mediump vec3 blur(vec2 uv, float lod) {
 	if (lod < 4.0) return mix(textureLod(soft0, uv, 0.0).rgb, textureLod(soft1, uv, 0.0).rgb, clamp(lod * 0.5 - 1.0, 0.0, 1.0));
 	return mix(textureLod(soft1, uv, 0.0).rgb, textureLod(soft2, uv, 0.0).rgb, clamp(lod * 0.5 - 2.0, 0.0, 1.0));
+}
+
+// ---- Snapdragon Game Super Resolution 1 (sgsr/v1/include/glsl/sgsr1_shader_mobile_edge_direction.frag)
+// https://github.com/SnapdragonGameStudios/snapdragon-gsr
+// Copyright (c) 2025, Qualcomm Innovation Center, Inc. All rights reserved. SPDX-License-Identifier: BSD-3-Clause
+// (licenses/Snapdragon-GSR-LICENSE.txt). Written here in the engine's language, with the edge's direction, the sharpness
+// as chosen in the menu, and what is too small for half a number held.
+mediump vec2 gsr_tap(vec2 d_, float c_, vec3 edge_) {
+	mediump vec2 d = d_;
+	mediump float c = c_;
+	mediump vec3 edge = edge_;
+	mediump float across = d.x * edge.z + d.y * edge.y;
+	mediump float x = dot(d, d) + across * across * (clamp(c * c * edge.x, 0.0, 1.0) * 0.7 - 1.0);
+	mediump float wa = x - 4.0, wb = x * wa - wa;
+	mediump float k = wb * wa * wa;
+	return vec2(k, k * c);
+}
+
+mediump vec3 gsr(vec2 uv, vec2 size, vec2 px) {
+	mediump vec3 col = textureLod(screen, uv, 0.0).rgb;
+	vec2 at = uv * size + vec2(-0.5, 0.5), whole = floor(at), from = whole * px;
+	mediump vec2 pl = at - whole;
+	mediump vec4 l = textureGather(screen, from, 1);
+	if (abs(l.z - l.y) + abs(col.g - l.y) + abs(col.g - l.z) <= 8.0 / 255.0)
+		return col;
+	from.x += px.x;
+	mediump vec4 r = textureGather(screen, from + vec2(px.x, 0.0), 1);
+	mediump vec4 ud = vec4(textureGather(screen, from - vec2(0.0, px.y), 1).wz, textureGather(screen, from + vec2(0.0, px.y), 1).yx);
+	mediump float mean = (l.y + l.z + r.x + r.w) * 0.25;
+	l -= mean;
+	r -= mean;
+	ud -= mean;
+	mediump float here = col.g - mean;
+	mediump float sum = dot(abs(l) + abs(r) + abs(ud), vec4(1.0));
+	mediump float inv = min(10.14185 / sum, 250.0);
+	mediump float a = r.x - l.z, b = r.w - l.y;
+	vec2 way = vec2(a + b, a - b);
+	mediump vec3 edge = vec3(inv * inv, way * inversesqrt(dot(way, way) + 3.07574e-05));
+	mediump vec2 y = gsr_tap(pl + vec2(0.0, 1.0), ud.x, edge);
+	y += gsr_tap(pl + vec2(-1.0, 1.0), ud.y, edge);
+	y += gsr_tap(pl + vec2(-1.0, -2.0), ud.z, edge);
+	y += gsr_tap(pl + vec2(0.0, -2.0), ud.w, edge);
+	y += gsr_tap(pl + vec2(1.0, -1.0), l.x, edge);
+	y += gsr_tap(pl + vec2(0.0, -1.0), l.y, edge);
+	y += gsr_tap(pl, l.z, edge);
+	y += gsr_tap(pl + vec2(1.0, 0.0), l.w, edge);
+	y += gsr_tap(pl + vec2(-1.0, -1.0), r.x, edge);
+	y += gsr_tap(pl + vec2(-2.0, -1.0), r.y, edge);
+	y += gsr_tap(pl + vec2(-2.0, 0.0), r.z, edge);
+	y += gsr_tap(pl + vec2(-1.0, 0.0), r.w, edge);
+	mediump float most = max(max(l.y, l.z), max(r.x, r.w)), least = min(min(l.y, l.z), min(r.x, r.w));
+	mediump float more = clamp((1.0 + clamp(sharpen, 0.0, 1.0)) * y.y / y.x, least, most) - here;
+	return clamp(col + clamp(more, -23.0 / 255.0, 23.0 / 255.0), 0.0, 1.0);
 }
 
 void fragment() {
@@ -56,22 +111,10 @@ void fragment() {
 	// the glass spreads the colours a little toward the edges
 	vec2 ca = (uv - 0.5) * 0.0022 * r2;
 	mediump vec3 col;
-	if (grown) { // drawn smaller than it is shown: Catmull and Rom's curve through sixteen of its points, in five readings
-		vec2 at = uv / px, mid = floor(at - 0.5) + 0.5, f = at - mid;
-		vec2 w0 = f * (f * (1.0 - 0.5 * f) - 0.5), w2 = f * (0.5 + f * (2.0 - 1.5 * f)), w3 = f * f * (0.5 * f - 0.5);
-		vec2 wm = 1.0 - w0 - w3;
-		vec2 t0 = (mid - 1.0) * px, tm = (mid + w2 / wm) * px, t3 = (mid + 2.0) * px;
-		mediump vec3 c0 = see(tm), c1 = see(vec2(tm.x, t0.y)), c2 = see(vec2(t0.x, tm.y)), c3 = see(vec2(t3.x, tm.y)), c4 = see(vec2(tm.x, t3.y));
-		mediump vec4 k = vec4(wm.x * w0.y, w0.x * wm.y, w3.x * wm.y, wm.x * w3.y);
-		mediump float km = wm.x * wm.y;
-		col = (c0 * km + c1 * k.x + c2 * k.y + c3 * k.z + c4 * k.w) / (km + k.x + k.y + k.z + k.w);
-		mediump vec3 lo = min(c0, min(min(c1, c2), min(c3, c4))), hi = max(c0, max(max(c1, c2), max(c3, c4)));
-		col = clamp(col, lo, hi); // (no dark ring about a lamp)
+	if (grown) { // drawn smaller than it is shown
+		col = gsr(uv, 1.0 / px, px);
 		mediump vec3 plain = see(uv);
 		col += vec3(see(uv + ca).r - plain.r, 0.0, see(uv - ca).b - plain.b);
-		mediump float e0 = luma(c1), e1 = luma(c2), e2 = luma(c3), e3 = luma(c4);
-		mediump float s = clamp((luma(col) - (e0 + e1 + e2 + e3) * 0.25) * 0.7 * sharpen, -0.05, 0.05);
-		col += s * (1.0 - smoothstep(0.6, 0.95, max(max(e0, e1), max(e2, e3))));
 	} else {
 		col = vec3(see(uv + ca).r, see(uv).g, see(uv - ca).b);
 	}
@@ -80,6 +123,11 @@ void fragment() {
 		mediump float e2 = luma(see(uv + vec2(0.0, px.y))), e3 = luma(see(uv - vec2(0.0, px.y)));
 		mediump float s = clamp((luma(col) - (e0 + e1 + e2 + e3) * 0.25) * 0.8 * sharpen, -0.05, 0.05);
 		col += s * (1.0 - smoothstep(0.6, 0.95, max(max(e0, e1), max(e2, e3))));
+	}
+	if (made) { // (where its two sides did not agree, the mean of what is there)
+		mediump float d = smoothstep(0.3, 0.7, textureLod(unsure, uv, 0.0).r);
+		if (d > 0.01)
+			col = mix(col, 0.25 * (see(uv - px) + see(uv + px) + see(uv + vec2(px.x, -px.y)) + see(uv + vec2(-px.x, px.y))), d);
 	}
 	if (w.z + w.w + film > 0.001) {
 		// (the three of them read once, and what lies between two of them mixed from that: as blur has it)

@@ -337,11 +337,11 @@ func _process(dt: float) -> void:
 		if _arcs[i][1] <= 0.0:
 			_arcs.remove_at(i)
 	_fps_n += 1
-	_fps_t += dt
-	if _fps_t >= 0.5:
-		_fps = _fps_n / _fps_t
+	var tick := Time.get_ticks_usec() # (by the clock itself: the engine's own step is held where the pictures come late)
+	if tick - _fps_t >= 500000:
+		_fps = _fps_n * 1e6 / (tick - _fps_t)
 		_fps_n = 0
-		_fps_t = 0.0
+		_fps_t = tick
 		_say_speed()
 	var hp := game.hp / game.full_hp
 	var hurt := minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0))
@@ -502,7 +502,9 @@ func _time() -> void:
 
 func _say_speed() -> void:
 	if _timed:
-		_speed = "%d FPS  ·  procesador %.1f ms  ·  gráficos %.1f ms" % [roundi(_fps), _cpu, _gpu]
+		var b := Between.I
+		var of := " (%d dibujados + %d creados)" % [roundi(_fps / b.ways), roundi(_fps - _fps / b.ways)] if b and b.on else ""
+		_speed = "%d FPS%s  ·  procesador %.1f ms  ·  gráficos %.1f ms" % [roundi(_fps), of, _cpu, _gpu]
 		_fps_c.queue_redraw()
 
 ## All that the still part of it is drawn by.

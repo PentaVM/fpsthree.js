@@ -35,6 +35,8 @@ static var SPEC := {
 	"weather": ["lluvia", "Escenario", "Clima", [["lluvia", "Tormenta · con lluvia"], ["seco", "Despejado · sin lluvia"]]],
 	"quality": ["ultra", "Rendimiento", "Motor gráfico", [["ultra", "Ultra · todo (Forward+)"], ["alta", "Alta · misma imagen, motor más ligero"]]],
 	"resolution": [1.0, "Rendimiento", "Resolución de la escena", [0.5, 1.5, 0.05, "%"]],
+	"gsr": [1.0, "Rendimiento", "Snapdragon GSR (superresolución)", [[1.0, "No · se dibuja a tamaño completo"], [0.77, "Ultra calidad · dibuja al 77 %"], [0.67, "Calidad · dibuja al 67 %"], [0.59, "Equilibrado · dibuja al 59 %"], [0.5, "Rendimiento · dibuja al 50 %"]]],
+	"between": [0, "Rendimiento", "Generación de imágenes (ZeroFG)", [[0, "No · todas se dibujan"], [2, "×2 · crea una por cada dibujada"], [3, "×3 · crea dos por cada dibujada"]]],
 	"dynamicRes": [false, "Rendimiento", "Resolución automática", null],
 	"goal": [60, "Rendimiento", "FPS que debe sostener", [[60, "60"], [90, "90"], [120, "120"], [30, "30"]]],
 	"edges": [4, "Rendimiento", "Suavizado de bordes", [[4, "4× · bordes limpios"], [2, "2× · más ligero"], [0, "Solo filtro (FXAA)"]]],
@@ -92,6 +94,8 @@ const WHAT := {
 	"weather": "Con tormenta hay lluvia, truenos, suelo mojado y menos vista. Despejado también es lo más ligero.",
 	"quality": "«Alta» y «Ultra» dibujan el mismo juego con dos motores. En el móvil «Alta» va mucho más rápido; «Ultra» es el de PC. Entra al reiniciar.",
 	"resolution": "Cuántos puntos se dibujan antes de llevarlos a la pantalla. Es lo que más pesa: al 80 % la gráfica trabaja un tercio menos y casi no se nota.",
+	"gsr": "El escalador de Qualcomm: dibuja la escena más pequeña y la lleva a la pantalla rehaciendo los bordes. Es lo que más FPS da.",
+	"between": "Crea imágenes entre dos dibujadas para que el movimiento sea más fluido. Solo trabaja cuando la gráfica no llega a los FPS de la pantalla. Añade un poco de retraso al mando.",
 	"dynamicRes": "Si los FPS caen, baja la resolución lo justo y la vuelve a subir en cuanto puede. La imagen se reescala con un filtro que conserva los bordes.",
 	"goal": "Los FPS que la resolución automática intenta no perder.",
 	"edges": "Quita los dientes de sierra de los bordes. Menos es más ligero, sobre todo en móviles modestos.",
@@ -137,14 +141,6 @@ const WHAT := {
 	"camo": "La pintura de tus armas. Se ganan con los desafíos de abajo.",
 	"reticle": "La forma de la marca del centro. Se ganan con los desafíos.",
 }
-## How many pictures a second at the most: what he chose, or as many as the screen shows, where the pictures do not wait
-## for it (project.godot vsync_mode).
-static func pace(most: int) -> void:
-	if most == 0 and DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_MAILBOX:
-		var hz := DisplayServer.screen_get_refresh_rate()
-		most = roundi(hz) if hz > 20.0 else 60
-	Engine.max_fps = most
-
 const SECTIONS := ["Escenario", "Rendimiento", "Gráficos", "Arsenal", "Vista y arma", "Controles", "Interfaz", "Desafíos"]
 
 static var again := false # (this is not the first ground of this run: what was chosen in the menu counts, not the command line)
@@ -179,6 +175,8 @@ static func boot(mobile: bool) -> void:
 		SPEC["reticle"][3].append([k, Progress.RETICLES[k]])
 	if mobile: # (the same picture from the renderer made for phones; Ultra is there to be chosen)
 		SPEC["quality"][0] = "alta"
+		SPEC["gsr"][0] = 0.67
+		SPEC["between"][0] = 2
 		SPEC["dynamicRes"][0] = true # (sixty frames first: a phone's points are too small to miss a few of them)
 	for k in SPEC:
 		v[k] = SPEC[k][0]

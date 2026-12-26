@@ -7,6 +7,7 @@ repositorio es público.
 
 | Versión | Código | Fecha | Cómo se sabe |
 | --- | --- | --- | --- |
+| 0.7.6 | El de «Snapdragon GSR and pictures made between…» | 26/12/2026 | **Completa**. La escena se dibuja más pequeña y la lleva a la pantalla Snapdragon GSR 1; entre dos imágenes dibujadas se crea otra con el flujo denso de ZeroFG 1.3, pasado al motor (las dos, en Ajustes › Rendimiento). La cámara ya no atraviesa paredes; el suelo no se oculta nunca; las imágenes vuelven a esperar a la pantalla, como en la 0.7.3. Vista en imagen con una gráfica simulada; en el teléfono, sin probar |
 | 0.7.5 | El de «The men, the guns and the steel…» | 26/12/2026 | La 0.7.4 con esos diez materiales reparados. Comprobada en imagen contra la 0.7.3 en los tres mapas, también con la media precisión de la gráfica del móvil |
 | 0.7.4 | El de «The card no longer waits…» | 26/12/2026 | **Completa**, no hace falta tener ninguna antes. Las imágenes ya no esperan a la pantalla; los programas de la gráfica se acaban antes de guardarlos (siete se perdían y lo suyo salía cinco veces más caro); los materiales de los tres mapas, con media precisión donde no se nota; menos triángulos propios de lejos; menos trabajo inútil. **Defectuosa**: diez materiales no compilaban o tomaban otros valores (soldados, armas, brazos, metal y pintura en blanco o en negro) |
 | 0.7.3 | El de «What brought 0.7 down…» | 26/12/2026 | La 0.7 entera, con el fallo del arranque reparado (`strips.gd`): vuelven la luz propia y las texturas por tiras. La caché de programas de la gráfica ya no se guarda mal |

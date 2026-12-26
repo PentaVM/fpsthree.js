@@ -575,18 +575,21 @@ func _shoulder(dt: float, body_at: Vector3) -> void:
 	var s := _pivot + r * sd
 	s.y += 0.14 - a * 0.06
 	var ex: Array[RID] = [get_rid()]
-	var o := Vector3(_pivot.x, s.y, _pivot.z)
-	var room := _clear(o, s, 0.18, ex)
-	s = o.lerp(s, room)
+	var o := Vector3(body_at.x, s.y, body_at.z) # (from himself, who is in no wall: what follows him late may be)
+	s = o.lerp(s, _clear(o, s, 0.18, ex))
 	var back := s - f * dist
-	var d := dist * _clear(s, back, 0.2, ex)
-	d = maxf(d, 0.15)
+	var d := dist * _clear(s, back, 0.14, ex) # (smaller than the one before, so that it touches nothing where it sets out)
 	pull = d if d < pull else pull + (d - pull) * (1.0 - exp(-dt / 0.3))
 	cam.global_position = cam.global_position.lerp(s - f * pull, smoothstep(0.0, 1.0, third))
 
-## How much of a -> b a ball of radius r can go.
+## How much of a -> b a ball of radius r can go. One that touches something where it sets out goes through it, for the
+## engine: beside a wall the view went into the house behind it. So the line itself is asked too, and stops as far
+## from what it meets as the ball would.
 var _feel := {} # the balls it has been asked of, kept: two each frame over the shoulder
 func _clear(a: Vector3, b: Vector3, r: float, ex: Array[RID]) -> float:
+	var long := a.distance_to(b)
+	if long < 0.001:
+		return 1.0
 	var q: PhysicsShapeQueryParameters3D = _feel.get(r)
 	if q == null:
 		q = PhysicsShapeQueryParameters3D.new()
@@ -599,7 +602,13 @@ func _clear(a: Vector3, b: Vector3, r: float, ex: Array[RID]) -> float:
 	q.transform = Transform3D(Basis.IDENTITY, a)
 	q.motion = b - a
 	var c := get_world_3d().direct_space_state.cast_motion(q)
-	return c[0] if c.size() > 0 else 1.0
+	var most := c[0] if c.size() > 0 else 1.0
+	var d := (b - a) / long
+	var w := Phys.ray(self, a, b + d * r, Phys.SOLID, ex)
+	if not w.is_empty():
+		var off := r / maxf(0.1, absf(d.dot(w["normal"])))
+		most = minf(most, maxf(0.0, a.distance_to(w["position"]) - off) / long)
+	return most
 
 ## What the crosshair is on.
 func aim_point() -> Vector3:

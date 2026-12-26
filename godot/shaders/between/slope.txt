@@ -1,0 +1,12 @@
+// The light and how it grows to the right and downward, in one reading for the search. a.xy the grid's size.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D from;
+layout(set = 0, binding = 1, rgba16f) uniform restrict writeonly image2D into;
+
+float at(ivec2 q) { return texelFetch(from, clamp(q, ivec2(0), pc.a.xy - 1), 0).r; }
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(q, pc.a.xy))) return;
+	imageStore(into, q, vec4(at(q), 0.5 * (at(q + ivec2(1, 0)) - at(q - ivec2(1, 0))), 0.5 * (at(q + ivec2(0, 1)) - at(q - ivec2(0, 1))), 0.0));
+}

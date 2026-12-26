@@ -301,11 +301,11 @@ func close_settings() -> void:
 
 ## Quick profiles (menu.js): only what weighs on the frame rate; the look stays as the player left it.
 const PROFILES := [
-	["Máximos FPS", {"resolution": 0.75, "dynamicRes": true, "edges": 2, "wetMirror": false, "torchShadow": false, "scopeBlur": 0.0, "wetLens": 0.0}],
-	["Rendimiento", {"resolution": 0.85, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": false, "scopeBlur": 1.0, "wetLens": 0.0}],
-	["Equilibrado", {"resolution": 1.0, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
-	["Calidad fija", {"resolution": 1.0, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
-	["Máxima", {"resolution": 1.25, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
+	["Máximos FPS", {"resolution": 1.0, "gsr": 0.5, "between": 2, "dynamicRes": true, "edges": 2, "wetMirror": false, "torchShadow": false, "scopeBlur": 0.0, "wetLens": 0.0}],
+	["Rendimiento", {"resolution": 1.0, "gsr": 0.59, "between": 2, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": false, "scopeBlur": 1.0, "wetLens": 0.0}],
+	["Equilibrado", {"resolution": 1.0, "gsr": 0.67, "between": 2, "dynamicRes": true, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
+	["Calidad fija", {"resolution": 1.0, "gsr": 1.0, "between": 0, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
+	["Máxima", {"resolution": 1.25, "gsr": 1.0, "between": 0, "dynamicRes": false, "edges": 4, "wetMirror": true, "torchShadow": true, "scopeBlur": 1.0, "wetLens": 0.4}],
 ]
 func _profiles() -> void:
 	var h := HBoxContainer.new()

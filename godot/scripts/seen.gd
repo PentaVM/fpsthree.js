@@ -20,7 +20,9 @@ var _sees := PackedByteArray()
 var _air := PackedByteArray()
 var _rid: Array[RID] = []
 var _now := PackedByteArray() # what is shown
+var _floor := PackedByteArray() # those that are never hidden
 var _row := -2
+var _spot := -2 # (the place itself, where nobody can stand and so nothing was written down)
 var _wait := 40 # (frames: the rooms' mirrors are drawn first, a face of one each frame, with all there is)
 var off := false
 
@@ -31,6 +33,10 @@ static func pieces(w: Node) -> Array[GeometryInstance3D]:
 		if not g.has_meta("made"):
 			out.append(g)
 	return out
+
+## The ground under it all: a hole in it is seen from everywhere, and it costs next to nothing behind a wall.
+static func ground(g: Node) -> bool:
+	return String(g.name).begins_with("LAND")
 
 static func box(g: GeometryInstance3D) -> AABB:
 	if g.custom_aabb.size != Vector3.ZERO:
@@ -71,8 +77,12 @@ func setup(world: Node3D) -> bool:
 	_p = n[3]
 	_pb = (_p + 7) / 8
 	_cb = (_who.size() + 7) / 8
-	for g in all:
-		_rid.append(g.get_instance())
+	_floor.resize(_pb)
+	for i in all.size():
+		_rid.append(all[i].get_instance())
+		if ground(all[i]):
+			_floor[i >> 3] |= 1 << (i & 7)
+	process_priority = 100 # (after whoever moves the eye: what it hides is where the eye is now, not where it was)
 	_wait += world.find_children("*", "ReflectionProbe", true, false).size() * 16
 	_now.resize(_pb)
 	_now.fill(255)
@@ -159,13 +169,26 @@ func _process(_dt: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	if cam == null:
 		return
-	var row := -1 if off else _at(cam.global_position)
-	if row == _row:
+	# Where nobody can stand (in a wall, over a roof) the eye may look through what the nearest place cannot: there, all that
+	# is seen from any place about it.
+	var at := cam.global_position
+	var spot := _place(at)
+	var row := -1 if off or spot < 0 else _who[spot]
+	if row < 0 and not off: # (over somebody's head: as from where he stands)
+		var under := _place(at - Vector3(0, _cy, 0))
+		if under >= 0:
+			row = _who[under]
+	if row == _row and (row >= 0 or spot == _spot):
 		return
 	_row = row
-	var from := row * _pb
+	_spot = spot
+	var some := PackedByteArray()
+	if row >= 0:
+		some = _sees.slice(row * _pb, (row + 1) * _pb)
+	elif not off:
+		some = around(at, _c * 1.5)
 	for i in _pb:
-		var want := 255 if row < 0 else _sees[from + i]
+		var want := 255 if some.is_empty() else some[i] | _floor[i]
 		var is_now := _now[i]
 		if want == is_now:
 			continue

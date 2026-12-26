@@ -1,0 +1,22 @@
+// The light of a picture, 0 to 255, on a grid of its own (a.z = 0: from the picture itself; 1: from the grid twice as fine).
+// a.xy the new grid's size.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D from;
+layout(set = 0, binding = 1, rgba16f) uniform restrict writeonly image2D into;
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy);
+	if (any(greaterThanEqual(q, pc.a.xy))) return;
+	vec2 cell = 1.0 / vec2(pc.a.xy), uv = (vec2(q) + 0.5) * cell;
+	float s = 0.0;
+	if (pc.a.z == 0) {
+		for (int j = 0; j < 4; ++j)
+			for (int i = 0; i < 4; ++i)
+				s += dot(textureLod(from, uv + ((vec2(i, j) + 0.5) * 0.25 - 0.5) * cell, 0.0).rgb, vec3(0.299, 0.587, 0.114));
+		s *= 255.0 / 16.0;
+	} else {
+		vec2 o = 0.375 * cell; // (one, three, three and one of the finer grid's, each way)
+		s = 0.25 * (textureLod(from, uv - o, 0.0).r + textureLod(from, uv + o, 0.0).r + textureLod(from, uv + vec2(o.x, -o.y), 0.0).r + textureLod(from, uv + vec2(-o.x, o.y), 0.0).r);
+	}
+	imageStore(into, q, vec4(s, 0.0, 0.0, 0.0));
+}

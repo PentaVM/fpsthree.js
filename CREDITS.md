@@ -103,4 +103,10 @@ bajo la misma licencia. Si publicas el juego, mantén este archivo y la atribuci
 - Rapier (`@dimforge/rapier3d-compat` 0.19.3), motor de física, Apache 2.0 (© Dimforge EURL).
 - Archivo Variable e Inter Variable (@fontsource-variable), SIL Open Font License 1.1.
 - Capacitor (empaquetado Android), MIT.
+- [Snapdragon Game Super Resolution 1](https://github.com/SnapdragonGameStudios/snapdragon-gsr), BSD-3-Clause
+  (© 2023–2025 Qualcomm Innovation Center, Inc.): el escalado de `godot/shaders/post.gdshader`, pasado al lenguaje del
+  motor. Texto: `godot/licenses/Snapdragon-GSR-LICENSE.txt`.
+- ZeroFG — frame generation for mobile GPUs, https://github.com/ZeroFGLabs/ZeroFG. Copyright 2026 hy300leosquizz and the
+  ZeroFG contributors. Version: 1.3.0. Used under: Apache-2.0 (`godot/licenses/ZeroFG-LICENSE.txt`). Local changes: el flujo
+  denso reescrito en cinco pasos para el motor (`godot/shaders/between/`, `godot/scripts/between.gd`; los cambios, en `common.txt`).
 - Código del juego original: © SkillBay, MIT (ver `LICENSE`).

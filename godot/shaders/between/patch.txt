@@ -1,0 +1,72 @@
+// Where each patch of 8 by 8 went (DIS, Kroeger and others 2016: Gauss and Newton's steps against the patch's own slopes).
+// It starts from the coarser grid's answer, from the camera's turn or from having stood still, whichever fits best.
+// a = the grid's size, how many patches; b.x = 1 where there is a coarser answer. The group's z: 0 from the earlier picture
+// to the later one, 1 back; each its own half of the texture.
+layout(local_size_x = 8, local_size_y = 8) in;
+layout(set = 0, binding = 0) uniform sampler2D one; // the earlier picture's light and slopes
+layout(set = 0, binding = 1) uniform sampler2D two; // the later one's
+layout(set = 0, binding = 2) uniform sampler2D coarse;
+layout(set = 0, binding = 3, rgba16f) uniform restrict writeonly image2D into;
+
+vec3 mine(int d, ivec2 q) { return d == 0 ? texelFetch(one, q, 0).xyz : texelFetch(two, q, 0).xyz; }
+float theirs(int d, vec2 uv) { return d == 0 ? textureLod(two, uv, 0.0).r : textureLod(one, uv, 0.0).r; }
+
+void main() {
+	ivec2 q = ivec2(gl_GlobalInvocationID.xy), n = pc.a.zw;
+	if (any(greaterThanEqual(q, n))) return;
+	int d = int(gl_WorkGroupID.z);
+	vec2 wh = vec2(pc.a.xy), cell = 1.0 / wh;
+	ivec2 p0 = max(ivec2(0), min(q * 4, pc.a.xy - 8));
+	vec2 mid = (vec2(p0) + 4.0) * cell;
+	vec2 cam = clamp((turned(d, mid) - mid) * wh, -wh, wh);
+	vec2 u0 = cam;
+	if (pc.b.x > 0.5) {
+		vec4 f = textureLod(coarse, mid, 0.0);
+		u0 = (d == 0 ? f.xy : f.zw) * wh;
+	}
+	vec3 g1 = vec3(0.0), g2 = vec3(0.0), e1 = vec3(0.0), e2 = vec3(0.0); // (sums; of the slopes by themselves; of each start's error; and of its square)
+	for (int k = 0; k < 64; ++k) {
+		ivec2 p = p0 + ivec2(k & 7, k >> 3);
+		vec3 m = mine(d, p);
+		vec2 uv = (vec2(p) + 0.5) * cell;
+		vec3 e = vec3(theirs(d, uv + u0 * cell), theirs(d, uv + cam * cell), theirs(d, uv)) - m.x;
+		g1.xy += m.yz;
+		g2 += vec3(m.y * m.y, m.y * m.z, m.z * m.z);
+		e1 += e;
+		e2 += e * e;
+	}
+	vec3 cost = e2 - e1 * e1 / 64.0;
+	vec2 u = u0;
+	float best = cost.x;
+	if (cost.y < 0.8 * best) { best = cost.y; u = cam; }
+	if (cost.z < 0.8 * best) { best = cost.z; u = vec2(0.0); }
+	vec2 gm = g1.xy / 64.0;
+	vec3 hs = g2 - vec3(g1.x * g1.x, g1.x * g1.y, g1.y * g1.y) / 64.0;
+	hs.xz += 0.5;
+	float det = hs.x * hs.z - hs.y * hs.y;
+	vec2 from = u, good = u;
+	if (hs.x + hs.z > 9.0) {
+		best = 1e30;
+		for (int it = 0; it < 4; ++it) {
+			vec2 b = vec2(0.0);
+			float s1 = 0.0, s2 = 0.0;
+			for (int k = 0; k < 64; ++k) {
+				ivec2 p = p0 + ivec2(k & 7, k >> 3);
+				vec3 m = mine(d, p);
+				float e = theirs(d, (vec2(p) + 0.5 + u) * cell) - m.x;
+				b += (m.yz - gm) * e;
+				s1 += e;
+				s2 += e * e;
+			}
+			float c = s2 - s1 * s1 / 64.0;
+			if (c > best) break; // (worse than before it: what it had stays)
+			best = c;
+			good = u;
+			vec2 du = vec2(hs.z * b.x - hs.y * b.y, hs.x * b.y - hs.y * b.x) / det;
+			if (dot(du, du) < 1e-3) break;
+			u -= du;
+			if (any(greaterThan(abs(u - from), vec2(8.0)))) break;
+		}
+	}
+	imageStore(into, q + ivec2(d * n.x, 0), vec4(good * cell, 0.0, 0.0));
+}
