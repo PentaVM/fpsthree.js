@@ -30,7 +30,7 @@ renderer/rendering_method.mobile="mobile"
 renderer/rendering_method.web="gl_compatibility"
 textures/vram_compression/import_etc2_astc=true
 anti_aliasing/quality/msaa_3d=0
-mesh_lod/lod_change/threshold_pixels=0.5
+mesh_lod/lod_change/threshold_pixels=1.0
 lights_and_shadows/positional_shadow/atlas_size=8192
 lights_and_shadows/positional_shadow/atlas_size.mobile=8192
 lights_and_shadows/positional_shadow/atlas_16_bits=true
@@ -43,10 +43,8 @@ lights_and_shadows/positional_shadow/soft_shadow_filter_quality.mobile=3
 shading/overrides/force_lambert_over_burley.mobile=false
 reflections/specular_occlusion/enabled=false
 rendering_device/pipeline_cache/save_chunk_size_mb=1e+30
-; (the pictures wait for the screen's beat, in order; so that the card goes on with the next one meanwhile, one more of
-; them than the engine's two may be on its way)
-rendering_device/vsync/frame_queue_size=3
-rendering_device/vsync/swapchain_image_count.android=4
+; (as the engine has it: a third picture on its way left the card of a phone without breath at the start)
+rendering_device/vsync/frame_queue_size=2
 reflections/reflection_atlas/reflection_count=25
 reflections/sky_reflections/texture_array_reflections.mobile=true
 reflections/sky_reflections/ggx_samples.mobile=32

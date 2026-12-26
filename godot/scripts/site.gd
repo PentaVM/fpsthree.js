@@ -144,6 +144,8 @@ func _twice(m: ShaderMaterial) -> void:
 
 ## Back to the engine's light, all of them (scripts/own_light.gd).
 func engine_lit() -> void:
+	if is_instance_valid(Herds.I):
+		Herds.I.plain()
 	var to := {}
 	for n in find_children("*", "GeometryInstance3D", true, false):
 		var mi := n as MeshInstance3D

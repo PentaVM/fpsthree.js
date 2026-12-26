@@ -22,7 +22,13 @@ render_mode unshaded, fog_disabled;
 // Leaves, wire, cloth: drawn twice. First only how near they are, with their one picture (FIRST: scripts/site.gd), and
 // then their light, of the nearest alone. With all of it in one go, each of the four or five that stood one behind
 // another in a wood was lit in full and the next painted over it.
+#ifdef ONCE
+// (far away: in one go after all, scripts/herds.gd. There each is a few points, and drawing it twice cost more than lighting it.
+// So drawn it throws no shadow: by night only what the torch does not reach is)
+render_mode unshaded, depth_draw_always;
+#else
 render_mode unshaded, depth_draw_never;
+#endif
 #else
 render_mode unshaded;
 #endif

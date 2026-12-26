@@ -53,13 +53,13 @@ class Dir:
 zipfile.ZIP64_LIMIT = 0xFFFFFFFE  # (past 2 GB it wrote places in a way no APK is read)
 
 
-def tighter(b):
-    """What Godot packed in blocks of 4 KB, in blocks of 4 MB and as tight as it goes; None where it already is."""
+def tighter(b, threads=1):
+    """What Godot packed in blocks of 4 KB, in blocks of 16 MB and as tight as it goes; None where it already is."""
     import zstandard
     if b[:4] != b"RSCC" or struct.unpack_from("<I", b, 4)[0] != 2:
         return None
     size, all_ = struct.unpack_from("<2I", b, 8)
-    if size >= 1 << 22 or all_ < 200000:
+    if size >= 1 << 24 or all_ < 200000:
         return None
     n, un, raw = all_ // size + 1, zstandard.ZstdDecompressor(), []
     at = 16 + 4 * n
@@ -69,8 +69,10 @@ def tighter(b):
         at += l
     raw = b"".join(raw)
     assert len(raw) == all_ and b[at:] == b"RSCC"
-    z, big = zstandard.ZstdCompressor(level=22), 1 << 22
-    q = [z.compress(raw[i * big : (i + 1) * big]) for i in range(all_ // big + 1)]
+    from multiprocessing.pool import ThreadPool
+    big = 1 << 24
+    with ThreadPool(threads) as p:
+        q = p.map(lambda i: zstandard.ZstdCompressor(level=22).compress(raw[i * big : (i + 1) * big]), range(all_ // big + 1), 1)
     assert b"".join(un.decompress(x, max_output_size=big) if len(raw) > i * big else b"" for i, x in enumerate(q)) == raw
     o = b"RSCC" + struct.pack("<3I", 2, big, all_) + struct.pack("<%dI" % len(q), *map(len, q)) + b"".join(q) + b"RSCC"
     return o if len(o) < len(b) else None
@@ -80,11 +82,41 @@ def tight_one(a):
     return a[1], tighter(zipfile.ZipFile(a[0]).read(a[1]))
 
 
+def zopfled(a):
+    """What is packed the old way (the engine itself, the most), in as few bytes as that way allows."""
+    import zopfli.gzip
+    b = zipfile.ZipFile(a[0]).read(a[1])
+    c = zopfli.gzip.compress(b, numiterations=5)[10:-8]
+    return hashlib.md5(b).digest(), c if zlib.decompress(c, -15) == b else None
+
+
+class Ready:
+    """Stands where zipfile would pack something, with that already packed."""
+
+    def __init__(self, b):
+        self.b = b
+
+    def compress(self, _):
+        b, self.b = self.b, b""
+        return b
+
+    def flush(self):
+        return b""
+
+
+READY = {}  # md5 of a file -> it, packed
+
+
 def tight(src, dst):
     from multiprocessing import Pool
-    q = sorted((-i.file_size, i.filename) for i in zipfile.ZipFile(src).infolist() if i.filename.endswith((".scn", ".res")))
+    z = [(-i.file_size, i.filename) for i in zipfile.ZipFile(src).infolist() if i.compress_type == zipfile.ZIP_DEFLATED and i.compress_size > 200000 and i.compress_size < i.file_size * 0.9]
     with Pool() as p:
-        new = {n: b for n, b in p.imap_unordered(tight_one, [(src, n) for _, n in q]) if b}
+        READY.update({k: b for k, b in p.imap_unordered(zopfled, [(src, n) for _, n in sorted(z)]) if b})
+    q = sorted((-i.file_size, i.filename) for i in zipfile.ZipFile(src).infolist() if i.filename.endswith((".scn", ".res")))
+    new = {n: tighter(zipfile.ZipFile(src).read(n), 4) for s, n in q if -s > 25 << 20}
+    with Pool() as p:
+        new.update({n: b for n, b in p.imap_unordered(tight_one, [(src, n) for s, n in q if -s <= 25 << 20]) if b})
+    new = {n: b for n, b in new.items() if b}
     def change(d):
         for f in d.files:
             b = new.get("assets/" + f[0])
@@ -109,7 +141,10 @@ def apk(src, dst, change, other={}):
                 to = 16384 if q.filename.endswith(".so") else 4
                 at = o.fp.tell() + 30 + len(q.filename.encode()) + 6
                 q.extra = struct.pack("<HHH", 0xD935, 2 + -at % to, to) + b"\0" * (-at % to)
+            c = READY.get(hashlib.md5(b).digest()) if q.compress_type == zipfile.ZIP_DEFLATED else None
+            was_, zipfile._get_compressor = zipfile._get_compressor, (lambda *_: Ready(c)) if c else zipfile._get_compressor
             o.writestr(q, b, compresslevel=9)
+            zipfile._get_compressor = was_
         for i in a.infolist():
             n = i.filename
             if n.startswith("META-INF/") and n.rsplit(".", 1)[-1] in ("SF", "RSA", "MF", "EC", "DSA"):
@@ -124,11 +159,24 @@ def apk(src, dst, change, other={}):
             put(zipfile.ZipInfo("assets/" + p, (2026, 1, 1, 0, 0, 0)), b)
 
 
+def kept(src):
+    """Of an APK made tight, what is packed the old way as it stands there."""
+    a, f = zipfile.ZipFile(src), open(src, "rb")
+    for i in a.infolist():
+        if i.compress_type == zipfile.ZIP_DEFLATED and i.compress_size > 200000:
+            f.seek(i.header_offset + 26)
+            n, m = struct.unpack("<HH", f.read(4))
+            f.seek(n + m, 1)
+            READY[hashlib.md5(a.read(i.filename)).digest()] = f.read(i.compress_size)
+
+
 def told(d):
     return {f[0]: f[3].hex() for f in d.files if heavy(f[0], f[2])}
 
 
 def first(src, dst, n):
+    kept(src)
+
     def change(d):
         k = told(d)
         json.dump({"n": int(n), "files": k}, open(dst + ".json", "w"))

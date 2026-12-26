@@ -19,6 +19,7 @@ var _who := PackedInt32Array() # which row each place has (-1: nobody stands the
 var _sees := PackedByteArray()
 var _air := PackedByteArray()
 var _rid: Array[RID] = []
+var _parts := {} # a piece now drawn as several (Herds) → those
 var _now := PackedByteArray() # what is shown
 var _floor := PackedByteArray() # those that are never hidden
 var _row := -2
@@ -29,6 +30,11 @@ var off := false
 ## The pieces, always in the same order.
 static func pieces(w: Node) -> Array[GeometryInstance3D]:
 	var out: Array[GeometryInstance3D] = []
+	if not w.has_node("Still"): # (the yard: what is drawn of it, and not what only throws its shadow)
+		for g in w.get_children():
+			if g is GeometryInstance3D and g.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY and not g.has_meta("made"):
+				out.append(g)
+		return out
 	for g in w.get_node("Still").find_children("*", "GeometryInstance3D", true, false):
 		if not g.has_meta("made"):
 			out.append(g)
@@ -79,7 +85,9 @@ func setup(world: Node3D) -> bool:
 	_cb = (_who.size() + 7) / 8
 	_floor.resize(_pb)
 	for i in all.size():
-		_rid.append(all[i].get_instance())
+		# (what the yard has given up to what moves, and the lamps' glow, that has its own say, are left alone)
+		var own: bool = all[i].is_queued_for_deletion() or not all[i].visible or (all[i].material_override is ShaderMaterial and all[i].material_override.shader.resource_path.ends_with("halo.gdshader"))
+		_rid.append(RID() if own else all[i].get_instance())
 		if ground(all[i]):
 			_floor[i >> 3] |= 1 << (i & 7)
 	process_priority = 100 # (after whoever moves the eye: what it hides is where the eye is now, not where it was)
@@ -162,6 +170,15 @@ func sees(p: Vector3, r := 0.6) -> bool:
 					return true
 	return false
 
+func shown(piece: int) -> bool:
+	return _now[piece >> 3] >> (piece & 7) & 1
+
+func stands_for(piece: int, r: Array[RID]) -> void:
+	if r.size() == 1 and r[0] == _rid[piece]:
+		_parts.erase(piece)
+	else:
+		_parts[piece] = r
+
 func _process(_dt: float) -> void:
 	if _wait > 0:
 		_wait -= 1
@@ -195,5 +212,9 @@ func _process(_dt: float) -> void:
 		var d := want ^ is_now
 		_now[i] = want
 		for k in 8:
-			if d >> k & 1 and i * 8 + k < _p:
-				RenderingServer.instance_set_visible(_rid[i * 8 + k], want >> k & 1)
+			if d >> k & 1 and i * 8 + k < _p and _rid[i * 8 + k].is_valid():
+				if _parts.has(i * 8 + k):
+					for r: RID in _parts[i * 8 + k]:
+						RenderingServer.instance_set_visible(r, want >> k & 1)
+				else:
+					RenderingServer.instance_set_visible(_rid[i * 8 + k], want >> k & 1)

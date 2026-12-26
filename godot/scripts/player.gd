@@ -635,7 +635,7 @@ func _bodies(dt: float, body_at: Vector3) -> void:
 	vm.visible = eyes
 	vm.update(dt, cam, {"aiming": aiming, "speed": moving_speed(), "phase": phase, "running": speed > 3.4, "crouch": crouch, "fwd": fwd, "side": side, "accel": accel,
 		"far": aimed.distance_to(cam.global_position)})
-	own_body.update(eyes and pitch < 0.1, _yaw_s, body_at, _eye_xf.origin)
+	own_body.update(eyes and pitch < 0.1, _yaw_s, body_at, _eye_xf.origin, cam)
 
 func moving_speed() -> float:
 	return 0.0 if _slide_t > 0.0 else Vector2(fwd, side).length()

@@ -89,6 +89,8 @@ func setup(world: Node3D, main: Node) -> bool:
 			while m and not done.has(m):
 				done[m] = true
 				_take(m, by)
+				if m.has_meta("once"): # (leaves from afar: scripts/herds.gd)
+					_take(m.get_meta("once"), by)
 				m = m.next_pass
 	return true
 

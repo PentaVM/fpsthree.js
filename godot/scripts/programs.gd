@@ -189,7 +189,9 @@ func _lights(main: Node3D, c: Camera3D) -> void:
 	var eye := c.global_position
 	var glass := preload("res://world/noise_cells.res")
 	var plans := [[0, 0, true], [1, 0, true], [2, 0, true], [0, 1, true], [1, 1, true], [2, 1, true]]
-	if main.site == null: # (two of the yard's floods have a plain glass)
+	if main.site == null and main.weather.day: # (its floods are out: there is a torch, the lamp of a container, a blast)
+		plans = [[0, 0, true], [1, 0, true], [0, 1, true], [1, 1, true]]
+	elif main.site == null: # (two of the yard's floods have a plain glass)
 		plans += [[1, 0, false], [2, 0, false], [1, 1, false], [2, 1, false]]
 	for i in plans.size():
 		var at := eye + f * 9.0 + side * ((i % 4) - 1.5) * APART + Vector3(0, 0.6 + (i / 4) * APART - (0.0 if main.site == null else 1.2), 0)

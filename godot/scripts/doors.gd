@@ -217,6 +217,9 @@ func _process(_dt: float) -> void:
 			bd = d
 			best = b
 	work.visible = best != null
+	# (under the sun its shadows are lost in the light but for who stands at it: six sides of them drawn anew for every
+	# picture in which somebody moved within its reach)
+	work.shadow_enabled = bd < 9.0 or not (get_parent().get("weather") and get_parent().weather.day)
 	if best:
 		work.light_energy = 1.6 * minf(1.0, (32.0 - bd) / 8.0)
 		work.position = best.c + Vector3(-L / 2 - 0.45, H - 0.35, 0)

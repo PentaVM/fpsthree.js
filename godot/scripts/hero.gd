@@ -143,7 +143,9 @@ func _ready() -> void:
 		(mi as MeshInstance3D).set_instance_shader_parameter("fill", FILL)
 		# (the engine weighs what a lighter level of him loses by how his normals turn as well, and kept all his 141 000
 		# triangles, most of them smaller than a pixel, from ten metres off. Measured, the first of them is within 1.3 mm
-		# of him nearly everywhere and 2.3 mm at the worst hundredth, which is a pixel from over his shoulder)
+		# of him nearly everywhere and 2.3 mm at the worst hundredth, which is a pixel from over his shoulder; so it is the
+		# most that is ever drawn of him, however near the eye is)
+		(mi as MeshInstance3D).mesh = Lods.from((mi as MeshInstance3D).mesh, 1)
 		(mi as MeshInstance3D).lod_bias = 0.15
 	legs = Legs.new(rig)
 	arm_l = rig.use_hinge(rig.make_arm(Rig.VALVE, "L"))

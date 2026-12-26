@@ -22,6 +22,7 @@ func setup(h: Hero) -> void:
 	w.add_child(model)
 	skel = model.find_children("*", "Skeleton3D", true, false)[0]
 	for mi in model.find_children("*", "MeshInstance3D", true, false):
+		mi.mesh = Lods.from(mi.mesh, 1) # (as the hero's: hero.gd)
 		Looks.body(mi)
 		mi.layers = ViewModel.VM_LAYERS # (not in the ground's mirror, where the hero himself stands)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -42,10 +43,32 @@ func setup(h: Hero) -> void:
 		skel.set_bone_pose_scale(i, Vector3.ONE * 0.001)
 	visible = false
 
-func update(on: bool, yaw: float, at: Vector3, eye: Vector3) -> void:
-	var anew := on and not visible
-	visible = on
+const ROUND := {"neck": 0.22, "sp2": 0.27, "sp1": 0.3, "hip": 0.32, "thigh": 0.28, "calf": 0.24, "foot": 0.36} # what there is of him about each
+var _marks := {} # bone -> that
+var _was_on := false
+
+## Whether any of him is before the eyes. Looking ahead none of it is, and the card worked out all of his triangles to
+## find that out.
+func _before(cam: Camera3D) -> bool:
+	if _marks.is_empty():
+		for k: String in ROUND:
+			for q in [k, k + "L", k + "R"]:
+				if hero.rig.B.has(q) and hero.rig.B[q] >= 0:
+					_marks[hero.rig.B[q]] = ROUND[k]
+	var sides := cam.get_frustum()
+	var G := skel.global_transform
+	for b: int in _marks:
+		var p := G * skel.get_bone_global_pose(b).origin
+		var r: float = _marks[b]
+		if not sides.any(func(q: Plane) -> bool: return q.distance_to(p) > r):
+			return true
+	return false
+
+func update(on: bool, yaw: float, at: Vector3, eye: Vector3, cam: Camera3D) -> void:
+	var anew := on and not _was_on
+	_was_on = on
 	if not on:
+		visible = false
 		return
 	var his := hero.skel
 	if anew: # (the rest of them stay where they are on their parents while he lives)
@@ -69,3 +92,4 @@ func update(on: bool, yaw: float, at: Vector3, eye: Vector3) -> void:
 	n = G * skel.get_bone_global_pose(_neck).origin
 	var want := eye + b.z * 0.13
 	global_position += Vector3(want.x - n.x, 0, want.z - n.z)
+	visible = _before(cam)

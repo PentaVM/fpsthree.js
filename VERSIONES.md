@@ -7,6 +7,7 @@ repositorio es público.
 
 | Versión | Código | Fecha | Cómo se sabe |
 | --- | --- | --- | --- |
+| 0.7.7 | El de «What is not seen is not drawn…» | 26/12/2026 | **Completa**. Revisión entera de lo que se dibuja. El puerto: las piezas grandes partidas, versiones de lejos hechas con un programa propio (`godot/tools/lods`), nada de lo que tapan los contenedores, ni el cuerpo propio cuando no se ve, ni el AR-15 con vértices repetidos: de 834.000 a 409.000 vértices por imagen en el mismo sitio. El bosque: los árboles de cerca se dibujan por separado, los de lejos conservan su copa con menos triángulos y de una sola vez: de 2.102.000 a 1.635.000. ZeroFG con un paso final más barato, encendido una vez en los teléfonos, y con sus dos imágenes declaradas en los formatos en que se leen (en la 0.7.6 faltaba, contra la norma de Vulkan). El arranque ya no aparta la luz propia por una caída que no es suya; la física va a 40 Hz cuando el teléfono no llega; el menú no se congela. Comprobada con una gráfica simulada y la capa de validación de Vulkan; en el teléfono, sin probar |
 | 0.7.6 | El de «Snapdragon GSR and pictures made between…» | 26/12/2026 | **Completa**. La escena se dibuja más pequeña y la lleva a la pantalla Snapdragon GSR 1; entre dos imágenes dibujadas se crea otra con el flujo denso de ZeroFG 1.3, pasado al motor (las dos, en Ajustes › Rendimiento). La cámara ya no atraviesa paredes; el suelo no se oculta nunca; las imágenes vuelven a esperar a la pantalla, como en la 0.7.3. Vista en imagen con una gráfica simulada; en el teléfono, sin probar |
 | 0.7.5 | El de «The men, the guns and the steel…» | 26/12/2026 | La 0.7.4 con esos diez materiales reparados. Comprobada en imagen contra la 0.7.3 en los tres mapas, también con la media precisión de la gráfica del móvil |
 | 0.7.4 | El de «The card no longer waits…» | 26/12/2026 | **Completa**, no hace falta tener ninguna antes. Las imágenes ya no esperan a la pantalla; los programas de la gráfica se acaban antes de guardarlos (siete se perdían y lo suyo salía cinco veces más caro); los materiales de los tres mapas, con media precisión donde no se nota; menos triángulos propios de lejos; menos trabajo inútil. **Defectuosa**: diez materiales no compilaban o tomaban otros valores (soldados, armas, brazos, metal y pintura en blanco o en negro) |
@@ -21,7 +22,7 @@ repositorio es público.
 | 0.2 | `31d6607` (apk-46) | 24/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 | 0.1 | `22a2671` | 23/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 
-Se sigue desde la 0.7.5. La 0.7.4 es completa y sirve de base de las actualizaciones pequeñas que vengan después. De la 0.4 a la 0.7.3 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
+Se sigue desde la 0.7.7. La 0.7.4 es completa y sirve de base de las actualizaciones pequeñas que vengan después. De la 0.4 a la 0.7.3 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
 
 ## Las públicas
 

@@ -35,7 +35,13 @@ static func _box(bg: Color, edge := Color.TRANSPARENT, r := 8, m := Vector4(12, 
 	s.content_margin_bottom = m.w
 	return s
 
+## (Once. Each thing set in it tells every control under it to look at itself again, shape its letters and take its
+## place: a tenth of a second for the page of the settings here and a whole one on a phone, at every page opened or closed.)
+var _styled := false
 func _style() -> void:
+	if _styled:
+		return
+	_styled = true
 	var t := _t
 	var line := Color(INK, 0.28)
 	t.default_font_size = 14

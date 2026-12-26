@@ -30,6 +30,8 @@ var _n := 0
 var _since := 0
 var _mean := 0.0
 var _calm := 0
+var _asked := 0
+var _open := false
 
 func setup(eye: Eye, post: ShaderMaterial) -> void:
 	I = self
@@ -67,7 +69,19 @@ func _exit_tree() -> void:
 		_works.clear()
 
 func choose(n: int) -> void:
+	_asked = n
+	if _works and _open and n > 0:
+		while not _works.make():
+			pass
 	ways = n if _works and _works.ready() else 0
+
+## The start is over: from here on it may be used.
+func open(frame: Callable) -> void:
+	if _works and _asked > 0:
+		while not _works.make():
+			await frame.call()
+	_open = true
+	choose(_asked)
 
 ## Whether the card is what holds the screen up: looked at once a second.
 func _late() -> bool:
@@ -90,7 +104,9 @@ func _late() -> bool:
 		card += RenderingServer.viewport_get_measured_render_time_gpu(v)
 	if not on:
 		_calm = 0
-		return _mean > beat * 1.25 and _mean < 400.0 and (card < 1.0 or card > _mean * 0.6)
+		# (what is made between spares the drawing alone, on the card and on the processor: not what the game itself takes)
+		var draws := card + RenderingServer.viewport_get_measured_render_time_cpu(_eye.get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu()
+		return _mean > beat * 1.15 and _mean < 400.0 and (card < 1.0 or draws > _mean * 0.4)
 	_calm = _calm + 1 if card >= 1.0 and card < beat * 0.7 else 0
 	return _calm < 3
 
@@ -224,18 +240,28 @@ class Works:
 	func _init() -> void:
 		effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
 		rd = RenderingServer.get_rendering_device()
-		if rd == null:
-			return
-		for i in NAMES.size():
-			var s := rd.shader_create_from_spirv(PROGRAMS[i], "between_" + NAMES[i])
-			if not s.is_valid():
-				return
-			_sh[NAMES[i]] = s
-			_pipe[NAMES[i]] = rd.compute_pipeline_create(s)
+
+	## One more of its programs asked of the card's driver: whether it was the last, or it would not have it. (Not while the
+	## game puts itself together, with hundreds of others being made: once all those are there, or when it is first asked for.)
+	func make() -> bool:
+		var i := _pipe.size()
+		if rd == null or i == NAMES.size() or _sh.size() > i:
+			return true
+		var s := rd.shader_create_from_spirv(PROGRAMS[i], "between_" + NAMES[i])
+		if not s.is_valid():
+			return true
+		_sh[NAMES[i]] = s
+		var p := rd.compute_pipeline_create(s)
+		if not p.is_valid():
+			return true
+		_pipe[NAMES[i]] = p
+		if _smp.is_valid():
+			return _pipe.size() == NAMES.size()
 		var ss := RDSamplerState.new()
 		ss.min_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
 		ss.mag_filter = RenderingDevice.SAMPLER_FILTER_LINEAR
 		_smp = rd.sampler_create(ss)
+		return false
 
 	## Whether the card took all five of them: else every picture is drawn, as without this.
 	func ready() -> bool:
@@ -247,6 +273,9 @@ class Works:
 		t.height = s.y
 		t.format = f
 		t.usage_bits = use
+		if f == RenderingDevice.DATA_FORMAT_R8G8B8A8_UNORM: # (the engine reads such a one in both ways, and the card is to know)
+			t.add_shareable_format(f)
+			t.add_shareable_format(RenderingDevice.DATA_FORMAT_R8G8B8A8_SRGB)
 		var o := rd.texture_create(t, RDTextureView.new())
 		_all.append(o)
 		return o
@@ -266,7 +295,7 @@ class Works:
 		var same := rd.texture_get_format(from).format
 		_keep.assign([_tex(size, same, S | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT), _tex(size, same, S | RenderingDevice.TEXTURE_USAGE_CAN_COPY_TO_BIT)])
 		_grid.clear()
-		var g := Vector2i(mini(384, size.x / 2), 0)
+		var g := Vector2i(mini(256, size.x / 2), 0)
 		g.y = maxi(8, roundi(g.x * float(size.y) / size.x))
 		while true:
 			_grid.append(g)

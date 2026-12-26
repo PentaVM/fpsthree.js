@@ -68,6 +68,8 @@ func _add(m: Material) -> void:
 			n.next_pass = null
 			_plain[key] = n
 	_add(m.next_pass)
+	if m.has_meta("once"):
+		_add(m.get_meta("once"))
 
 func _under(n: Node) -> void:
 	if n is GeometryInstance3D:

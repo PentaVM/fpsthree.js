@@ -258,6 +258,8 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	# behind the curtain still: what a fight shows; then the fog fills in, and the eye takes in the light that is really there
 	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)
 	get_tree().paused = was
+	if main.herds: # (before the programs are asked for: it has some of its own)
+		main.herds.now()
 	_say("Ensayando el combate", 0.97)
 	await main.game.rehearse(_frame, func() -> void: await Programs.all(main, _frame, func(k: float) -> void: _say("Preparando las luces", 0.97 + 0.03 * k)))
 	if main.site: # (where one can walk to: asked for in the middle of a fight, it stopped it for half a second)
@@ -275,6 +277,8 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	await Programs.done(func() -> void:
 		_say("Terminando los programas de la gráfica", 0.999)
 		await _frame())
+	if main.between:
+		await main.between.open(_frame)
 	_say("Listo", 1.0)
 	Programs.keep()
 	main._trim()

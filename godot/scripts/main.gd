@@ -12,6 +12,7 @@ var world: Node3D
 var site: Site # the world, if it is one of the migrated maps and not the yard
 var env: Environment
 var seen: Seen
+var herds: Herds # (its trees, one by one where they stand near)
 var near: Near # (its pictures as large as they are seen)
 var own: OwnLight # (its materials told of the lamps, where they light themselves)
 var mirror_env: Environment
@@ -82,6 +83,14 @@ func _ready() -> void:
 			add_child(seen)
 		else:
 			seen = null
+	if site and not args.has("noherds"):
+		herds = Herds.new()
+		herds.name = "Herds"
+		herds.twice = 10.0 if Site.by_day(place) else 56.0 # (by night, as far as the torch: its shadows)
+		add_child(herds)
+		if not herds.setup(world, seen):
+			herds.queue_free()
+			herds = null
 	if site and seen == null and ResourceLoader.exists(occ) and not args.has("noocc"):
 		var oi := OccluderInstance3D.new()
 		oi.name = "Hides"
@@ -116,6 +125,13 @@ func _ready() -> void:
 			air = _add(Air.new(), "Air") as Air
 			air.setup(world, lamps)
 		doors.setup(world)
+		if Seen.has(world) and not args.has("noocc"): # (now that what moves has left it: the stacks hide half the yard)
+			seen = Seen.new()
+			seen.name = "Seen"
+			if seen.setup(world):
+				add_child(seen)
+			else:
+				seen = null
 		props.setup(world.loose)
 		lit.setup(world)
 		if not args.has("norain"):
@@ -528,6 +544,23 @@ func _govern(dt: float) -> void:
 		Settings.v["res"] = k # (the next start begins here)
 		_scale()
 
+## Bodies move sixty times a second, and are drawn in between where they are by then. When pictures take longer than that,
+## each had two or three of those steps to wait for, and was later still: then they move forty times a second.
+var _beat_mean := 16.0
+var _beat_wait := 3.0
+func _beat(dt: float) -> void:
+	if args.has("shot") or args.has("live") or args.has("test") or (bench and bench.on):
+		return
+	_beat_mean = lerpf(_beat_mean, minf(dt, 0.1) * 1000.0, 1.0 - exp(-dt / 0.8))
+	_beat_wait -= dt
+	if _beat_wait > 0.0:
+		return
+	var n := Engine.physics_ticks_per_second
+	var to := 40 if _beat_mean > (18.5 if n < 60 else 21.0) else 60
+	if to != n:
+		Engine.physics_ticks_per_second = to
+		_beat_wait = 3.0
+
 func _scale() -> void:
 	if not Settings.v["dynamicRes"]:
 		_gov.k = 1.0
@@ -545,6 +578,7 @@ func _process(dt: float) -> void:
 	if _lens.get_meta("on", false) and Engine.get_process_frames() % 2 == 0: # (it creeps: every other frame will do)
 		_lens.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_govern(dt)
+	_beat(dt)
 	if args.has("trace"):
 		print("frame %d at %d ms" % [Engine.get_process_frames(), Time.get_ticks_msec()])
 	# this start has proved itself: the next may use the renderer the player chose
@@ -569,6 +603,7 @@ func _process(dt: float) -> void:
 		_post_m.set_shader_parameter("scope_r", ring)
 
 func _exit_tree() -> void:
+	Engine.physics_ticks_per_second = 60
 	Mounts.drop()
 	Weigh.drop()
 	Lit.sparks.clear()

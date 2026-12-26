@@ -7,7 +7,7 @@ extends RefCounted
 ## that one alone. Nothing of it is shown.
 
 const PATH := "user://camino.json"
-const BUILD := 13 # (one more with each one given out: what went before is judged anew)
+const BUILD := 14 # (one more with each one given out: what went before is judged anew)
 const PIECES := ["luz", "tiras", "armas", "auditoria"] # (the likeliest first)
 
 static var out := [] # those put aside
@@ -16,6 +16,7 @@ static var _seen := 0
 static var _late := "" # what was put into this one alone, over one that opened: the first to be suspected
 static var _going := false
 static var _step := ""
+static var _falls_in_row := 0
 
 static func begin() -> void:
 	if _going or not OS.has_feature("mobile") and not OS.get_cmdline_user_args().has("--trail"):
@@ -29,6 +30,7 @@ static func begin() -> void:
 	if same:
 		out = was.get("out", [])
 		why = was.get("why", "")
+		_falls_in_row = int(was.get("falls", 0))
 	var falls := _falls()
 	var late := falls.filter(func(f: Dictionary) -> bool: return f["when"] > _seen)
 	for f: Dictionary in late:
@@ -59,11 +61,12 @@ static func during(piece: String, does: Callable) -> Variant:
 
 static func done() -> void:
 	_step = ""
+	_falls_in_row = 0
 	if _going:
 		_write("listo", true)
 
 static func _write(step: String, whole: bool) -> void:
-	Settings.write_json(PATH, {"build": BUILD, "out": out, "why": why, "seen": _seen, "late": _late, "at": step, "done": whole})
+	Settings.write_json(PATH, {"build": BUILD, "out": out, "why": why, "seen": _seen, "late": _late, "falls": _falls_in_row, "at": step, "done": whole})
 
 static func _blame(step: String, bad: Array) -> void:
 	var calls := calls_of(bad[0]["trace"]) if not bad.is_empty() else ""
@@ -74,7 +77,10 @@ static func _blame(step: String, bad: Array) -> void:
 		who = "luz"
 	elif who == "" and calls.contains("adreno"): # (while it was told what to do)
 		who = "tiras"
-	if who == "" or who in out:
+	_falls_in_row += 1
+	if who == "" and _falls_in_row < 2: # (nothing points to any of them, as when the card itself is lost: it is tried again as it is, from clean programs. 0.7.6 blamed the maps' light for a fall that had nothing to do with it, and every map went slower from then on)
+		pass
+	elif who == "" or who in out:
 		var left := PIECES.filter(func(p: String) -> bool: return not p in out)
 		who = left[0] if not left.is_empty() else ""
 	if who != "":

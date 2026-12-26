@@ -203,10 +203,13 @@ static func boot(mobile: bool) -> void:
 		if mobile and int(d.get("since", 0)) < 47: # (it was off unless asked for, and now it is on unless refused)
 			v["dynamicRes"] = true
 			write_json(PATH, kept_as())
+		if mobile and int(d.get("since", 0)) < 48: # (what was refused was the dear one, that gave back little)
+			v["between"] = 2
+			write_json(PATH, kept_as())
 
 static func kept_as() -> Dictionary:
 	var d := v.duplicate()
-	d["since"] = 47
+	d["since"] = 48
 	return d
 
 static func read_json(p: String) -> Variant:
