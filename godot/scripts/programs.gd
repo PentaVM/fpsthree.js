@@ -23,6 +23,8 @@ static func all(main: Node3D, frame: Callable, said: Callable, most := 20.0) -> 
 ## all of it again (170 MB) each time it had grown by three, in the middle of the game, with everything waiting meanwhile;
 ## and wrote a few bytes too many after it, for which it was not accepted at the next start and all was made anew. So it
 ## is written once, when all of them are made (before the game is shown, or when it is left), and cut where it ends.
+## (project.godot: how much more there has to be for the engine to write it by itself. When the driver says that it holds
+## less than before, the engine takes that for as much as a number can be: so it is more than any number it has.)
 const CHUNK := "rendering/rendering_device/pipeline_cache/save_chunk_size_mb"
 static func keep() -> void:
 	var rd := RenderingServer.get_rendering_device()
@@ -71,6 +73,14 @@ static func trim() -> bool:
 			f.close()
 			print("kept programs: %.1f MB, cut by %d bytes" % [end / 1048576.0, long - end])
 	return true
+
+## When it was written, and how long it is.
+static func mark() -> String:
+	var o := ""
+	if DirAccess.dir_exists_absolute("user://vulkan"):
+		for f in DirAccess.get_files_at("user://vulkan"):
+			o += "%s %d %d " % [f, FileAccess.get_modified_time("user://vulkan/" + f), FileAccess.get_size("user://vulkan/" + f)]
+	return o
 
 static func made() -> int:
 	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)

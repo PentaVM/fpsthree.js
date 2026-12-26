@@ -7,6 +7,7 @@ repositorio es público.
 
 | Versión | Código | Fecha | Cómo se sabe |
 | --- | --- | --- | --- |
+| 0.7.3 | El de «What brought 0.7 down…» | 26/12/2026 | La 0.7 entera, con el fallo del arranque reparado (`strips.gd`): vuelven la luz propia y las texturas por tiras. La caché de programas de la gráfica ya no se guarda mal |
 | 0.7.2 | El de «The audit is back…» | 26/12/2026 | La 0.7.1 con el botón AUDITORÍA de vuelta, que en la 0.7.1 se quitó por error |
 | 0.7.1 | El de «A start that falls…» | 26/12/2026 | La 0.7, que se cerraba al abrir en el teléfono, con un arranque que aparta la pieza que falla |
 | 0.7 | El de «Phone: light of the maps…» | 26/12/2026 | Hecha con él, a partir del registro de la 0.6 en el teléfono; lleva también el registro |
@@ -17,7 +18,7 @@ repositorio es público.
 | 0.2 | `31d6607` (apk-46) | 24/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 | 0.1 | `22a2671` | 23/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 
-Se sigue desde la 0.7.2. De la 0.4 a la 0.7.2 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
+Se sigue desde la 0.7.3. De la 0.4 a la 0.7.3 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
 
 ## Las públicas
 

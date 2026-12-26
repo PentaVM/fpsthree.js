@@ -37,7 +37,20 @@ static func _let_go(r: RID) -> void:
 		RenderingServer.call_on_render_thread(rd.free_rid.bind(r))
 
 static func wanted() -> bool:
-	return Trail.has("tiras") and RenderingServer.get_current_rendering_method() == "mobile" and RenderingServer.get_rendering_device() != null
+	if _stands < 0:
+		var rd := RenderingServer.get_rendering_device()
+		var can := RenderingServer.get_current_rendering_method() == "mobile" and rd != null
+		if can and rd.texture_is_format_supported_for_usage(RenderingDevice.DATA_FORMAT_ASTC_4x4_UNORM_BLOCK, RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT):
+			can = rd.texture_is_format_supported_for_usage(THIRD, RenderingDevice.TEXTURE_USAGE_SAMPLING_BIT)
+		_stands = int(can)
+	return _stands == 1 and Trail.has("tiras")
+
+## An ASTC picture is made to be seen in a third way that nobody uses. The engine leaves in each one it makes, with the way
+## it is first seen, the place of something of its own that is gone the moment it is made (texture_create: `decode_mode`),
+## and gives that to the card's driver when it is to be seen again in that same way: whatever is there by then. That took
+## the game down at its start. Seen first in this way it leaves nothing, and in both of the others it is seen anew.
+const THIRD := RenderingDevice.DATA_FORMAT_ASTC_4x4_SFLOAT_BLOCK
+static var _stands := -1
 
 ## What the engine keeps of a picture of the project, where that is (its .import says).
 static func file_of(path: String) -> String:
@@ -162,7 +175,7 @@ static func _room(p: Dictionary, layers: int) -> RID:
 	var rd := RenderingServer.get_rendering_device()
 	var like := rd.texture_get_format(RenderingServer.texture_get_rd_texture((p["parts"][0][0] as Texture2D).get_rid()))
 	var f := RDTextureFormat.new()
-	f.format = like.format
+	f.format = SEEN_AS.get(like.format, like.format) # (made as colour it is seen both ways; made as data, as data alone)
 	f.width = p["size"].x
 	f.height = p["size"].y
 	f.mipmaps = p["levels"]
@@ -173,7 +186,11 @@ static func _room(p: Dictionary, layers: int) -> RID:
 	if SEEN_AS.has(like.format):
 		f.add_shareable_format(like.format)
 		f.add_shareable_format(SEEN_AS[like.format])
-	return rd.texture_create(f, RDTextureView.new())
+	var first := RDTextureView.new()
+	if like.format == RenderingDevice.DATA_FORMAT_ASTC_4x4_UNORM_BLOCK:
+		f.add_shareable_format(THIRD)
+		first.format_override = THIRD
+	return rd.texture_create(f, first)
 
 static func _lay(p: Dictionary, on: RID, layer: int) -> void:
 	var rd := RenderingServer.get_rendering_device()

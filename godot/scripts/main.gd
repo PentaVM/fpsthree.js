@@ -584,10 +584,11 @@ static func leave(tree: SceneTree) -> void:
 		tree.quit()
 		return
 	if Programs.made() > _kept_at + 8:
+		var was := Programs.mark()
 		Programs.keep()
-		for i in 12:
+		for i in 15:
 			await tree.create_timer(0.3, true, false, true).timeout
-			if Programs.trim() and i > 2:
+			if Programs.trim() and Programs.mark() != was: # (the one now written, whole)
 				break
 	OS.kill(OS.get_process_id())
 
@@ -595,9 +596,11 @@ static var _kept_at := 0
 ## The programs' file, once it has been written (programs.gd).
 func _trim() -> void:
 	_kept_at = Programs.made()
-	for i in 15:
-		await get_tree().create_timer(2.0, true, false, true).timeout
+	var i := 0
+	while is_inside_tree():
+		await get_tree().create_timer(2.0 if i < 15 else 20.0, true, false, true).timeout
 		Programs.trim()
+		i += 1
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
