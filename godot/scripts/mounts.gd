@@ -429,11 +429,12 @@ static func _model(n: String, copy := true) -> Node3D:
 			_tpl[n] = h
 	return _tpl[n].duplicate() if copy else _tpl[n]
 
-## Both kept models are nodes of no tree: whoever quits frees them.
+## The kept models are nodes of no tree: they are freed once the guns are built (looks.gd), and by whoever quits.
 static func drop() -> void:
 	for n: Node in _tpl.values():
 		n.free()
 	_tpl.clear()
+	_finished.clear()
 
 static func _to(n: Node3D, root: Node) -> Transform3D:
 	var t := Transform3D.IDENTITY

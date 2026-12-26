@@ -438,6 +438,24 @@ func prepare(ids: Array) -> void:
 	for id in ids:
 		_kit(id)
 
+## Those he carries stay, and that in his hands; the rest is let go.
+func keep(ids: Array) -> void:
+	for id: String in _kits.keys():
+		var kit: Dictionary = _kits[id]
+		if id in ids or is_same(kit, K) or id == _pending:
+			continue
+		_kits.erase(id)
+		for n in ["gun", "spare", "falling"]:
+			if kit[n]:
+				(kit[n] as Node).queue_free()
+
+## How many times larger the strongest sight of those he carries shows things.
+func strongest() -> float:
+	var o := 1.0
+	for kit: Dictionary in _kits.values():
+		o = maxf(o, float(kit["line"]["mag"]))
+	return o
+
 func _kit(id: String) -> Dictionary:
 	if _kits.has(id):
 		return _kits[id]

@@ -67,9 +67,14 @@ func _init(unit: float) -> void:
 	_vp.add_child(_cam)
 	texture = _vp.get_texture()
 
+func _exit_tree() -> void:
+	_g = {}
+	Looks.tidy()
+
 func show_gun(id: String) -> void:
 	for c in _turn.get_children():
 		c.queue_free()
+		Looks.tidy()
 	_g = Weapons.make(id, Settings.v["camo"] != "none")
 	Mounts.dress(_g)
 	_turn.add_child(_g["root"])
@@ -81,6 +86,7 @@ func show_gun(id: String) -> void:
 func refit() -> void:
 	if not _g.is_empty() and Mounts.dress(_g):
 		_studio()
+		Looks.tidy()
 
 ## Its lit parts by this light, and how much room it takes.
 func _studio() -> void:

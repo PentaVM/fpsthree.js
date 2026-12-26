@@ -12,6 +12,7 @@ var world: Node3D
 var site: Site # the world, if it is one of the migrated maps and not the yard
 var env: Environment
 var seen: Seen
+var near: Near # (its pictures as large as they are seen)
 var mirror_env: Environment
 var mobile := false
 var args := {}
@@ -173,6 +174,12 @@ func _ready() -> void:
 	storm = _add(Storm.new(), "Storm") as Storm
 	storm.setup(game, env)
 	storm.others = [mirror_env]
+	if site and Near.has(world) and not args.has("nonear"):
+		near = Near.new()
+		if near.setup(world, self):
+			add_child(near)
+		else:
+			near = null
 	storm.still = site != null or (args.has("shot") and not args.has("strike"))
 	weather = _add(Weather.new(), "Weather") as Weather
 	weather.setup(self)
@@ -336,7 +343,8 @@ func _expose(dt: float) -> void:
 		seen = _lum
 	if _lum == INF or args.has("shot"):
 		_lum = seen
-	_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
+	if _lum != INF: # (nothing has been metered yet)
+		_lum += (seen - _lum) * (1.0 - exp(-dt / (1.6 if seen > _lum else 0.55)))
 	var ev := clampf(-(_lum + log(Air.UNIT) / log(2.0)) + log(float(weather.now["grey"])) / log(2.0), -8.0, 5.5) + float(Settings.v["brightness"])
 	if site:
 		_expose_in(seen, dt)
@@ -643,6 +651,8 @@ func _post() -> void:
 	eye = Eye.new() # (after the wet ground's mirror and the haze: they are drawn in this order, and it reads them)
 	add_child(eye)
 	eye.setup(get_viewport())
+	if site:
+		eye.one_lamp()
 	var l := CanvasLayer.new()
 	l.name = "Post"
 	l.layer = 1

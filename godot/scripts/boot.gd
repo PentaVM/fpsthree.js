@@ -102,6 +102,7 @@ func _run() -> void:
 	var main: Node3D = (_held.back() as PackedScene).instantiate()
 	get_tree().root.add_child(main)
 	get_tree().current_scene = main
+	_held.clear() # (it has all it needs: the light of a map, that it has put together its own way, was here twice)
 	await _warm(main, main.eye)
 	AudioServer.set_bus_mute(0, false)
 	for x in OS.get_cmdline_user_args(): # (a check of this start alone: --boot=<picture>)
@@ -111,10 +112,15 @@ func _run() -> void:
 				await _frame()
 				if i % 12 == 0:
 					print("boot frame %d: meter %s light %s exposure %s" % [i, main.meter.value if main.meter else 0.0, main._lum, main.env.tonemap_exposure])
-					get_viewport().get_texture().get_image().save_png(x.trim_prefix("--boot=").get_basename() + ("" if i == 0 else "_%d" % i) + ".png")
+					_keep(get_viewport(), x.trim_prefix("--boot=").get_basename() + ("" if i == 0 else "_%d" % i) + ".png")
 			get_tree().quit()
 			return
 	queue_free()
+
+func _keep(of: Viewport, path: String) -> void:
+	var i := of.get_texture().get_image()
+	if i: # (none without a screen)
+		i.save_png(path)
 
 func _ask_data() -> void:
 	var n := int(Packs.data()["n"])
@@ -153,6 +159,8 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 		if n is Light3D and n.visible:
 			lights.append(n)
 			n.visible = false
+		elif n is ReflectionProbe: # (once all is as it will be: site.gd)
+			n.visible = false
 		elif n is GeometryInstance3D and n.visible:
 			var k := _key(n)
 			if not steps.has(k):
@@ -167,6 +175,9 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 		if env.get(q[0]) != q[1]:
 			parts[q[0]] = env.get(q[0])
 			env.set(q[0], q[1])
+	if main.near: # (the game stands still and nothing of it is drawn yet: all its materials at once would stop everything)
+		_say("Cargando las texturas de cerca", 0.44)
+		await main.near.settle()
 	_undo = func() -> void:
 		for q: String in parts:
 			env.set(q, parts[q])
@@ -179,6 +190,9 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 				l.visible = true
 		if mirror:
 			mirror.render_target_update_mode = mm
+		if main.site:
+			for p: ReflectionProbe in main.site.mirrors:
+				p.visible = true
 		vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		get_tree().paused = was
 	_say("Preparando la imagen", 0.44)
@@ -209,7 +223,7 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 			_half = true
 			for x in OS.get_cmdline_user_args():
 				if x.begins_with("--boot="):
-					vp.get_texture().get_image().save_png(x.trim_prefix("--boot=").get_basename() + "_half.png")
+					_keep(vp, x.trim_prefix("--boot=").get_basename() + "_half.png")
 		t = Time.get_ticks_msec() - t
 		at_once = clampi(at_once * 2 if t < 60 else at_once / 2, 1, 16)
 	_say("Encendiendo las luces", 0.88)
@@ -219,11 +233,22 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	await _frame()
 	_say("Mojando el suelo" if main.site == null else "Asentando el polvo", 0.94)
 	await _frame()
+	if main.site:
+		await main.site.reflect(vp, main.game.beam, _frame)
 	# behind the curtain still: what a fight shows; then the fog fills in, and the eye takes in the light that is really there
 	# (it was dazzled by the half-dressed yard, and would come out of it before the player's eyes)
 	get_tree().paused = was
 	_say("Ensayando el combate", 0.97)
 	await main.game.rehearse(_frame, func() -> void: await Programs.all(main, _frame, func(k: float) -> void: _say("Preparando las luces", 0.97 + 0.03 * k)))
+	if main.site: # (where one can walk to: asked for in the middle of a fight, it stopped it for half a second)
+		for n in 30:
+			if not main.site.places().is_empty():
+				break
+			await _frame()
+	if main.seen:
+		main.seen.begin()
+	if main.near:
+		main.near.begin()
 	_say("Listo", 1.0)
 	var t0 := Time.get_ticks_msec()
 	for n in 24:

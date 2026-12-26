@@ -130,8 +130,9 @@ vec3 shine(vec3 lit, vec3 from, vec3 n, vec3 face, vec3 eye, float rough, vec3 f
 #define LIT(n, face, from) (v_layer < -1.5 ? vec4(vec3(v_uv3, v_fine) * (l_gain * g_pre) + l_least * g_pre, 1.0) : vec4(baked(UV2, n, face, from), 1.0))
 #endif
 // leaves so small that they thin out by distance are kept as thick as they are
+uniform float t_fine = 1.0; // (how many times larger their picture is than the one there now: scripts/near.gd)
 float thick(sampler2D t, vec2 uv, float a) {
-	vec2 s = vec2(textureSize(t, 0));
+	vec2 s = vec2(textureSize(t, 0)) * t_fine;
 	vec2 d = max(abs(dFdx(uv * s)), abs(dFdy(uv * s)));
 	return a * (1.0 + clamp(log2(max(max(d.x, d.y), 1.0)), 0.0, 6.0) * 0.25);
 }

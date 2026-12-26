@@ -37,6 +37,12 @@ func setup(root: Viewport) -> void:
 	RenderingServer.frame_pre_draw.connect(_see)
 	_sized()
 
+## On a map lit beforehand one light alone throws shadows, the torch, and for an instant that of a blast: a quarter of
+## the ground that the yard's floods need, of which the torch has as much as it had.
+func one_lamp() -> void:
+	positional_shadow_atlas_size = 4096
+	set_positional_shadow_atlas_quadrant_subdiv(0, Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_1)
+
 func _exit_tree() -> void:
 	if I == self:
 		I = null

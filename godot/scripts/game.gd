@@ -383,7 +383,7 @@ func find_refuge(e: Enemy) -> PackedVector3Array:
 	var near := maxf(3.0, me.distance_to(pp) * 0.6)
 	var best := PackedVector3Array()
 	var bs := INF
-	var tried := 0
+	var some: Array[Vector3] = []
 	for k in 160:
 		var a := randf() * TAU
 		var p: Vector3
@@ -399,8 +399,15 @@ func find_refuge(e: Enemy) -> PackedVector3Array:
 			p = _at(c)
 		if p.distance_to(pp) < me.distance_to(pp) or line_clear(p, pp):
 			continue
+		some.append(p)
+		if some.size() >= 14:
+			break
+	# (the nearest first: once one is farther than the way to the best, so are the rest)
+	some.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_squared_to(me) < b.distance_squared_to(me))
+	for p: Vector3 in some:
+		if p.distance_to(me) >= bs:
+			break
 		var pth := find_path(me, p)
-		tried += 1
 		if pth.size() > 1:
 			var far := 0.0
 			var ok := true
@@ -410,8 +417,6 @@ func find_refuge(e: Enemy) -> PackedVector3Array:
 			if ok and far < bs:
 				bs = far
 				best = pth
-		if tried >= 14:
-			break
 	return best
 
 # ------------------------------------------------------------------- their fire
@@ -588,6 +593,9 @@ func loadout() -> void:
 		ammo[id] = _full(id)
 	vm.prepare(kit)
 	_take(true)
+	vm.keep(kit)
+	player.hero.keep(kit)
+	Looks.tidy()
 
 func _take(instant := false) -> void:
 	var id: String = kit[slot]

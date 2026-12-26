@@ -31,9 +31,18 @@ var _costs: Array = []
 var _base := 0.0
 var _from := 0
 var _game := 0.0
+var _steps := 0 # when the frame's first step of the physics began
+var _physics := 0.0 # and what all of them took
 
 func _ready() -> void: # (the engine's own count of the game's time has the wait for the screen in it)
-	get_tree().process_frame.connect(func() -> void: _from = Time.get_ticks_usec())
+	get_tree().process_frame.connect(func() -> void:
+		_from = Time.get_ticks_usec()
+		_physics = (_from - _steps) / 1000.0 if _steps > 0 else 0.0
+		_steps = 0)
+	# (the engine tells the worst step of each second, and not what they take)
+	get_tree().physics_frame.connect(func() -> void:
+		if _steps == 0:
+			_steps = Time.get_ticks_usec())
 	RenderingServer.frame_pre_draw.connect(func() -> void: _game = (Time.get_ticks_usec() - _from) / 1000.0)
 
 func _route() -> bool:
@@ -113,7 +122,7 @@ func _process(dt: float) -> void:
 			cpu += RenderingServer.viewport_get_measured_render_time_cpu(v)
 			_draws += RenderingServer.viewport_get_render_info(v, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME) + RenderingServer.viewport_get_render_info(v, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_DRAW_CALLS_IN_FRAME)
 			_tris += RenderingServer.viewport_get_render_info(v, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_VISIBLE, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME) + RenderingServer.viewport_get_render_info(v, RenderingServer.VIEWPORT_RENDER_INFO_TYPE_SHADOW, RenderingServer.VIEWPORT_RENDER_INFO_PRIMITIVES_IN_FRAME)
-		var row := PackedFloat32Array([ms, _gpu(), cpu, _game, Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0])
+		var row := PackedFloat32Array([ms, _gpu(), cpu, _game, _physics])
 		_rows.append(row)
 		var made := _pipelines()
 		_slow.append([ms, _t, row[1], row[2] + row[3] + row[4], made - _made])
@@ -217,9 +226,27 @@ func _done() -> void:
 		"draws": _draws / n, "tris": _tris / n, "costs": _costs, "slow": _slow, "advice": advice, "hz": hz,
 		"vram": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_VIDEO_MEM_USED) / 1048576.0,
 		"tex": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TEXTURE_MEM_USED) / 1048576.0,
-		"ram": OS.get_static_memory_usage() / 1048576.0}
+		"buf": RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_BUFFER_MEM_USED) / 1048576.0,
+		"ram": _own()}
 	_write(out, all)
 	hud.menu.result(out)
+
+## The megabytes that the whole game holds (a finished game does not count its own; the system does).
+static func _own() -> float:
+	var own := OS.get_static_memory_usage() / 1048576.0
+	if own < 1.0 and OS.has_feature("linuxbsd") or OS.has_feature("android"):
+		own = _said("/proc/%d/status" % OS.get_process_id(), "VmRSS")
+	return own
+
+## What the system says of its memory, in megabytes (0: it does not say).
+static func _said(file: String, what: String) -> float:
+	var out := []
+	if OS.execute("cat", [file], out) != 0 or out.is_empty():
+		return 0.0
+	for l in String(out[0]).split("\n"):
+		if l.begins_with(what + ":"):
+			return l.get_slice(":", 1).strip_edges().to_float() / 1024.0
+	return 0.0
 
 ## The same in plain words, for whoever is to look into it: nothing in it but the machine and the numbers.
 func _write(r: Dictionary, all: PackedFloat32Array) -> void:
@@ -227,12 +254,20 @@ func _write(r: Dictionary, all: PackedFloat32Array) -> void:
 	var at := func(u: float) -> float: return all[clampi(int(u * all.size()), 0, all.size() - 1)] if all.size() else 0.0
 	var vs: Vector2i = main.get_viewport().get_visible_rect().size
 	l.append("PRUEBA DE RENDIMIENTO · %s · %s" % [Site.called(Settings.place()), Settings.v["mode"]])
-	l.append("Equipo: %s %s · %s × %d · RAM %d MB" % [OS.get_name(), OS.get_model_name(), OS.get_processor_name(), OS.get_processor_count(), int(OS.get_memory_info()["physical"]) / 1048576])
+	var has := maxf(0.0, float(OS.get_memory_info()["physical"]) / 1048576.0)
+	var free := maxf(0.0, float(OS.get_memory_info()["available"]) / 1048576.0)
+	if OS.has_feature("android"): # (there the engine does not ask)
+		has = _said("/proc/meminfo", "MemTotal")
+		free = _said("/proc/meminfo", "MemAvailable")
+	l.append("Equipo: %s %s · %s × %d · RAM %d MB (libres %d)" % [OS.get_name(), OS.get_model_name(), OS.get_processor_name(), OS.get_processor_count(), int(has), int(free)])
 	l.append("Gráfica: %s · %s · %s" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version(), RenderingServer.get_current_rendering_method()])
 	l.append("Pantalla: %d×%d a %.0f Hz · ventana %d×%d · escena al %.0f %%" % [DisplayServer.screen_get_size().x, DisplayServer.screen_get_size().y, r["hz"], get_window().size.x, get_window().size.y, 100.0 * main.eye.size.y / maxi(1, get_window().size.y)])
 	l.append("FPS: media %.1f · 1 %% peor %.1f · imagen %.2f ms (mitad %.2f, 95 %% %.2f, 99 %% %.2f, peor %.2f)" % [r["avg"], r["low"], r["ms"], at.call(0.5), at.call(0.95), at.call(0.99), at.call(1.0)])
 	l.append("Gráfica %.2f ms · procesador: dibujar %.2f, juego %.2f, física %.2f ms" % [r["gpu"], r["draw"], r["game"], r["physics"]])
-	l.append("Dibujos %d · triángulos %d · memoria de vídeo %d MB (texturas %d) · RAM del juego %d MB" % [int(r["draws"]), int(r["tris"]), int(r["vram"]), int(r["tex"]), int(r["ram"])])
+	l.append("Dibujos %d · triángulos %d · memoria de vídeo %d MB (texturas %d, geometría %d, resto %d) · RAM del juego %d MB" % [int(r["draws"]), int(r["tris"]), int(r["vram"]), int(r["tex"]), int(r["buf"]), int(r["vram"] - r["tex"] - r["buf"]), int(r["ram"])])
+	if main.near:
+		var w: Vector2 = main.near.weight()
+		l.append("Texturas del mapa: %d MB cargadas de %d" % [int(w.x), int(w.y)])
 	l.append("Quieto, la gráfica tarda %.2f ms. Lo que se lleva cada cosa:" % _base)
 	for c: Array in r["costs"]:
 		l.append("  %s: %.2f ms" % c)

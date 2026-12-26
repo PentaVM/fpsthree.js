@@ -114,6 +114,41 @@ static func hold(n: Node3D) -> void:
 			if a is BaseMaterial3D and not a.resource_name.begins_with("Glass"):
 				m.set_surface_override_material(i, _gear(a, false, true, false))
 
+## What nobody wears any more is let go: every gun that had been looked at in the arsenal, and all that had been
+## tried on it, stayed on the card with its pictures until the game was closed. (when the nodes that wore them are gone)
+static var _due := false
+static func tidy() -> void:
+	if _due:
+		return
+	_due = true
+	for i in 3:
+		await (Engine.get_main_loop() as SceneTree).process_frame
+	_due = false
+	Mounts.drop()
+	sweep()
+
+static func sweep() -> int:
+	var n := 0
+	for k: String in _made.keys():
+		var m: Material = _made[k]
+		# (this one, that of the list by the first person's lens, and the one in hand here: anybody else wears it)
+		var std := m as BaseMaterial3D
+		var own := 2 + (vm.count(m) if m is ShaderMaterial else _vm_std.count(std))
+		if std:
+			own += 1
+		if m.get_reference_count() <= own:
+			_made.erase(k)
+			if std:
+				_vm_std.erase(std)
+			else:
+				vm.erase(m)
+			n += 1
+	for i in range(vm_optics.size() - 1, -1, -1):
+		var m := vm_optics[i]
+		if m.get_reference_count() <= 2:
+			vm_optics.remove_at(i)
+	return n
+
 static func set_camo(cols: Array, metal := 0.0) -> void:
 	RenderingServer.global_shader_parameter_set("g_camo", 1.0 if cols.size() == 3 else 0.0)
 	if cols.size() == 3:

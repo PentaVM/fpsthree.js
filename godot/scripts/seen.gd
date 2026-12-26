@@ -106,6 +106,34 @@ func _at(p: Vector3) -> int:
 						best = _who[i]
 	return best
 
+## The rooms' mirrors have been drawn: from now on, only what is seen.
+func begin() -> void:
+	_wait = 0
+
+## The pieces seen from anywhere within r metres of p, a bit each (none: it is not known, take them all).
+func around(p: Vector3, r: float) -> PackedByteArray:
+	if off or _at(p) < 0:
+		return PackedByteArray()
+	var o := PackedInt64Array()
+	o.resize((_pb + 7) / 8)
+	var done := {}
+	var a := (p - Vector3(r, 2.5, r) - _lo) / Vector3(_c, _cy, _c)
+	var b := (p + Vector3(r, 2.5, r) - _lo) / Vector3(_c, _cy, _c)
+	for y in range(maxi(0, floori(a.y)), mini(_ny - 1, floori(b.y)) + 1):
+		for z in range(maxi(0, floori(a.z)), mini(_nz - 1, floori(b.z)) + 1):
+			for x in range(maxi(0, floori(a.x)), mini(_nx - 1, floori(b.x)) + 1):
+				var row := _who[(y * _nz + z) * _nx + x]
+				if row < 0 or done.has(row):
+					continue
+				done[row] = true
+				var from := row * _pb
+				var whole := _pb >> 3
+				for k in whole:
+					o[k] |= _sees.decode_s64(from + k * 8)
+				for k in range(whole * 8, _pb):
+					o[whole] |= _sees[from + k] << ((k & 7) * 8)
+	return o.to_byte_array()
+
 ## May anything of a thing at p, r metres round, be seen from where the eye is now?
 func sees(p: Vector3, r := 0.6) -> bool:
 	if _row < 0 or _air.is_empty(): # (a map in the open keeps no list of places: it would be larger than the map)

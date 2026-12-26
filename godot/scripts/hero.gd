@@ -228,6 +228,14 @@ func refit() -> void:
 	for g: Dictionary in guns.values():
 		_dress(g)
 
+## Those he carries stay, and that in his hands; the rest is let go.
+func keep(ids: Array) -> void:
+	for id: String in guns.keys():
+		if id in ids or is_same(guns[id], gun):
+			continue
+		(guns[id]["holder"] as Node).queue_free()
+		guns.erase(id)
+
 ## Where his hands hold this gun: as the first person's do (weapons.json), knuckles on knuckles,
 ## on a gun of its own size and with hands of his.
 func _hands_on(kit: Dictionary, off: Vector3) -> Dictionary:

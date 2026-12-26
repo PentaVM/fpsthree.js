@@ -80,6 +80,10 @@ func prepare() -> void:
 		for i in range(0, sh.size(), 9):
 			sh[i] += dim / 0.282095)
 	_map = get_world_3d().navigation_map
+	var few := "res://maps/%s/ways.res" % get_meta("id")
+	if ResourceLoader.exists(few): # (the same ground in fewer pieces: tools/ways.gd)
+		(get_node("Ways") as NavigationRegion3D).navigation_mesh = load(few)
+	_patch((get_node("Ways") as NavigationRegion3D).navigation_mesh)
 	print("map: air ", Time.get_ticks_msec())
 	NavigationServer3D.map_set_cell_size(_map, 0.1)
 	NavigationServer3D.map_set_cell_height(_map, 0.05)
@@ -216,6 +220,8 @@ func _men(p: Vector3) -> void:
 		RenderingServer.global_shader_parameter_set("g_men" if k == 0 else "g_men_too", Projection(x, y, z, h))
 
 func _process(_dt: float) -> void:
+	if not _coming.is_empty():
+		_patched()
 	var cam := get_viewport().get_camera_3d()
 	if cam and get_meta("day", false):
 		_men(cam.global_position)
@@ -237,6 +243,37 @@ func _process(_dt: float) -> void:
 			(c[0] as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if near else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 ## The rooms as polished things see them, each drawn once.
+var mirrors: Array[ReflectionProbe] = []
+
+## All of them now, behind the curtain (boot.gd). The engine draws each when it first comes into view: all round, in one
+## frame, and then seven more to blur it, with all that the walls hide (seen.gd) drawn for the eye too until the last was
+## done. In a house of twenty-three rooms that was the first four hundred frames, and those first in view while the
+## place was still being dressed were left dark.
+func reflect(eye: SubViewport, beam: Node3D, frame: Callable) -> void:
+	if mirrors.is_empty():
+		return
+	var lit := beam != null and beam.visible
+	if lit:
+		beam.visible = false
+	for p in mirrors:
+		p.visible = true
+		RenderingServer.instance_set_ignore_culling(p.get_instance(), true)
+	await frame.call()
+	for p in mirrors:
+		RenderingServer.instance_set_ignore_culling(p.get_instance(), false)
+	eye.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var left := mirrors.size() * 9 + 2
+	while left > 0:
+		var t0 := Time.get_ticks_msec()
+		while left > 0 and Time.get_ticks_msec() - t0 < 40: # (then one that is shown, for the bar to move)
+			RenderingServer.force_draw(false)
+			left -= 1
+		await frame.call()
+		left -= 1
+	eye.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	if lit:
+		beam.visible = true
+
 func _mirrors() -> void:
 	if OS.get_cmdline_user_args().has("--noprobes"):
 		return
@@ -263,6 +300,7 @@ func _mirrors() -> void:
 		p.position = (lo + hi) * 0.5
 		p.origin_offset = at - p.position
 		add_child(p)
+		mirrors.append(p)
 
 func _joins(n: Node) -> void:
 	if n is MeshInstance3D:
@@ -318,8 +356,78 @@ func ready_ways() -> bool: # (they are put together on another thread)
 		_ready_ways = near(spawn["pos"]).distance_to(spawn["pos"]) < 4.0
 	return _ready_ways
 
+## The nearest place to p that can be walked on. The engine looks at every piece of the ground there is, and who looks
+## for cover asks forty times in a row: it is asked for each patch of it apart, with what lies BESIDE metres round it.
 func near(p: Vector3) -> Vector3:
+	var m: Variant = _patches.get(Vector2i(floori(p.x / PATCH), floori(p.z / PATCH)))
+	if m != null:
+		var q := NavigationServer3D.map_get_closest_point(m, p)
+		if q.distance_squared_to(p) < BESIDE * BESIDE: # (nothing outside the patch is nearer)
+			return q
 	return NavigationServer3D.map_get_closest_point(_map, p)
+
+const PATCH := 12.0
+const BESIDE := 4.0
+var _patches := {} # each -> its own map of ways
+var _coming := {} # -> those that the engine is putting together, and a corner of each
+var _patch_of: Array[RID] = [] # what there is to give back
+func _patch(nm: NavigationMesh) -> void:
+	_unpatch()
+	var v := nm.vertices
+	var by := {}
+	for i in nm.get_polygon_count():
+		var q := nm.get_polygon(i)
+		var lo := Vector2.INF
+		var hi := -Vector2.INF
+		for k in q:
+			lo = lo.min(Vector2(v[k].x, v[k].z))
+			hi = hi.max(Vector2(v[k].x, v[k].z))
+		for x in range(floori((lo.x - BESIDE) / PATCH), floori((hi.x + BESIDE) / PATCH) + 1):
+			for z in range(floori((lo.y - BESIDE) / PATCH), floori((hi.y + BESIDE) / PATCH) + 1):
+				by.get_or_add(Vector2i(x, z), []).append(q)
+	for at: Vector2i in by:
+		var m := NavigationMesh.new()
+		m.cell_size = nm.cell_size
+		m.cell_height = nm.cell_height
+		var to := {}
+		var c := PackedVector3Array()
+		for q: PackedInt32Array in by[at]:
+			for k in q:
+				if not to.has(k):
+					to[k] = c.size()
+					c.append(v[k])
+		m.vertices = c
+		for q: PackedInt32Array in by[at]:
+			var o := PackedInt32Array()
+			for k in q:
+				o.append(to[k])
+			m.add_polygon(o)
+		var map := NavigationServer3D.map_create()
+		NavigationServer3D.map_set_cell_size(map, 0.1)
+		NavigationServer3D.map_set_cell_height(map, 0.05)
+		NavigationServer3D.map_set_use_edge_connections(map, false)
+		NavigationServer3D.map_set_active(map, true)
+		var r := NavigationServer3D.region_create()
+		NavigationServer3D.region_set_map(r, map)
+		NavigationServer3D.region_set_navigation_mesh(r, m)
+		_coming[at] = [map, c[0]]
+		_patch_of.append_array([r, map])
+
+func _patched() -> void:
+	for at: Vector2i in _coming.keys():
+		var m: RID = _coming[at][0]
+		# (it says that it is ready before its ground is in it)
+		if NavigationServer3D.map_get_iteration_id(m) > 0 and NavigationServer3D.map_get_closest_point(m, _coming[at][1]).distance_squared_to(_coming[at][1]) < 0.01:
+			NavigationServer3D.map_set_active(m, false) # (it does not change: the engine need not look at it again)
+			_patches[at] = m
+			_coming.erase(at)
+
+func _unpatch() -> void:
+	_patches = {}
+	_coming = {}
+	for r in _patch_of:
+		NavigationServer3D.free_rid(r)
+	_patch_of.clear()
 
 func free_at(p: Vector3) -> bool:
 	var q := near(p)
@@ -329,14 +437,13 @@ func free_at(p: Vector3) -> bool:
 var _ask := NavigationPathQueryParameters3D.new()
 var _told := NavigationPathQueryResult3D.new()
 func path(from: Vector3, to: Vector3) -> PackedVector3Array:
-	var end := near(to)
 	_ask.map = _map
-	_ask.start_position = near(from)
-	_ask.target_position = end
+	_ask.start_position = from # (the engine itself goes from the nearest place to it, and to the nearest)
+	_ask.target_position = to
 	_ask.path_search_max_polygons = 0 # (a long way through a wood goes over thousands of them)
 	NavigationServer3D.query_path(_ask, _told)
 	var w := _told.path
-	if w.size() < 2 or w[w.size() - 1].distance_to(end) > 0.8:
+	if w.size() < 2 or w[w.size() - 1].distance_to(to) > 0.4 and w[w.size() - 1].distance_to(near(to)) > 0.8:
 		return PackedVector3Array()
 	return w
 
@@ -415,6 +522,7 @@ func gates(list: Array) -> Array[NavigationRegion3D]:
 		return m
 	set_meta("ways", nm) # (the radar's plan is drawn from the whole)
 	ways.navigation_mesh = make.call(polys)
+	_patch(ways.navigation_mesh)
 	var o: Array[NavigationRegion3D] = []
 	for s: Array in strips:
 		var r := NavigationRegion3D.new()
@@ -518,12 +626,39 @@ func light_at(p: Vector3) -> Color:
 
 ## The plan of the floor at height y, for the radar: [picture, x0 z0 width depth]. Drawn once from the ways.
 const PX := 0.2
-var _plans := {}
+var _plans := {} # for each metre and a half of height
+var _drawing := {} # -> the task that is drawing it
+var _band := 0
+## (On another thread: where the ground rises and falls there is another at every metre and a half, and each stopped
+## the game for a quarter of a second or more. That above and that below are drawn before they are needed.)
 func plan(y: float) -> Array:
 	var k := roundi(y / 1.5)
-	if _plans.has(k):
-		return _plans[k]
-	var nm: NavigationMesh = get_meta("ways", (get_node("Ways") as NavigationRegion3D).navigation_mesh)
+	for q: int in _drawing.keys():
+		if WorkerThreadPool.is_task_completed(_drawing[q][0]):
+			WorkerThreadPool.wait_for_task_completion(_drawing[q][0])
+			_plans[q] = [ImageTexture.create_from_image(_drawing[q][1][0]), Vector4(box.position.x, box.position.z, ceili(box.size.x / PX) * PX, ceili(box.size.z / PX) * PX)]
+			_drawing.erase(q)
+	if _plans.has(k) and k != _band:
+		_band = k
+		for q: int in _plans.keys():
+			if absi(q - k) > 2:
+				_plans.erase(q)
+	if _drawing.is_empty():
+		for q: int in [k, k + 1, k - 1]:
+			if not _plans.has(q):
+				var nm: NavigationMesh = get_meta("ways", (get_node("Ways") as NavigationRegion3D).navigation_mesh)
+				var out := []
+				_drawing[q] = [WorkerThreadPool.add_task(_plan.bind(nm, q * 1.5, out), false, "plan"), out]
+				break
+	return _plans.get(k, _plans.get(_band, []))
+
+func _exit_tree() -> void:
+	for q: int in _drawing:
+		WorkerThreadPool.wait_for_task_completion(_drawing[q][0])
+	_drawing.clear()
+	_unpatch()
+
+func _plan(nm: NavigationMesh, y: float, out: Array) -> void:
 	var v := nm.vertices
 	var w := ceili(box.size.x / PX)
 	var h := ceili(box.size.z / PX)
@@ -570,5 +705,4 @@ func plan(y: float) -> Array:
 			if close:
 				img.set_pixel(i, j, Color8(196, 204, 196, 235) if by else Color8(120, 128, 124, 150))
 	img.generate_mipmaps()
-	_plans[k] = [ImageTexture.create_from_image(img), Vector4(box.position.x, box.position.z, w * PX, h * PX)]
-	return _plans[k]
+	out.append(img)
