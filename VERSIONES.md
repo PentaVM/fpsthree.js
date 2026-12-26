@@ -7,7 +7,8 @@ repositorio es público.
 
 | Versión | Código | Fecha | Cómo se sabe |
 | --- | --- | --- | --- |
-| 0.7.4 | El de «The card no longer waits…» | 26/12/2026 | **Completa**, no hace falta tener ninguna antes. Las imágenes ya no esperan a la pantalla; los programas de la gráfica se acaban antes de guardarlos (siete se perdían y lo suyo salía cinco veces más caro); los materiales de los tres mapas, con media precisión donde no se nota; menos triángulos propios de lejos; menos trabajo inútil. Sin probar en el móvil |
+| 0.7.5 | El de «The men, the guns and the steel…» | 26/12/2026 | La 0.7.4 con esos diez materiales reparados. Comprobada en imagen contra la 0.7.3 en los tres mapas, también con la media precisión de la gráfica del móvil |
+| 0.7.4 | El de «The card no longer waits…» | 26/12/2026 | **Completa**, no hace falta tener ninguna antes. Las imágenes ya no esperan a la pantalla; los programas de la gráfica se acaban antes de guardarlos (siete se perdían y lo suyo salía cinco veces más caro); los materiales de los tres mapas, con media precisión donde no se nota; menos triángulos propios de lejos; menos trabajo inútil. **Defectuosa**: diez materiales no compilaban o tomaban otros valores (soldados, armas, brazos, metal y pintura en blanco o en negro) |
 | 0.7.3 | El de «What brought 0.7 down…» | 26/12/2026 | La 0.7 entera, con el fallo del arranque reparado (`strips.gd`): vuelven la luz propia y las texturas por tiras. La caché de programas de la gráfica ya no se guarda mal |
 | 0.7.2 | El de «The audit is back…» | 26/12/2026 | La 0.7.1 con el botón AUDITORÍA de vuelta, que en la 0.7.1 se quitó por error |
 | 0.7.1 | El de «A start that falls…» | 26/12/2026 | La 0.7, que se cerraba al abrir en el teléfono, con un arranque que aparta la pieza que falla |
@@ -19,7 +20,7 @@ repositorio es público.
 | 0.2 | `31d6607` (apk-46) | 24/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 | 0.1 | `22a2671` | 23/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 
-Se sigue desde la 0.7.4, que es completa. De la 0.4 a la 0.7.3 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
+Se sigue desde la 0.7.5. La 0.7.4 es completa y sirve de base de las actualizaciones pequeñas que vengan después. De la 0.4 a la 0.7.3 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
 
 ## Las públicas
 

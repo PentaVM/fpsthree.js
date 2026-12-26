@@ -13,13 +13,14 @@ vec2 tt_fold(vec3 d) {
 }
 mediump vec3 tt_round(vec3 n) { mediump vec3 s = textureLod(g_sky, tt_fold(n), 4.0).rgb, b = g_skylight.rgb; return s + b; }
 // (all: the light from all round, what of it gets in already taken off; shine: what stands where it would be mirrored)
-mediump vec3 tt_lit(vec3 all_, vec3 shine_, float nv_, vec3 albedo_, float metal_, float rough_, float spec_) {
-	mediump vec3 all = all_, shine = shine_, albedo = albedo_;
-	mediump float nv = nv_, metal = metal_, rough = rough_, spec = spec_;
-	mediump vec4 e = rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
-	mediump float a = min(e.x * e.x, exp2(-9.28 * nv)) * e.x + e.y;
-	mediump vec3 f0 = mix(vec3(0.16 * spec * spec), albedo, metal);
-	return all * albedo * (1.0 - metal) + shine * (f0 * (e.z - 1.04 * a) + (e.w + 1.04 * a) * clamp(50.0 * f0.g, metal, 1.0));
+mediump vec3 tt_lit(vec3 all, vec3 shine, float nv, vec3 albedo, float metal, float rough, float spec) {
+	// (named so that nothing a material is given is called the same: the engine would take that one)
+	mediump vec3 k_all = all, k_shine = shine, k_albedo = albedo;
+	mediump float k_nv = nv, k_metal = metal, k_rough = rough, k_spec = spec;
+	mediump vec4 k_e = k_rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04);
+	mediump float k_a = min(k_e.x * k_e.x, exp2(-9.28 * k_nv)) * k_e.x + k_e.y;
+	mediump vec3 k_f0 = mix(vec3(0.16 * k_spec * k_spec), k_albedo, k_metal);
+	return k_all * k_albedo * (1.0 - k_metal) + k_shine * (k_f0 * (k_e.z - 1.04 * k_a) + (k_e.w + 1.04 * k_a) * clamp(50.0 * k_f0.g, k_metal, 1.0));
 }
 mediump vec3 tt_skylight(vec3 n, vec3 v, vec3 albedo, float metal, float rough, float spec, float ao) {
 	vec3 r = mix(reflect(-v, n), n, rough * rough);

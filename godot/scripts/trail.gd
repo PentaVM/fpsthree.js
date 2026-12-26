@@ -7,7 +7,7 @@ extends RefCounted
 ## that one alone. Nothing of it is shown.
 
 const PATH := "user://camino.json"
-const BUILD := 11 # (one more with each one given out: what went before is judged anew)
+const BUILD := 12 # (one more with each one given out: what went before is judged anew)
 const PIECES := ["luz", "tiras", "armas", "auditoria"] # (the likeliest first)
 
 static var out := [] # those put aside
