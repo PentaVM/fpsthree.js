@@ -403,7 +403,7 @@ static func hold(id: String, f: Dictionary) -> Dictionary:
 static func _model(n: String, copy := true) -> Node3D:
 	if not _tpl.has(n):
 		if n in ["holo", "scope"]:
-			var g: Node3D = load("res://assets/guns/ar15.glb").instantiate()
+			var g: Node3D = Skins.model("res://assets/guns/ar15.glb").instantiate()
 			var h := Node3D.new()
 			for mi: MeshInstance3D in g.find_children("*", "MeshInstance3D", true, false):
 				var m := mi.mesh.surface_get_material(0)
@@ -417,10 +417,10 @@ static func _model(n: String, copy := true) -> Node3D:
 			g.free()
 			_tpl[n] = h
 		elif ResourceLoader.exists("res://assets/guns/mods/%s.glb" % n):
-			_tpl[n] = load("res://assets/guns/mods/%s.glb" % n).instantiate()
+			_tpl[n] = Skins.model("res://assets/guns/mods/%s.glb" % n).instantiate()
 		else:
 			if not _tpl.has(""):
-				_tpl[""] = load("res://assets/guns/parts.glb").instantiate()
+				_tpl[""] = Skins.model("res://assets/guns/parts.glb").instantiate()
 			var c := _tpl[""].find_child(n, true, false) as MeshInstance3D
 			var h := Node3D.new()
 			var mi := MeshInstance3D.new()
@@ -629,7 +629,7 @@ static func _finish(p: Dictionary, to: String) -> void:
 							var at := x.resource_path.get_basename()
 							var file := "%s_%s%s.webp" % [at.left(at.rfind("_")), c, at.substr(at.rfind("_"))]
 							if ResourceLoader.exists(file):
-								o.set(t, load(file))
+								o.set(t, Skins.named(file))
 								break
 				_finished[key] = o
 			mi.set_surface_override_material(i, m if to == "own" else _finished[key])

@@ -87,6 +87,14 @@ func _run() -> void:
 		print("kept: ", await Packs.keep(get_tree(), func(k: float) -> void: _say("Guardando los datos del juego: las próximas actualizaciones ocuparán muy poco", k)))
 		_shown = 0.0
 		_say("Cargando: " + Site.called(Settings.place()), 0.0)
+	for k in ["primary", "secondary"]: # (what he comes with, on those threads too)
+		var gun := "res://assets/guns/%s.glb" % Settings.kept_one(k)
+		if not gun in FILES and ResourceLoader.exists(gun):
+			FILES.insert(6, gun)
+	var names := [] # (the pictures of guns and people, by name alone: skins.gd)
+	for f: String in FILES:
+		if f.ends_with(".glb"):
+			names.append_array(Skins.stand(f))
 	for f: String in FILES:
 		ResourceLoader.load_threaded_request(f, "", true)
 	for i in FILES.size():
@@ -96,6 +104,7 @@ func _run() -> void:
 			await get_tree().process_frame
 		_held.append(ResourceLoader.load_threaded_get(FILES[i]))
 		_say("Cargando: " + Site.called(Settings.place()), (i + 1.0) / FILES.size() * 0.4)
+	names.clear()
 	_say("Montando el escenario", 0.42)
 	await _frame()
 	var vp := get_viewport()
@@ -199,6 +208,8 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 	_say("Preparando la imagen", 0.44)
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	await _frame()
+	if main.own:
+		await main.own.find()
 	for q: String in parts:
 		_say("Preparando el cielo y el aire", _far + 0.005)
 		env.set(q, parts[q])
@@ -250,7 +261,10 @@ func _warm(main: Node3D, vp: SubViewport) -> void:
 		main.seen.begin()
 	if main.near:
 		main.near.begin()
+	await Skins.settle(_frame)
 	_say("Listo", 1.0)
+	Programs.keep()
+	main._trim()
 	var t0 := Time.get_ticks_msec()
 	for n in 24:
 		main.lum_now()

@@ -184,7 +184,7 @@ static func fov_for(mag: float) -> float:
 
 func _ready() -> void:
 	Weapons.boot()
-	arms = load("res://assets/fp_arms.glb").instantiate()
+	arms = Skins.model("res://assets/fp_arms.glb").instantiate()
 	add_child(arms)
 	var scene := arms.find_child("Sketchfab_Scene", true, false) as Node3D
 	wrapper = scene.get_parent() as Node3D
@@ -490,6 +490,7 @@ func _kit(id: String) -> Dictionary:
 	g.visible = false
 	add_child(g)
 	_held(g)
+	Skins.belt(g)
 	_kits[id] = kit
 	var key := snappedf(kit["scale"], 0.01)
 	if not _sleeves.has(key): # (while loading, not as the gun is drawn)
@@ -562,6 +563,7 @@ func set_weapon(id: String, instant := false) -> float:
 			_draw = 1.0
 		return 0.0
 	_pending = id
+	Skins.ask(_kit(id)["gun"]) # (while the other goes down)
 	_reload = -1.0
 	_inspect = -1.0
 	return 0.22 + float(_kit(id)["drawT"])

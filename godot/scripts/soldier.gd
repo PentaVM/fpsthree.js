@@ -131,7 +131,7 @@ func setup(seed := 0) -> void:
 	wrapper.rotation.y = PI
 	wrapper.scale = Vector3.ONE * SCALE
 	add_child(wrapper)
-	model = load("res://assets/soldier.glb").instantiate()
+	model = Skins.model("res://assets/soldier.glb").instantiate()
 	wrapper.add_child(model)
 	rig = Rig.new(model, wrapper, Rig.CC)
 	skel = rig.skel

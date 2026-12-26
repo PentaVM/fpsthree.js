@@ -83,6 +83,7 @@ static func lamp_over(to: Node3D, y: float, wide: float) -> SpotLight3D:
 	l.position = Vector3(0, y - 0.01, 0.34)
 	l.rotation = Vector3(-PI * 0.5 + 0.22, 0, 0)
 	Weigh.add(l, 3.0)
+	OwnLight.bulbs.append(l)
 	return l
 
 static func solid(to: Node3D, s: Vector3, at: Vector3, layer: int) -> StaticBody3D:

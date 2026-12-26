@@ -162,7 +162,7 @@ static func plain(tris: PackedVector3Array) -> ArrayMesh:
 	arr[Mesh.ARRAY_VERTEX] = v
 	arr[Mesh.ARRAY_INDEX] = ix
 	var m := ArrayMesh.new()
-	if ix.size() > 0: # (what is only there to hide has none)
+	if v.size() > 0:
 		m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 	return m
 
