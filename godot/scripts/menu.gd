@@ -149,8 +149,13 @@ func back() -> void:
 			resume()
 		"bench":
 			resume()
+		"audit":
+			if not Audit.I.writing and not Audit.I.running:
+				resume()
 
 func pause() -> void:
+	if Audit.on and Audit.I.running:
+		Audit.I.stop()
 	if bench and bench.on:
 		bench.stop()
 	hud.game.paused = true
@@ -159,6 +164,8 @@ func pause() -> void:
 	var h := label("PAUSA", 38, INK, Hud.FT, true)
 	v.add_child(h)
 	var go := _btn(v, "Continuar", resume, true)
+	if Audit.on:
+		_btn(v, "AUDITORÍA", func() -> void: audit())
 	# the hour and the weather, there and then: the yard behind changes as they are touched
 	var sky := HBoxContainer.new()
 	sky.add_theme_constant_override("separation", 6)
@@ -756,6 +763,63 @@ func result(r: Dictionary) -> void:
 	_btn(h, "Ajustes gráficos", func() -> void:
 		_sec = "Gráficos"
 		settings("pause"), false, 170)
+
+# ---------------------------------------------------------------- the audit (scripts/audit.gd)
+func audit(wait := "") -> void:
+	hud.game.paused = true
+	get_tree().paused = true
+	var a := Audit.I
+	var old := a.report == "" and FileAccess.file_exists("user://auditoria.txt")
+	if old:
+		a.report = FileAccess.get_file_as_string("user://auditoria.txt")
+	var v := _page_new("audit", 0.86)
+	v.add_child(label("AUDITORÍA", 26, INK, Hud.FT, true))
+	var say := label("", 14, Color(INK, 0.8), null, true)
+	say.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	say.custom_minimum_size.x = 620
+	v.add_child(say)
+	if wait != "":
+		say.text = wait
+		return
+	var full_ := a.report != ""
+	say.text = ("Registro de la última vez" if old else "Registro listo") + ": %d KB en %d líneas. Cópialo y pégalo en el chat, o guárdalo como archivo y adjúntalo." % [a.report.length() / 1024, a.report.count("\n") + 1] if full_ else "Desde que abriste el juego se anota todo: cada archivo y textura que se lee y cuántas veces, cada paso de la gráfica y del procesador. La auditoría completa añade dos paseos, un combate y lo que cuesta cada cosa por separado: unos 3 minutos sin tocar nada."
+	if full_:
+		var o := a.parts()
+		var row := HBoxContainer.new()
+		row.alignment = BoxContainer.ALIGNMENT_CENTER
+		row.add_theme_constant_override("separation", 10)
+		v.add_child(row)
+		for i in o.size():
+			_btn(row, "Copiar registro" if o.size() == 1 else "Copiar parte %d de %d" % [i + 1, o.size()], func() -> void:
+				DisplayServer.clipboard_set(o[i])
+				say.text = ("Copiado (%d KB)" % (o[i].length() / 1024) + (": pégalo en el chat." if o.size() == 1 else ", parte %d de %d: pégala en el chat y vuelve a por la siguiente." % [i + 1, o.size()])) if DisplayServer.clipboard_get().length() >= o[i].length() - 2 else "El teléfono no ha querido copiar algo tan largo: usa «Guardar como archivo» y adjúntalo al chat.", true, 230)
+		_btn(v, "Guardar como archivo", func() -> void:
+			var e := DisplayServer.file_dialog_show("Guardar el registro", "", "auditoria.txt", false, DisplayServer.FILE_DIALOG_MODE_SAVE_FILE, PackedStringArray(["*.txt"]), func(ok: bool, files: PackedStringArray, _i: int) -> void:
+				if ok and not files.is_empty():
+					var f := FileAccess.open(files[0], FileAccess.WRITE)
+					if f:
+						f.store_string(a.report)
+						f.close()
+						say.text = "Guardado."
+					else:
+						say.text = "No se pudo guardar (error %d). Usa «Copiar»." % FileAccess.get_open_error())
+			if e != OK:
+				say.text = "Este equipo no deja elegir dónde guardarlo. Usa «Copiar».", false, 230)
+	_btn(v, "Hacer la auditoría completa" + (" otra vez" if full_ else ""), func() -> void:
+		resume()
+		a.full(), not full_, 300)
+	_btn(v, "Dejar de anotar las funciones" if a.deep else "Anotar también cada función mientras juego", func() -> void:
+		a.record(not a.deep)
+		resume(), false, 330)
+	_btn(v, "Registro de lo que llevo jugado", func() -> void:
+		audit("Escribiendo el registro: puede tardar un minuto…")
+		var was := a.deep
+		a.record(false)
+		await a.write()
+		if was:
+			a.record(true)
+		audit(), false, 300)
+	_btn(v, "Volver al juego", resume, false, 230)
 
 func _packs(what: String) -> void:
 	_note(what)

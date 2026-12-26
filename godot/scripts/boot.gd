@@ -72,6 +72,7 @@ func _say(what: String, far: float) -> void:
 	_what = what
 	_far = far
 	_still = 0
+	Audit.step(what)
 	if _told:
 		print("boot %5d ms  %3d %%  %s" % [Time.get_ticks_msec() - _t0, roundi(far * 100.0), what])
 

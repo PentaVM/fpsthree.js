@@ -7,13 +7,14 @@ repositorio es público.
 
 | Versión | Código | Fecha | Cómo se sabe |
 | --- | --- | --- | --- |
+| 0.6 | El de «Audit: all that the game…» | 26/12/2026 | Hecha con él, con cada función marcada por `godot/tools/audit.py`: el juego es el de la 0.5, y apunta todo lo que lee, dibuja y calcula |
 | 0.5 | El de «Memory: a map's pictures…» | 26/12/2026 | Hecha con él; mitad de memoria de vídeo en la casa del bosque |
 | 0.4 | `f48f4b7` (apk-52) | 25/12/2026 | Hecha con él |
 | 0.3 | `cbf433a` (apk-49) | 24/12/2026 | Comprobado: los 68 scripts del APK de Drive son los de este commit |
 | 0.2 | `31d6607` (apk-46) | 24/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 | 0.1 | `22a2671` | 23/12/2026 | Por la fecha: ese APK ya no está para compararlo |
 
-Se sigue desde la 0.5. La 0.4 y la 0.5 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
+Se sigue desde la 0.6. De la 0.4 a la 0.6 son actualizaciones pequeñas: necesitan tener instalada la 0.3.
 
 ## Las públicas
 

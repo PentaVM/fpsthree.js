@@ -94,6 +94,8 @@ func _take(m: Material, by: Dictionary) -> void:
 			continue
 		var i: int = by[t.resource_path]
 		_small[i] = t
+		if Audit.on:
+			Audit.called[t.get_instance_id()] = _file[i]
 		_on[i].append([m, u])
 		if u == "t_b" and m is ShaderMaterial:
 			m.set_shader_parameter("t_fine", float(_cut[i]))
@@ -112,6 +114,9 @@ static func _whole(path: String) -> String:
 func _put(i: int, t: Texture2D, cut: int) -> void:
 	_now[i] = cut
 	_idle[i] = 0.0
+	if Audit.on and t:
+		Audit.called[t.get_instance_id()] = _file[i]
+		Audit.note("Texturas cambiadas en la gráfica", Audit._bare(_file[i]) + "|1/%d" % cut)
 	for q: Array in _on[i]:
 		if q[0] is ShaderMaterial:
 			q[0].set_shader_parameter(q[1], t)
@@ -280,7 +285,10 @@ func _take_in() -> void:
 		_put(i, t, got[i][1])
 
 func _read(i: int, file: String, cut: int) -> void:
+	var from := Time.get_ticks_usec()
 	var t := smaller(file, cut)
+	if Audit.on and t:
+		Audit.note("Texturas leídas otra vez mientras se juega", Audit._bare(file), (Time.get_ticks_usec() - from) / 1000.0, t.get_width() * t.get_height() * 4.0 / 3.0 / 1048576.0)
 	_lock.lock()
 	_come[i] = [t, cut]
 	_lock.unlock()
