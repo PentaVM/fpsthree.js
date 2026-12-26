@@ -149,6 +149,7 @@ func setup(g: Game) -> void:
 		cs.position.y = 0.87
 		b.add_child(cs)
 		horde.add_child(b)
+		Phys.placed(b)
 		b.position.y = -70.0
 		_blocks.append(b)
 	if free:
@@ -449,7 +450,15 @@ func _process(dt: float) -> void:
 		_sweep()
 	if _frame % 7 == 3 and game.site and not boards.is_empty(): # (how far each way in is, on foot)
 		var b: Barrier.Boards = boards[(_frame / 7) % boards.size()]
-		b.away = Site.length(way(b.at + b.out * (1.5 if b.sill <= 0.0 else -1.1), pp)) if zones.has(b.inner) else INF
+		if zones.has(b.inner):
+			game.site.seek(b, b.at + b.out * (1.5 if b.sill <= 0.0 else -1.1), pp)
+		else:
+			b.away = INF
+	if _frame % 7 == 0 and game.site and not boards.is_empty():
+		var b: Barrier.Boards = boards[(_frame / 7 - 1) % boards.size()]
+		var w: Variant = game.site.found(b)
+		if w != null and zones.has(b.inner):
+			b.away = Site.length(w)
 
 ## (checks, and what is drawn once behind the loading screen) one at p now, looking at the player.
 func debug_spawn(p: Vector3, type := "walker", who := "") -> Zombie:
@@ -463,6 +472,10 @@ func debug_spawn(p: Vector3, type := "walker", who := "") -> Zombie:
 
 ## Behind the loading screen: a limb off, a head gone, one fallen, planks torn: whatever would first be drawn in a fight.
 func rehearse(frame: Callable, men: Array, f: Vector3) -> void:
+	for who: String in Horde.NAMES + ["soldier"]: # (each stopped the fight the first time it came)
+		if Horde.has(who):
+			horde.kind(who)
+			await frame.call()
 	if men.size() > 1:
 		(men[0] as Zombie).wound(Vector3(0, 1.2, 0.1), 0.03)
 		(men[0] as Zombie).sever(2, f, 1.0)
@@ -626,6 +639,7 @@ func _off_a_roof(z: Zombie, type: String, who: String, pp: Vector3) -> bool:
 
 ## Somewhere the player can be, that he does not see now.
 func _within(pp: Vector3) -> Vector3:
+	var asked := 0
 	for tries in 12:
 		var p: Vector3
 		if game.site:
@@ -633,7 +647,7 @@ func _within(pp: Vector3) -> Vector3:
 			if all.is_empty():
 				return Vector3.INF
 			p = all[randi() % all.size()]
-			if absf(p.y - pp.y) > 1.5 or way(p, pp).size() < 2 or not _reached(p):
+			if absf(p.y - pp.y) > 1.5:
 				continue
 		else:
 			var z: Rect2 = plan["zones"][zones.keys()[randi() % zones.size()]] if not free else Rect2(pp.x - 30.0, pp.z - 30.0, 60.0, 60.0)
@@ -643,12 +657,21 @@ func _within(pp: Vector3) -> Vector3:
 		var d := p.distance_to(pp)
 		if d < 9.0 or d > 45.0 or player.cam.is_position_in_frustum(p + Vector3(0, 0.8, 0)):
 			continue
+		if game.site: # (the way there last, and of one place alone: it is what takes long)
+			if _reached(p):
+				return p
+			asked += 1
+			if asked > 2:
+				break
+			continue
 		return p
 	return Vector3.INF
 
 ## Is there a way from p to the player by which no boards and no shut gate stand?
 func _reached(p: Vector3) -> bool:
 	var w := way(p, player.global_position)
+	if w.size() < 2:
+		return false
 	for i in range(1, w.size()):
 		for b: Barrier in boards + gates.filter(func(g: Barrier.Gate) -> bool: return not g.open):
 			var o: Vector3 = b.position
@@ -1031,12 +1054,9 @@ func piece(z: Zombie, cut: int, B: Array, had: int, d: Vector3, j: float) -> voi
 	for b in Horde.BONES:
 		horde.put_bone(row, b, inv * W * (B[b] as Transform3D))
 	var mi := MeshInstance3D.new()
-	mi.mesh = z.kind.body.mesh
-	for s in mi.mesh.get_surface_count():
-		mi.set_surface_override_material(s, z.kind.mats[s])
 	mi.custom_aabb = AABB(Vector3.ONE * -0.75, Vector3.ONE * 1.5)
+	Horde.dress(mi, z.kind, row)
 	rb.add_child(mi)
-	mi.set_instance_shader_parameter("row", row)
 	rb.linear_velocity = z.velocity + (d + Vector3(0, 0.7, 0) + Fx.rv(-0.3, 0.3)) * j * 0.6
 	rb.angular_velocity = Fx.rv(-9.0, 9.0)
 	Floods.follow(rb, 0.6)

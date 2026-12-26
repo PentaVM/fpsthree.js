@@ -184,7 +184,7 @@ static func fov_for(mag: float) -> float:
 
 func _ready() -> void:
 	Weapons.boot()
-	arms = load("res://assets/fp_arms.glb").instantiate()
+	arms = Skins.model("res://assets/fp_arms.glb").instantiate()
 	add_child(arms)
 	var scene := arms.find_child("Sketchfab_Scene", true, false) as Node3D
 	wrapper = scene.get_parent() as Node3D
@@ -490,6 +490,7 @@ func _kit(id: String) -> Dictionary:
 	g.visible = false
 	add_child(g)
 	_held(g)
+	Skins.belt(g)
 	_kits[id] = kit
 	var key := snappedf(kit["scale"], 0.01)
 	if not _sleeves.has(key): # (while loading, not as the gun is drawn)
@@ -562,6 +563,7 @@ func set_weapon(id: String, instant := false) -> float:
 			_draw = 1.0
 		return 0.0
 	_pending = id
+	Skins.ask(_kit(id)["gun"]) # (while the other goes down)
 	_reload = -1.0
 	_inspect = -1.0
 	return 0.22 + float(_kit(id)["drawT"])
@@ -633,19 +635,28 @@ func hit(kind: String) -> void:
 	_hit_kind = kind
 	_inspect = -1.0
 	if kind == "stab" and _knife == null:
-		_knife = Knife.model()
-		add_child(_knife)
-		_held(_knife)
-		Looks.hold(_knife)
+		_knife = _new(Knife.model())
 
 func plate_up() -> void:
 	_plating = 0.0
 	_inspect = -1.0
 	if _plate == null:
-		_plate = Plate.model()
-		add_child(_plate)
-		_held(_plate)
-		Looks.hold(_plate)
+		_plate = _new(Plate.model())
+
+func _new(n: Node3D) -> Node3D:
+	add_child(n)
+	_held(n)
+	Looks.hold(n)
+	return n
+
+## What he takes up only now and then, made before he does (game.gd rehearse).
+func at_hand() -> void:
+	if _knife == null:
+		_knife = _new(Knife.model())
+	if _plate == null:
+		_plate = _new(Plate.model())
+	for n: Node3D in [_knife, _plate]:
+		n.visible = false
 
 func stop_plate() -> void:
 	if _plating >= 0.0:

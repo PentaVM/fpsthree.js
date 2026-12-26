@@ -82,11 +82,13 @@ void fragment() {
 		col += s * (1.0 - smoothstep(0.6, 0.95, max(max(e0, e1), max(e2, e3))));
 	}
 	if (w.z + w.w + film > 0.001) {
-		col = mix(col, blur(uv, 4.5 + res) * 1.05, sqrt(w.z) * 0.9);
-		col = mix(col, blur(uv, 3.0 + res), clamp(w.w * 0.6 + film * 0.12, 0.0, 1.0));
+		// (the three of them read once, and what lies between two of them mixed from that: as blur has it)
+		vec3 b0 = textureLod(soft0, uv, 0.0).rgb, b1 = textureLod(soft1, uv, 0.0).rgb, b2 = textureLod(soft2, uv, 0.0).rgb;
+		float half_way = res * 0.5;
+		col = mix(col, mix(b1, b2, min(0.25 + half_way, 1.0)) * 1.05, sqrt(w.z) * 0.9);
+		col = mix(col, res < 1.0 ? mix(b0, b1, 0.5 + half_way) : mix(b1, b2, half_way - 0.5), clamp(w.w * 0.6 + film * 0.12, 0.0, 1.0));
 		// each bead gathers a little of the floods about it, and the film streaks them down
-		vec3 glare = max(blur(uv, 6.0 + res) - 0.12, 0.0);
-		col += glare * (w.z * w.z * 0.35 + film * 0.25);
+		col += max(b2 - 0.12, 0.0) * (w.z * w.z * 0.35 + film * 0.25);
 	}
 	// at the riflescope the world round the eyepiece is out of focus, and its tube's edge dark
 	if (scope > 0.0) {
@@ -128,9 +130,9 @@ void fragment() {
 	lin = mix(vec3(l2), lin, 1.1);
 	float blk = 0.002 * (1.0 - lift);
 	lin = max(lin - blk, 0.0) / (1.0 - blk);
-	lin = pow(lin, vec3(1.0 - 0.2 * lift));
-	lin *= mix(1.0 - 0.55 * vig, 1.0, 1.0 - smoothstep(0.3, 1.3, length(c) * 1.05));
-	col = pow(clamp(lin, 0.0, 1.0), vec3(1.0 / 2.2));
+	// (the shadows lifted, the vignette, and the screen's own curve: one power of the light and one of the edge)
+	float rim = mix(1.0 - 0.55 * vig, 1.0, 1.0 - smoothstep(0.3, 1.3, sqrt(r2) * 1.05));
+	col = min(pow(lin, vec3((1.0 - 0.2 * lift) / 2.2)) * pow(rim, 1.0 / 2.2), 1.0);
 	float edge = length(c / vec2(aspect, 1.0)) * 2.0;
 	col = mix(col, col * vec3(0.35, 0.34, 0.33), suppress * smoothstep(0.45, 1.25, edge) * 0.9);
 	col = mix(col, vec3(0.47, 0.0, 0.0), hurt * smoothstep(0.55, 1.4, edge) * 0.85);

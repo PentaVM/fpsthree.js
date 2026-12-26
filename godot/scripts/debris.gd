@@ -100,6 +100,11 @@ func casing(xf: Transform3D, cal: String, vel := Vector3.ZERO, slow := 1.0) -> v
 		v.name = "V"
 		for mi: MeshInstance3D in v.find_children("*", "MeshInstance3D", true, false):
 			mi.layers = SMALL
+			if OwnLight.on:
+				mi.layers = 1
+				mi.material_override = Looks._gear(_brass(), false, false, false)
+				OwnLight.mine(mi)
+		OwnLight.casts(v)
 		rb.add_child(v)
 		var sh := CylinderShape3D.new()
 		sh.radius = maxf(c[1], 0.005)
@@ -178,8 +183,10 @@ func magazine(src: Node3D, xf: Transform3D, vel: Vector3) -> void:
 	var plain := all.any(func(n: Node) -> bool: return n.has_meta("shade"))
 	for mi: MeshInstance3D in all:
 		mi.layers = 1
+		OwnLight.mine(mi)
 		if not plain: # (else one is there for its shadow: meld.gd)
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	OwnLight.casts(v)
 	rb.add_child(v)
 	var bb := _bounds(rb)
 	v.position -= bb.get_center()
@@ -247,6 +254,8 @@ func helmet(meshes: Array, xf: Transform3D, vel: Vector3) -> RigidBody3D:
 		var mi := MeshInstance3D.new()
 		mi.mesh = m
 		g.add_child(mi)
+		OwnLight.mine(mi)
+		OwnLight.casts(mi)
 	g.scale = Vector3.ONE * sc
 	var bb := _bounds(rb)
 	var s := SphereShape3D.new()

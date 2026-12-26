@@ -196,7 +196,7 @@ func pause() -> void:
 		_btn(v, "Pantalla completa (F11)", func() -> void:
 			var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN))
-	_btn(v, "Salir del juego", func() -> void: get_tree().quit())
+	_btn(v, "Salir del juego", func() -> void: preload("res://scripts/main.gd").leave(get_tree()))
 	go.grab_focus()
 
 func resume() -> void:

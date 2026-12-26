@@ -91,7 +91,7 @@ func setup(h: Horde, m: Node, g: Node) -> void:
 	game = g
 	body = self
 	_mesh = MeshInstance3D.new()
-	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
+	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
 	add_child(_mesh)
 	visible = false
 	Floods.follow(self, 1.7, 0.9)
@@ -103,10 +103,7 @@ func activate(what: String, who: String, at: Vector3, face: float, level: int, h
 	type = what
 	spec = TYPES[what]
 	kind = horde.kind(who)
-	_mesh.mesh = kind.body.mesh
-	for i in _mesh.mesh.get_surface_count():
-		_mesh.set_surface_override_material(i, kind.mats[i])
-	_mesh.set_instance_shader_parameter("row", row)
+	Horde.dress(_mesh, kind, row)
 	size = randf_range(0.95, 1.05) if what != "boss" else 1.36
 	scale = Vector3.ONE * size
 	full = float(spec["hp"]) * (1.0 + 0.10 * (level - 1)) * float(Rules.now()["tough"])
@@ -157,7 +154,7 @@ func activate(what: String, who: String, at: Vector3, face: float, level: int, h
 		state = "walk"
 		_play(walk, 0.0, _pace)
 		_f = randf() * _clip[1]
-	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
+	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
 	visible = true
 	_put()
 	return true
@@ -374,10 +371,20 @@ func _think(dt: float, pp: Vector3, to: Vector3, flat: float) -> void:
 		repath = 0.0
 	elif repath <= 0.0 and mode.may_ask():
 		repath = randf_range(0.7, 1.2) if flat < 25.0 else randf_range(1.5, 2.6)
-		way = mode.way(global_position, pp if entry == null else entry.at + entry.out * 0.75)
-		way_i = 1
-		if entry and way.size() < 2:
-			target = entry.at + entry.out * 0.6
+		var goal: Vector3 = pp if entry == null else entry.at + entry.out * 0.75
+		if game.site: # (told below, some frames from now: he goes on by the way he had)
+			game.site.seek(self, global_position, goal)
+			_asked = true
+		else:
+			_goes(mode.way(global_position, goal))
+	if _asked:
+		var w: Variant = game.site.found(self)
+		if w != null:
+			_asked = false
+			if w.size() > 0 and w[0].distance_squared_to(global_position) > 9.0: # (he has come in anew elsewhere)
+				repath = 0.0
+			elif not (entry == null and target == pp and way.is_empty() and sees and flat < 9.0): # (meanwhile he goes straight at him)
+				_goes(w)
 	if entry and Vector2(entry.at.x - global_position.x, entry.at.z - global_position.z).length() < 1.6:
 		way = PackedVector3Array() # (there: now at the window itself)
 		target = entry.at
@@ -409,6 +416,13 @@ func _think(dt: float, pp: Vector3, to: Vector3, flat: float) -> void:
 			mode.lost(self)
 		_spot = global_position
 		_stuck = 0.0
+
+var _asked := false # (a way, and not told yet)
+func _goes(w: PackedVector3Array) -> void:
+	way = w
+	way_i = 1
+	if entry and way.size() < 2:
+		target = entry.at + entry.out * 0.6
 
 ## Whether his hands get to him: past no fence, and to one up on something, over its edge.
 func _open_to(pp: Vector3, high: bool) -> bool:
@@ -593,7 +607,7 @@ func drop(point := Vector3.INF, j := Vector3.ZERO) -> void:
 		get_tree().physics_frame.connect(func() -> void:
 			if doll:
 				doll.hit(p, j), CONNECT_ONE_SHOT)
-	_mesh.custom_aabb = AABB(Vector3(-1.6, -1.6, -1.6), Vector3(3.2, 3.2, 3.2))
+	Horde.room(_mesh, AABB(Vector3(-1.6, -1.6, -1.6), Vector3(3.2, 3.2, 3.2)))
 	_fallen(0.0)
 
 func _fallen(dt: float) -> void:
@@ -641,7 +655,7 @@ func _get_up() -> void:
 	# (his hips stay where they are)
 	var c := global_basis * (Horde.pose(kind, 0, _line()) * R[0])
 	global_position = Vector3(hip.x - c.x, _floor, hip.z - c.z)
-	_mesh.custom_aabb = AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8))
+	Horde.room(_mesh, AABB(Vector3(-1.4, -0.4, -1.4), Vector3(2.8, 2.7, 2.8)))
 	var inv := global_transform.affine_inverse()
 	_melt = W.map(func(t: Transform3D) -> Transform3D: return inv * t)
 	_melt_t = 0.0

@@ -34,14 +34,20 @@ void fragment() {
 	if (w.z > 0.0) n += relief_at(t_n2, UV, dx, dy, 1.0) * w.z;
 	if (w.w > 0.0) n += relief_at(t_n3, UV, dx, dy, 1.0) * w.w;
 	n = normalize(n);
-	ALBEDO = clamp(c * tint.rgb * (0.75 + far * 0.5), 0.0, 1.0);
-	AO = mix(0.6, 1.0, dot(w, vec4(a[0].a, a[1].a, a[2].a, a[3].a)));
-	AO_LIGHT_AFFECT = 0.0;
-	ROUGHNESS = 0.92;
-	vec3 nv = normalize(TANGENT * n.x + BINORMAL * n.y + NORMAL * n.z);
-	vec3 face = mat3(INV_VIEW_MATRIX) * normalize(NORMAL);
-	NORMAL = nv;
+	c = clamp(c * tint.rgb * (0.75 + far * 0.5), 0.0, 1.0);
+	vec3 m = vec3(mix(0.6, 1.0, dot(w, vec4(a[0].a, a[1].a, a[2].a, a[3].a))), 0.92, 0.0);
 	vec3 from = vec3(0.0);
-	IRRADIANCE = LIT(mat3(INV_VIEW_MATRIX) * nv, face, from);
+	vec3 face = FACE;
+	vec3 wn = TURNED(n, face);
+#ifdef OWN
+	SHOWN(c, m, 0.5, wn, face, vec3(0.0), vec3(0.0))
+#else
+	ALBEDO = c;
+	AO = m.x;
+	AO_LIGHT_AFFECT = 0.0;
+	ROUGHNESS = m.y;
+	NORMAL = normalize(mat3(VIEW_MATRIX) * wn);
+	IRRADIANCE = LIT(wn, face, from);
 	SPARKS
+#endif
 }

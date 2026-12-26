@@ -94,6 +94,7 @@ func setup(g: Node, p: CharacterBody3D, i: int) -> void:
 	game = g
 	player = p
 	collision_layer = 0
+	Phys.placed(self)
 	collision_mask = Phys.walls | Phys.PROP | Phys.LIMIT
 	floor_snap_length = 0.3
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON

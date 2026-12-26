@@ -12,6 +12,7 @@ class Wing extends Doors.Box:
 	var angle := 0.0
 	var speed := 0.0
 	var haste := 1.0
+	var turns := false # (it pushes what is loose only as it swings)
 	var mid: Vector3
 
 func setup(site: Node3D) -> void:
@@ -39,6 +40,7 @@ func setup(site: Node3D) -> void:
 		b.add_child(cs)
 		add_child(b)
 		b.global_transform = w.rest
+		Phys.placed(b)
 		var mi: Node = d.get_node("Leaf")
 		mi.owner = null
 		d.remove_child(mi)
@@ -114,7 +116,13 @@ func _physics_process(dt: float) -> void:
 	for b: Wing in boxes:
 		var to: float = b.want * TURN
 		if absf(b.angle - to) < 0.002 and absf(b.speed) < 0.01:
+			if b.turns:
+				b.turns = false
+				Phys.placed(b.body)
 			continue
+		if not b.turns:
+			b.turns = true
+			Phys.placed(b.body, false)
 		# (a hand's push and the frame's friction: quick at first, slow as it comes to rest)
 		b.speed += (clampf((to - b.angle) * 26.0, -14.0, 14.0) * b.haste - b.speed * 7.5) * dt
 		b.angle += b.speed * dt

@@ -71,7 +71,7 @@ const MOVING := ["mag", "slide", "muzzle", "eject", "scope", "suppressor", "trig
 
 static func make(id: String, camo := false, held := false) -> Dictionary:
 	boot()
-	var root: Node3D = load("res://assets/guns/%s.glb" % id).instantiate()
+	var root: Node3D = Skins.model("res://assets/guns/%s.glb" % id).instantiate()
 	var o := {"root": root, "id": id, "camo": camo, "held": held}
 	for n in MOVING:
 		o[n] = root.find_child(n, true, false)

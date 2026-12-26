@@ -9,9 +9,11 @@ extends Node
 const PLAIN := ["albedo_texture", "normal_texture", "roughness_texture", "metallic_texture", "ao_texture", "emission_texture"]
 const AHEAD := 4.0 # (metres sooner than it is needed: a good half second at a run)
 const AFTER := 9.0 # (and smaller again this much farther than that)
-const STAY := 5.0 # seconds that a larger one than is needed is kept
+const SPARE := 192.0 # megabytes of larger ones than are needed that are kept: he comes back to the room he has just left, and
+                     # each was read again, two thousand times in three minutes (those longest not needed go first)
 const EVERY := 0.2 # seconds from one look around to the next
 const AT_ONCE := 3 # on their way, while playing
+const AT_ONCE_MB := 24.0 # put together by the card in one image
 const NEARER := 0.25 # (metres: what is touched is no nearer than that to the eye)
 
 static var I: Near
@@ -26,12 +28,15 @@ var _file := PackedStringArray() # where all of it is
 var _small: Array[Texture2D] = []
 var _on: Array = [] # for each, the materials it is on: [[material, by what name], ...]
 var _now := PackedInt32Array() # how many times smaller than the full one is that there now
-var _idle := PackedFloat32Array() # since when it is larger than need be
+var _mb := PackedFloat32Array() # megabytes of the full one
+var _idle := {} # those larger than need be -> since when
+var _odd := PackedInt32Array() # what the last look found: those that are not as large as they are to be,
+var _soon := PackedInt32Array() # and of each how many times smaller it may be soon,
+var _keep := PackedInt32Array() # and to be kept
 var _asked := {} # those to come -> how many times smaller
 var _going := {} # those being read -> the task
 var _come := {} # those read -> [the picture, how many times smaller]
 var _lock := Mutex.new()
-static var _one := Mutex.new()
 var _task := -1
 var _need := PackedFloat32Array() # what the last look found: texels needed soon, and to keep, one after the other
 var _t := 0.0
@@ -60,7 +65,9 @@ func setup(world: Node3D, main: Node) -> bool:
 	var n := names.size()
 	_file.resize(n)
 	_small.resize(n)
-	_idle.resize(n)
+	_mb.resize(n)
+	_soon.resize(n)
+	_keep.resize(n)
 	_need.resize(n * 2)
 	_now = _cut.duplicate()
 	var by := {}
@@ -79,9 +86,10 @@ func setup(world: Node3D, main: Node) -> bool:
 		var me: Mesh = mi.mesh if mi else ((g as MultiMeshInstance3D).multimesh.mesh if g is MultiMeshInstance3D else null)
 		for k in me.get_surface_count() if me else 0:
 			var m := mi.get_active_material(k) if mi else me.surface_get_material(k)
-			if m and not done.has(m):
+			while m and not done.has(m):
 				done[m] = true
 				_take(m, by)
+				m = m.next_pass
 	return true
 
 func _take(m: Material, by: Dictionary) -> void:
@@ -94,6 +102,7 @@ func _take(m: Material, by: Dictionary) -> void:
 			continue
 		var i: int = by[t.resource_path]
 		_small[i] = t
+		_mb[i] = float(t.get_width() * t.get_height()) * _cut[i] * _cut[i] * 4.0 / 3.0 / 1048576.0
 		if Audit.on:
 			Audit.called[t.get_instance_id()] = _file[i]
 		_on[i].append([m, u])
@@ -102,10 +111,7 @@ func _take(m: Material, by: Dictionary) -> void:
 
 ## The file with all of it, of a picture whose name now means the small one ("~": tools/near.py).
 static func _whole(path: String) -> String:
-	var c := ConfigFile.new()
-	if c.load(path + ".import") != OK:
-		return ""
-	var f: String = c.get_value("remap", "path", "")
+	var f := Strips.file_of(path)
 	if not f.ends_with("~.ctex"):
 		return ""
 	f = f.trim_suffix("~.ctex") + ".ctex"
@@ -113,7 +119,7 @@ static func _whole(path: String) -> String:
 
 func _put(i: int, t: Texture2D, cut: int) -> void:
 	_now[i] = cut
-	_idle[i] = 0.0
+	_idle.erase(i)
 	if Audit.on and t:
 		Audit.called[t.get_instance_id()] = _file[i]
 		Audit.note("Texturas cambiadas en la gráfica", Audit._bare(_file[i]) + "|1/%d" % cut)
@@ -130,8 +136,10 @@ func _process(dt: float) -> void:
 	_frames += 1
 	if _frames > 60 + _rooms.size() * 16: # (a face of one each frame: seen.gd)
 		_rooms.clear()
-	_take_in()
-	_send(AT_ONCE)
+	if not _going.is_empty():
+		_take_in()
+	if not _asked.is_empty():
+		_send(AT_ONCE)
 	if _task >= 0:
 		if not WorkerThreadPool.is_task_completed(_task):
 			return
@@ -141,12 +149,11 @@ func _process(dt: float) -> void:
 	if _t < _next:
 		return
 	_next = _t + EVERY
-	var asks := [_where().snapped(Vector3(0.1, 0.1, 0.1)), _dot(), _rooms.size(), _back()]
-	if asks == _last: # (from the same place, all that has changed is how long each has not been needed)
-		_heed()
+	var asks := [_where().snapped(Vector3(0.4, 0.4, 0.4)), _dot(), _rooms.size(), _back()]
+	if asks == _last:
 		return
 	_last = asks
-	_task = WorkerThreadPool.add_task(_look.bind(_where(), _dot(), _rooms, _back()), false, "near")
+	_task = WorkerThreadPool.add_task(_look.bind(_where(), _dot(), _rooms, _back(), _now.duplicate()), false, "near")
 
 func _where() -> Vector3:
 	var c := _main.get_viewport().get_camera_3d()
@@ -167,7 +174,7 @@ func _dot() -> float:
 	return 2.0 * tan(deg_to_rad(ViewModel.FOV_HIP * 0.5)) / mag / maxf(Eye.I.size.y if Eye.I else 1080, 1.0)
 
 ## How large each has to be from there (on another thread: it is some thousands of boxes).
-func _look(at: Vector3, dot: float, rooms: PackedVector3Array, back := Vector3.INF) -> void:
+func _look(at: Vector3, dot: float, rooms: PackedVector3Array, back: Vector3, now: PackedInt32Array) -> void:
 	var out := PackedFloat32Array()
 	out.resize(_need.size())
 	_from(at, dot, AHEAD, AFTER, out, _shown(at, AHEAD), _shown(at, AFTER))
@@ -176,6 +183,14 @@ func _look(at: Vector3, dot: float, rooms: PackedVector3Array, back := Vector3.I
 	for p in rooms: # (a face of theirs is a quarter turn over so many points)
 		_from(p, 2.0 / 128.0, 0.0, 0.0, out, PackedByteArray(), PackedByteArray())
 	_need = out
+	_odd.clear()
+	for i in _file.size():
+		if _file[i] == "":
+			continue
+		_soon[i] = _fit(i, out[i * 2])
+		_keep[i] = _fit(i, out[i * 2 + 1])
+		if _soon[i] < now[i] or _keep[i] > now[i]:
+			_odd.append(i)
 
 ## The pieces that may be seen from there or a little farther on: what is behind the walls can stay small.
 func _shown(at: Vector3, r: float) -> PackedByteArray:
@@ -227,27 +242,34 @@ func _fit(i: int, texels: float) -> int:
 	return c
 
 func _heed() -> void:
-	for i in _file.size():
-		if _file[i] == "":
-			continue
-		var c := _fit(i, _need[i * 2])
-		if c < _now[i]:
-			_idle[i] = 0.0
-			_asked[i] = c
-			continue
-		if _asked.has(i) and not _going.has(i): # (no longer needed)
+	for i: int in _asked.keys(): # (no longer needed)
+		if not _going.has(i) and _soon[i] >= _now[i]:
 			_asked.erase(i)
-		var k := _fit(i, _need[i * 2 + 1])
-		if k <= _now[i]:
-			_idle[i] = 0.0
-			continue
-		if _idle[i] == 0.0:
-			_idle[i] = _t
-		elif _t - _idle[i] > STAY:
-			if k == _cut[i]:
-				_put(i, _small[i], k)
-			else:
-				_asked[i] = k
+	var was := _idle
+	_idle = {}
+	var spare := 0.0
+	for i in _odd:
+		if _soon[i] < _now[i]:
+			_asked[i] = _soon[i]
+		elif _keep[i] > _now[i] and _file[i] != "":
+			_idle[i] = was.get(i, _t)
+			spare += _more(i)
+	if spare <= SPARE:
+		return
+	var old := _idle.keys()
+	old.sort_custom(func(a: int, b: int) -> bool: return _idle[a] < _idle[b])
+	for i: int in old:
+		if spare <= SPARE * 0.8:
+			break
+		spare -= _more(i)
+		if _keep[i] == _cut[i]:
+			_put(i, _small[i], _cut[i])
+		else:
+			_asked[i] = _keep[i]
+
+## Megabytes that it takes over what it has to.
+func _more(i: int) -> float:
+	return _mb[i] / (_now[i] * _now[i]) - _mb[i] / (_keep[i] * _keep[i])
 
 ## The next of them to be read: first those farthest from what they should be.
 func _send(most: int) -> void:
@@ -271,10 +293,17 @@ func _take_in() -> void:
 	var got := _come
 	_come = {}
 	_lock.unlock()
+	var moved := 0.0
 	for i: int in got:
+		if moved > 0.0 and moved + Strips.weight(got[i][0]) > AT_ONCE_MB and _frames > 0: # (the rest, with the next image)
+			_lock.lock()
+			_come[i] = got[i]
+			_lock.unlock()
+			continue
+		moved += Strips.weight(got[i][0])
 		WorkerThreadPool.wait_for_task_completion(_going[i])
 		_going.erase(i)
-		var t: Texture2D = got[i][0]
+		var t := Strips.join(got[i][0])
 		if t == null:
 			push_warning("not to be read: " + _file[i])
 			_file[i] = ""
@@ -286,72 +315,12 @@ func _take_in() -> void:
 
 func _read(i: int, file: String, cut: int) -> void:
 	var from := Time.get_ticks_usec()
-	var t := smaller(file, cut)
-	if Audit.on and t:
-		Audit.note("Texturas leídas otra vez mientras se juega", Audit._bare(file), (Time.get_ticks_usec() - from) / 1000.0, t.get_width() * t.get_height() * 4.0 / 3.0 / 1048576.0)
+	var p := Strips.read(file, cut)
+	if Audit.on and p:
+		Audit.note("Texturas leídas otra vez mientras se juega", Audit._bare(file), (Time.get_ticks_usec() - from) / 1000.0, p["size"].x * p["size"].y * 4.0 / 3.0 / 1048576.0)
 	_lock.lock()
-	_come[i] = [t, cut]
+	_come[i] = [p, cut]
 	_lock.unlock()
-
-## A picture of 1/cut of the size of that in a .ctex, from the copies of it that the file has: only they are read.
-static func smaller(file: String, cut: int) -> Texture2D:
-	var f := FileAccess.open(file, FileAccess.READ)
-	if f == null or f.get_length() < 140:
-		return null
-	var h := f.get_buffer(140) # (the engine's own 56, four of how it is kept, the KTX2 file's 80)
-	if h.decode_u32(36) != 3 or h.slice(60, 72) != PackedByteArray([0xAB, 0x4B, 0x54, 0x58, 0x20, 0x32, 0x30, 0xBB, 0x0D, 0x0A, 0x1A, 0x0A]):
-		return null
-	var K := 60 # (where the KTX2 file begins)
-	var all := h.decode_u32(K + 40)
-	var skip := 0
-	while 1 << skip < cut:
-		skip += 1
-	var n := all - skip
-	if n < 1:
-		return null
-	var index := f.get_buffer(all * 24)
-	var say := h.decode_u32(K + 48)
-	var say_n := h.decode_u32(K + 52)
-	f.seek(K + say)
-	var about := f.get_buffer(say_n)
-	var size := Vector2i(maxi(1, h.decode_u32(K + 20) >> skip), maxi(1, h.decode_u32(K + 24) >> skip))
-	# what goes before it in a PortableCompressedTexture2D: kept as Basis Universal, its format, its copies, its size
-	var out := PackedByteArray()
-	out.resize(20)
-	out.encode_u16(0, PortableCompressedTexture2D.COMPRESSION_MODE_BASIS_UNIVERSAL)
-	out.encode_u32(4, h.decode_u32(48))
-	out.encode_u32(8, n)
-	out.encode_u32(12, size.x)
-	out.encode_u32(16, size.y)
-	out.append_array(h.slice(56, 140))
-	var O := 24 # (where the KTX2 file begins now)
-	out.encode_u32(O + 20, size.x)
-	out.encode_u32(O + 24, size.y)
-	out.encode_u32(O + 40, n)
-	out.encode_u32(O + 48, 80 + n * 24)
-	out.encode_u32(O + 52, say_n)
-	out.encode_u32(O + 56, 0) # (of what is said of it in words, nothing)
-	out.encode_u32(O + 60, 0)
-	out.append_array(index.slice(skip * 24))
-	out.append_array(about)
-	for i in range(n - 1, -1, -1): # (the smallest first, as they are in the file)
-		var at := index.decode_u64((i + skip) * 24)
-		var long := index.decode_u64((i + skip) * 24 + 8)
-		out.encode_u64(O + 80 + i * 24, out.size() - O)
-		f.seek(K + at)
-		var b := f.get_buffer(long)
-		if b.size() != long:
-			return null
-		out.append_array(b)
-	var t := PortableCompressedTexture2D.new()
-	# (the largest one after another: each thread that sends one keeps for good the room it took to send it)
-	var big := maxi(size.x, size.y) > 2048
-	if big:
-		_one.lock()
-	t.set("_data", out)
-	if big:
-		_one.unlock()
-	return t if t.get_width() == size.x else null
 
 ## The rooms' mirrors have been drawn: from now on, what he sees.
 func begin() -> void:
@@ -362,7 +331,7 @@ func settle() -> void:
 	if _task >= 0:
 		WorkerThreadPool.wait_for_task_completion(_task)
 		_task = -1
-	_look(_where(), _dot(), _rooms)
+	_look(_where(), _dot(), _rooms, Vector3.INF, _now)
 	_heed()
 	while not (_asked.is_empty() and _going.is_empty()):
 		_send(maxi(2, OS.get_processor_count() - 2))

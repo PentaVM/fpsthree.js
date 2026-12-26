@@ -38,9 +38,10 @@ vec3 tt_sparks(vec3 p, vec3 n, vec3 v, float off, vec3 albedo, float metal, floa
 	float far = smoothstep(0.9, 1.3, off);
 	vec3 own = albedo * ((1.0 - metal) * 0.31831), f0 = mix(vec3(0.04), albedo, metal);
 	float a = max(rough * rough, 0.01);
-	vec3 s = tt_spark(g_spark0, g_tint0, g_wall0, p, n, v, own, f0, a, far);
-	if (g_sparks > 1.5) s += tt_spark(g_spark1, g_tint1, g_wall1, p, n, v, own, f0, a, far);
-	if (g_sparks > 2.5) s += tt_spark(g_spark2, g_tint2, g_wall2, p, n, v, own, f0, a, far);
+	vec3 s = vec3(0.0);
+	int many = int(g_sparks + 0.5);
+	for (int i = 0; i < many; i++) // (gone round, not written out thrice: every thing in the place carries this)
+		s += tt_spark(i == 0 ? g_spark0 : (i == 1 ? g_spark1 : g_spark2), i == 0 ? g_tint0 : (i == 1 ? g_tint1 : g_tint2), i == 0 ? g_wall0 : (i == 1 ? g_wall1 : g_wall2), p, n, v, own, f0, a, far);
 	return s;
 }
 // (last but the air, in a fragment: what it is made of has been said)

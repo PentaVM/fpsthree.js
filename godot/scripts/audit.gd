@@ -1028,17 +1028,19 @@ func _measure() -> Array:
 		q.sort()
 	return [a[a.size() / 2] if a else 0.0, b[b.size() / 2] if b else 0.0, c[c.size() / 2] if c else 0.0]
 
+static func _show(ids: Array, yes: bool) -> void:
+	for id: int in ids:
+		var g := instance_from_id(id) as VisualInstance3D
+		if g:
+			RenderingServer.instance_set_visible(g.get_instance(), yes)
+
 func _things() -> Array:
 	var o := []
 	var R := RenderingServer
 	var hide := func(list: Array, called: String) -> void:
-		var rids := list.map(func(g: VisualInstance3D) -> RID: return g.get_instance())
-		if not rids.is_empty():
-			o.append([called, func() -> void:
-				for r: RID in rids:
-					R.instance_set_visible(r, false), func() -> void:
-				for r: RID in rids:
-					R.instance_set_visible(r, true)])
+		var ids := list.map(func(g: VisualInstance3D) -> int: return g.get_instance_id()) # (some are gone by the time it is their turn)
+		if not ids.is_empty():
+			o.append([called, _show.bind(ids, false), _show.bind(ids, true)])
 	var eye: Variant = _main.eye
 	var env: Environment = _main.env
 	var game: Variant = _main.game
@@ -1049,9 +1051,17 @@ func _things() -> Array:
 		var called := "Luz %s" % l.name
 		hide.call([l], called)
 		if l.shadow_enabled:
-			o.append([called + ": solo su sombra", func() -> void: R.light_set_shadow(l.get_base(), false), func() -> void: R.light_set_shadow(l.get_base(), true)])
+			o.append([called + ": solo su sombra", func() -> void:
+				if is_instance_valid(l):
+					R.light_set_shadow(l.get_base(), false), func() -> void:
+				if is_instance_valid(l):
+					R.light_set_shadow(l.get_base(), true)])
 		if l.light_projector:
-			o.append([called + ": solo su dibujo (proyector)", func() -> void: R.light_set_projector(l.get_base(), RID()), func() -> void: R.light_set_projector(l.get_base(), l.light_projector.get_rid())])
+			o.append([called + ": solo su dibujo (proyector)", func() -> void:
+				if is_instance_valid(l):
+					R.light_set_projector(l.get_base(), RID()), func() -> void:
+				if is_instance_valid(l):
+					R.light_set_projector(l.get_base(), l.light_projector.get_rid())])
 	if _main.site:
 		hide.call(_main.site.mirrors, "Reflejos de las habitaciones (%d)" % _main.site.mirrors.size())
 	# each kind of material before the eye
@@ -1281,7 +1291,7 @@ func _head(l: PackedStringArray) -> void:
 			set_.append("%s=%s" % [k, set_v[k]])
 	l.append("Ajustes: " + " ".join(set_))
 	for s: Array in _strong:
-		l.append("Fuerza de la gráfica (%s): cálculo %.2f ms = %.0f mil millones de productos/s; copiar 32 MB %.2f ms = %.1f GB/s" % s)
+		l.append("Fuerza de la gráfica (%s): cálculo %.2f ms = %.0f mil millones de productos/s; copiar 32 MB %.2f ms = %.1f GB/s" % [s[0], s[1], s[3], s[2], s[4]])
 	l.append("Medir una función cuesta %.2f µs que no se ven, ya restados · la propia auditoría: %.2f ms por imagen" % [extra, _self / maxi(1, _selfs)])
 	l.append("\n## ARRANQUE (paso, cuándo empezó en ms, programas pedidos hasta entonces: malla/material/dibujar/a medida)")
 	for s: Array in _made_steps:

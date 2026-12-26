@@ -60,7 +60,7 @@ var _plate: Node3D
 var loose: Node3D # the magazine in the left hand during a reload
 var nades := {}
 const MIRROR_LAYER := 1 << 10
-var layers_mask := 1 | FILL_LAYER
+var layers_mask: int = (OwnLight.MINE if OwnLight.on else 1) | FILL_LAYER
 var rifle: Node3D:
 	get:
 		return gun["holder"]
@@ -124,7 +124,7 @@ func _ready() -> void:
 	wrapper.rotation.y = PI # the model faces +z; the body faces -z
 	wrapper.scale = Vector3.ONE * SCALE
 	add_child(wrapper)
-	model = load("res://assets/character.glb").instantiate()
+	model = Skins.model("res://assets/character.glb").instantiate()
 	wrapper.add_child(model)
 	rig = Rig.new(model, wrapper, Rig.VALVE)
 	skel = rig.skel
@@ -160,6 +160,7 @@ func _ready() -> void:
 		g.visible = false
 		add_child(g)
 		nades[k] = g
+		OwnLight.casts(g)
 		_layer(g)
 	set_weapon("ar15")
 
@@ -195,12 +196,14 @@ func _gun_for(id: String) -> Dictionary:
 	parts["root"].position = off
 	add_child(holder)
 	holder.visible = false
+	Skins.belt(holder)
 	var kind: String = kit["kind"]
 	var flash := MuzzleFlash.new()
 	flash.power = MuzzleFlash.of(kit["def"])
 	parts["muzzle"].add_child(flash)
 	var g := {"holder": holder, "parts": parts, "magC": kit["magCenter0"] + off, "def": kit["def"], "flash": flash, "id": id, "off": off}
 	_dress(g)
+	OwnLight.casts(parts["root"])
 	_layer(parts["root"])
 	guns[id] = g
 	_cast(holder)
@@ -508,10 +511,7 @@ func update(dt: float, o: Dictionary) -> void:
 		hm_l = Rig.mix_x(Rig.mix_x(Rig.mix_x(hm_l, a, up), b, down), hm_l, back)
 		left_pose = Rig.mix_pose(Rig.CURL_LMAG, hands["pL"], back)
 		if _knife == null:
-			_knife = Knife.model()
-			add_child(_knife)
-			_layer(_knife)
-			_cast(_knife)
+			at_hand()
 		_knife.visible = hu > 0.1 and hu < 0.8
 		_knife.transform = hm_l * Transform3D(Basis.IDENTITY, Vector3(0, 0.086, 0.03))
 	elif _knife:
@@ -527,10 +527,7 @@ func update(dt: float, o: Dictionary) -> void:
 		hm_l = Rig.mix_x(hm_l, hold, k)
 		left_pose = Rig.mix_pose(hands["pL"], Rig.CURL_OPEN, k)
 		if _plate == null:
-			_plate = Plate.model()
-			add_child(_plate)
-			_layer(_plate)
-			_cast(_plate)
+			at_hand()
 		_plate.visible = pu > 0.18 and pu < 0.73
 		_plate.transform = Transform3D(Basis((chest_q * Rig.eul(0, PI, 0)).normalized()), hold.origin + chest_q * Vector3(0.13, 0.03, 0.04))
 	elif _plate:
@@ -614,3 +611,17 @@ func reset() -> void:
 	s_turning = false
 	s_last_yaw = INF
 	rig.to_rest()
+
+## What he takes up only now and then, made before he does (game.gd rehearse).
+func at_hand() -> void:
+	if _knife == null:
+		_knife = _new(Knife.model())
+	if _plate == null:
+		_plate = _new(Plate.model())
+
+func _new(n: Node3D) -> Node3D:
+	add_child(n)
+	_layer(n)
+	_cast(n)
+	n.visible = false
+	return n

@@ -13,6 +13,7 @@ var site: Site # the world, if it is one of the migrated maps and not the yard
 var env: Environment
 var seen: Seen
 var near: Near # (its pictures as large as they are seen)
+var own: OwnLight # (its materials told of the lamps, where they light themselves)
 var mirror_env: Environment
 var mobile := false
 var args := {}
@@ -57,6 +58,7 @@ func _ready() -> void:
 	var t0 := Time.get_ticks_msec()
 	world = load(Site.file_of(place)).instantiate()
 	site = world as Site
+	OwnLight.begin(site)
 	Fx.site = site
 	Phys.walls = Phys.HULL | Phys.DOOR if site else Phys.SOLID
 	add_child(world)
@@ -117,6 +119,7 @@ func _ready() -> void:
 			(_add(Rain.new(), "Rain") as Rain).setup(world)
 		mirror = preload("res://scripts/mirror.gd").new()
 		mirror.name = "Mirror"
+		mirror.add_to_group(Eye.PICTURES)
 		add_child(mirror)
 		mirror.setup(world, float(args.get("mirror", "0.5")), mirror_env)
 		if args.has("nomirror"):
@@ -162,6 +165,10 @@ func _ready() -> void:
 	game.beam = _add(Beam.new(), "Beam") as Beam
 	game.beam.game = game
 	game.beam.player = player
+	if OwnLight.on:
+		own = OwnLight.new()
+		own.setup(eye, game.beam, site)
+		add_child(own)
 	hud.boot(game)
 	assist = _add(Assist.new(), "Assist") as Assist
 	assist.setup(game, player, hud)
@@ -567,6 +574,29 @@ static func go_to(tree: SceneTree) -> void:
 	Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	tree.change_scene_to_file("res://boot.tscn")
 
+## Out of the game. On a phone what was made of the card's programs since the start is kept first, and the engine is not
+## taken down piece by piece (it stumbles at that): the system takes it all back at once.
+static func leave(tree: SceneTree) -> void:
+	Settings.write_json(Settings.PATH, Settings.kept_as())
+	if not OS.has_feature("mobile"):
+		tree.quit()
+		return
+	if Programs.made() > _kept_at + 8:
+		Programs.keep()
+		for i in 12:
+			await tree.create_timer(0.3, true, false, true).timeout
+			if Programs.trim() and i > 2:
+				break
+	OS.kill(OS.get_process_id())
+
+static var _kept_at := 0
+## The programs' file, once it has been written (programs.gd).
+func _trim() -> void:
+	_kept_at = Programs.made()
+	for i in 15:
+		await get_tree().create_timer(2.0, true, false, true).timeout
+		Programs.trim()
+
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_PAUSED, NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		if hud and game and Settings.kept and hud.playing() and not game.dead:
@@ -669,6 +699,7 @@ func _post() -> void:
 	# the water on the lens: drawn apart and small (lens.gdshader)
 	_lens = SubViewport.new()
 	_lens.name = "Lens"
+	_lens.add_to_group(Eye.PICTURES)
 	_lens.size = Vector2i(640, 320)
 	_lens.disable_3d = true
 	_lens.use_hdr_2d = true

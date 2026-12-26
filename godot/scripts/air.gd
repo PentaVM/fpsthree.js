@@ -67,6 +67,7 @@ func setup(world: Node3D, l: Lamps) -> void:
 	m.shader = preload("res://shaders/haze.gdshader")
 	_view = SubViewport.new()
 	_view.name = "Haze"
+	_view.add_to_group(Eye.PICTURES)
 	_view.size = Vector2i(72 * 4, 40) # (haze.gdshaderinc HAZE_W, HAZE_H)
 	_view.disable_3d = true
 	_view.use_hdr_2d = true

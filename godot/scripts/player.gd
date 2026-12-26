@@ -93,6 +93,7 @@ var _rise := 0.0 # what the eye still has to go up, or down, after a step
 
 func _ready() -> void:
 	collision_layer = Phys.PLAYER
+	Phys.placed(self)
 	collision_mask = Phys.walls | Phys.PROP | Phys.SOLDIER | Phys.LIMIT
 	floor_snap_length = 0.3
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_ON
@@ -406,6 +407,9 @@ func _physics_process(dt: float) -> void:
 		v = game.undead.hold(global_position, v)
 	_push *= exp(-dt / 0.09)
 	v += _push
+	# (standing still, only now and then does he feel for the ground and for what may push him)
+	if game.site and _was_floor and speed < 0.01 and v.length_squared() < 1e-4 and not _jump and absf(fwd) + absf(side) < 0.01 and absf(accel) < 0.05 and run < 0.01 and Engine.get_physics_frames() % 6 != 0:
+		return
 	if is_on_floor():
 		_air_v = v
 		_air = 0.0

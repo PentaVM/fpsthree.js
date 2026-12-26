@@ -12,6 +12,7 @@ var _soft_on := -1
 var _cam: Camera3D
 var _k := 1.0 # its size, of the window's
 var _root: Viewport
+const PICTURES := &"pictures" # (the group of every other one that is drawn for a frame)
 
 func setup(root: Viewport) -> void:
 	I = self
@@ -52,6 +53,7 @@ func blurs(m: ShaderMaterial, over: Node) -> void:
 	for i in 3:
 		var v := SubViewport.new()
 		v.name = "Soft%d" % i
+		v.add_to_group(PICTURES)
 		v.disable_3d = true
 		v.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		var r := ColorRect.new()
@@ -104,7 +106,7 @@ func _see() -> void:
 ## Every picture that is drawn for a frame, the window's too: what a frame costs is the sum of them.
 func all() -> Array[RID]:
 	var o: Array[RID] = [_root.get_viewport_rid(), get_viewport_rid()]
-	for v: SubViewport in get_parent().find_children("*", "SubViewport", true, false):
-		if v != self and v.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+	for v: SubViewport in get_tree().get_nodes_in_group(PICTURES): # (each says so where it is made: to go through every node there is took seven thousandths of a phone's second)
+		if v.render_target_update_mode != SubViewport.UPDATE_DISABLED:
 			o.append(v.get_viewport_rid())
 	return o

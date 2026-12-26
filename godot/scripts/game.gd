@@ -1154,29 +1154,53 @@ func _spawn() -> bool:
 	return false
 
 ## Where one comes in on a migrated map: out of sight, some way off by the way he will walk.
+## Forty places were tried at once, with the way from each, the instant he was due: seventy thousandths of a second. Now
+## one is always being looked for, some places at each frame and the ways on another thread, and INF is "not yet".
+var _spot := Vector3.INF
+var _spot_at := 0.0
+var _spots := PackedVector3Array()
+var _spot_far := 30.0
+var _tried := 0
 func out_of_sight(e: Node3D, pp: Vector3, far := 30.0) -> Vector3:
+	_spot_far = far
+	var p := _spot
+	_spot = Vector3.INF
+	return p if p != Vector3.INF and _hides(p, pp, e) else Vector3.INF
+
+func _hides(p: Vector3, pp: Vector3, e: Node3D = null) -> bool:
+	if p.distance_squared_to(pp) < 81.0 or Phys.ray(self, player.eye(), p + Vector3(0, 1.4, 0), Phys.SOLID).is_empty():
+		return false
+	for o in enemies:
+		if o != e and o.alive and o.global_position.distance_squared_to(p) < 9.0:
+			return false
+	return true
+
+func _scout() -> void:
+	if _spot != Vector3.INF: # (he moves, and sees other places)
+		if time - _spot_at > 2.5:
+			_spot = Vector3.INF
+		return
+	var got: Variant = site.found(&"spot")
+	if got != null:
+		_spot = got
+		_spot_at = time
+		return
+	if site._seeking.has(&"spot"):
+		return
 	var all := site.places()
-	var best := Vector3.INF
-	var bs := INF
-	for tries in 40:
-		if all.is_empty():
-			break
+	if all.is_empty():
+		return
+	var pp := player.global_position
+	for i in 4:
 		var p := all[randi() % all.size()]
-		if p.distance_to(pp) < 9.0 or not Phys.ray(self, player.eye(), p + Vector3(0, 1.4, 0), Phys.SOLID).size() > 0:
-			continue
-		var close := false
-		for o in enemies:
-			close = close or (o != e and o.alive and o.global_position.distance_to(p) < 3.0)
-		if close:
-			continue
-		var w := find_path(p, pp)
-		if w.is_empty():
-			continue
-		var s := absf(Site.length(w) - far) + randf() * 8.0
-		if s < bs:
-			bs = s
-			best = p
-	return best
+		if _hides(p, pp):
+			_spots.append(p)
+	_tried += 4
+	if _tried >= 40 or _spots.size() >= 16:
+		if not _spots.is_empty():
+			site.seek_best(&"spot", _spots, pp, _spot_far)
+		_spots = PackedVector3Array()
+		_tried = 0
 
 ## (checks) a soldier at (x, z) now, the waves held back.
 func debug_spawn(x: float, z: float, y := 0.0) -> Node3D:
@@ -1208,6 +1232,9 @@ func rehearse(frame: Callable, then := Callable()) -> void:
 		if e:
 			e.frozen = true
 			men.append(e)
+	await frame.call()
+	vm.at_hand()
+	player.hero.at_hand()
 	await frame.call()
 	if undead:
 		await undead.rehearse(frame, men, f)
@@ -1396,6 +1423,8 @@ func _process(dt: float) -> void:
 			hud.show_death(Progress.save_game({"round" if undead else "wave": wave, "kills": stat["kills"], "headshots": stat["headshots"], "shots": stat["shots"], "hits": stat["hits"], "time": time - started}), stat["shots"])
 	elif undead:
 		if not held_back:
+			if site and undead.free and undead.left + undead.boss_due > 0:
+				_scout()
 			undead.run(dt)
 	elif not held_back:
 		if between >= 0.0:
@@ -1404,6 +1433,8 @@ func _process(dt: float) -> void:
 				_start_wave()
 		else:
 			spawn_t -= dt
+			if site and queue > 0:
+				_scout()
 			if queue > 0 and spawn_t <= 0.0 and alive() < mini(POOL, 3 + ceili(wave / 2.0)):
 				if _spawn():
 					queue -= 1

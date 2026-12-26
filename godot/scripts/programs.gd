@@ -19,6 +19,59 @@ static func all(main: Node3D, frame: Callable, said: Callable, most := 20.0) -> 
 	await p._go(main, frame, said, most)
 	p.queue_free()
 
+## What the card's driver has made of them is kept for the next start, that then takes a third as long. The engine wrote
+## all of it again (170 MB) each time it had grown by three, in the middle of the game, with everything waiting meanwhile;
+## and wrote a few bytes too many after it, for which it was not accepted at the next start and all was made anew. So it
+## is written once, when all of them are made (before the game is shown, or when it is left), and cut where it ends.
+const CHUNK := "rendering/rendering_device/pipeline_cache/save_chunk_size_mb"
+static func keep() -> void:
+	var rd := RenderingServer.get_rendering_device()
+	if rd == null:
+		return
+	var often: float = ProjectSettings.get_setting(CHUNK, 3.0)
+	ProjectSettings.set_setting(CHUNK, 0.0)
+	# (it looks whether there is anything new when a program is made: this is one)
+	var s := RDShaderSource.new()
+	s.source_compute = "#version 450\nlayout(local_size_x = 1) in;\nlayout(push_constant, std430) uniform P { vec4 p; } u;\nlayout(set = 0, binding = 0, std430) buffer B { vec4 b; } o;\nvoid main() { o.b = u.p; }\n"
+	var code := rd.shader_compile_spirv_from_source(s)
+	if code and code.compile_error_compute == "":
+		var sh := rd.shader_create_from_spirv(code)
+		if sh.is_valid():
+			var p := rd.compute_pipeline_create(sh)
+			if p.is_valid():
+				rd.free_rid(p)
+			rd.free_rid(sh)
+	ProjectSettings.set_setting(CHUNK, often)
+
+## The kept file cut where what it holds ends; true once there is nothing more to do to it.
+static var _was_long := -1
+static func trim() -> bool:
+	var at := ""
+	if not DirAccess.dir_exists_absolute("user://vulkan"):
+		return false
+	for f in DirAccess.get_files_at("user://vulkan"):
+		if f.begins_with("pipelines.%s." % RenderingServer.get_current_rendering_method()) and f.ends_with(".cache"):
+			at = "user://vulkan/" + f
+	if at == "":
+		return false
+	var f := FileAccess.open(at, FileAccess.READ)
+	if f == null:
+		return false
+	var long := f.get_length()
+	f.seek(4)
+	var end := 48 + f.get_32() # (its header: what it is, how long, its sum, the card, the driver)
+	f.close()
+	if long < end or long != _was_long: # (being written)
+		_was_long = long
+		return false
+	if long > end and long - end < 1 << 20:
+		f = FileAccess.open(at, FileAccess.READ_WRITE)
+		if f:
+			f.resize(end)
+			f.close()
+			print("kept programs: %.1f MB, cut by %d bytes" % [end / 1048576.0, long - end])
+	return true
+
 static func made() -> int:
 	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_SPECIALIZATION) + RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_PIPELINE_COMPILATIONS_DRAW)
 
@@ -116,6 +169,7 @@ func _lights(main: Node3D, c: Camera3D) -> void:
 
 func _lamp(l: Light3D, at: Vector3) -> void:
 	l.light_energy = 0.01
+	l.light_cull_mask = OwnLight.falls(l.light_cull_mask)
 	add_child(l)
 	l.global_position = at
 	_lamps.append(l)

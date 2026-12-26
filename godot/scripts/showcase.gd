@@ -64,6 +64,7 @@ func _init(unit: float) -> void:
 	_cam = Camera3D.new()
 	_cam.fov = 24.0
 	_cam.near = 0.02
+	_cam.cull_mask &= ~(1 << 11) # (another place than the one played in: shaders/map/lamps.gdshaderinc)
 	_vp.add_child(_cam)
 	texture = _vp.get_texture()
 

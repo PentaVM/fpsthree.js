@@ -71,6 +71,12 @@ static func blast(from: Node3D, p: Vector3, strength: float, radius: float, mask
 		b.sleeping = false
 		b.apply_impulse(dir * j, Vector3(randf_range(-0.12, 0.12), randf_range(-0.1, 0.1), randf_range(-0.12, 0.12)))
 
+## A body that is only ever put where it goes (who walks, a door): to the engine a still one. What moves by itself is worked
+## out at every step on every thread there is, a hundred times what the step has to do when nothing loose is on the go;
+## and who walks asks for himself what is before him.
+static func placed(b: PhysicsBody3D, still := true) -> void:
+	PhysicsServer3D.body_set_mode(b.get_rid(), PhysicsServer3D.BODY_MODE_STATIC if still else PhysicsServer3D.BODY_MODE_KINEMATIC)
+
 static func ray(from: Node3D, a: Vector3, b: Vector3, mask: int, exclude: Array[RID] = []) -> Dictionary:
 	var q := PhysicsRayQueryParameters3D.create(a, b, mask, exclude)
 	return from.get_world_3d().direct_space_state.intersect_ray(q)

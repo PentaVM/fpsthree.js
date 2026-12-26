@@ -48,15 +48,24 @@ var _pad := Vector4(14, 10, 14, 12) # left, top, right, bottom
 var _root: Control
 # (one over another, each drawn again only when what it shows is another thing: the words were shaped and the
 # buttons rounded anew at every frame)
-var _still_c: Control # health, plates, rounds, the wave
+var _still_c: Page # health, plates, rounds, the wave
 var _draw_c: Control # the crosshair, and what comes and goes
-var _btn_c: Control # the buttons
-var _over_c: Control # the thumb's stick, the buttons' editor, the frames a second
+var _btn_c: Page # the buttons
+var _over_c: Control # the thumb's stick, the buttons' editor
+var _fps_c: Control # the frames a second
 var _still_was := []
+var _draw_was := []
 var _btn_was := []
-var _over_was := true
+var _over_was := []
+var _laid := [] # what all of it is laid out by
 var _radar: ColorRect
-var _radar_c: Control
+var _radar_c: Control # who is about: drawn as the ground lies, some times a second, and turned and moved with it
+var _radar_n: Control # where the north is
+var _radar_me: Control
+var _marks := PackedFloat32Array() # of each: where it is from him, in metres; what it is; how strong
+var _marks_from := Vector2.ZERO # where he was then
+var _marks_at := -1.0
+var _radar_was := Vector4.INF
 var _radar_m: ShaderMaterial
 var _plan: Texture2D = null
 var _aim_amt := 0.0
@@ -106,6 +115,7 @@ var _drag := {}
 func _ready() -> void:
 	layer = 5
 	process_mode = Node.PROCESS_MODE_ALWAYS # (the buttons are moved with the game stopped)
+	process_priority = 120 # (once everything else of this frame is settled)
 	F = _font("inter", 550)
 	FB = _font("inter", 700)
 	FT = _font("archivo", 800)
@@ -122,14 +132,14 @@ func _ready() -> void:
 	_radar_m.shader = preload("res://shaders/radar.gdshader")
 	_radar.material = _radar_m
 	_root.add_child(_radar)
-	_radar_c = Control.new()
-	_radar_c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_radar_c.draw.connect(_draw_radar)
-	_radar.add_child(_radar_c)
-	_still_c = _sheet(func() -> void: _draw_still(_still_c))
-	_draw_c = _sheet(_draw)
-	_btn_c = _sheet(func() -> void: _draw_buttons(_btn_c))
+	_radar_c = _sheet(_draw_radar, _radar)
+	_radar_me = _sheet(_draw_me, _radar)
+	_radar_n = _sheet(_draw_north, _radar)
+	_still_c = _page(_draw_still)
+	_draw_c = _sheet(func() -> void: _draw_state(_draw_c, W * 0.5))
+	_btn_c = _page(_draw_buttons)
 	_over_c = _sheet(func() -> void: _draw_over(_over_c))
+	_fps_c = _sheet(func() -> void: text(_fps_c, FB, _speed, Vector2(_pad.x, W.y - _pad.w), 11, GREEN))
 	var d: Variant = Settings.read_json(LAYOUT)
 	if d is Dictionary:
 		layout = d
@@ -137,12 +147,51 @@ func _ready() -> void:
 	menu.hud = self
 	add_child(menu)
 
-func _sheet(what: Callable) -> Control:
+func _sheet(what: Callable, on: Control = _root) -> Control:
 	var c := Control.new()
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	c.draw.connect(what)
-	_root.add_child(c)
+	on.add_child(c)
 	return c
+
+func _page(what: Callable) -> Page:
+	var p := Page.new(what)
+	_root.add_child(p)
+	return p
+
+## A sheet that is drawn once into a picture of its own and shown from there, dot for dot, till it says another thing:
+## its hundred and fifty small drawings went to the card one by one at every frame.
+class Page extends TextureRect:
+	var _in := SubViewport.new()
+	var _on := Control.new()
+
+	func _init(what: Callable) -> void:
+		mouse_filter = Control.MOUSE_FILTER_IGNORE
+		texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		_in.transparent_bg = true
+		_in.disable_3d = true
+		_in.gui_disable_input = true
+		_in.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		_on.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_on.draw.connect(what.bind(_on))
+		_in.add_child(_on)
+		add_child(_in)
+		texture = _in.get_texture()
+		var m := CanvasItemMaterial.new() # (what is laid over nothing comes out already weighed by how much of it there is)
+		m.blend_mode = CanvasItemMaterial.BLEND_MODE_PREMULT_ALPHA
+		material = m
+
+	func fit(px: Vector2i, u: float) -> void:
+		if _in.size != px:
+			_in.size = px
+		size = Vector2(px)
+		scale = Vector2.ONE / u
+		_on.scale = Vector2.ONE * u
+
+	func again() -> void:
+		_on.queue_redraw()
+		_in.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 static func _font(name: String, wght: int) -> Font:
 	var v := FontVariation.new()
@@ -256,19 +305,23 @@ func _process(dt: float) -> void:
 	else:
 		U = maxf(1.0, vp.y / 900.0)
 		_feel = 1.0
-	W = vp / U
-	_root.scale = Vector2(U, U)
-	_root.size = W
-	_draw_c.size = W
-	_pad = Vector4(14, 10, 14, 12)
-	if OS.has_feature("mobile"):
-		_glass(vp)
-		var s := _safe
-		var full := _full
-		_pad.x = maxf(_pad.x, s.position.x / U)
-		_pad.y = maxf(_pad.y, s.position.y / U)
-		_pad.z = maxf(_pad.z, (full.x - s.end.x) / U)
-		_pad.w = maxf(_pad.w, (full.y - s.end.y) / U)
+	var laid := [vp, U, _safe, _full]
+	if laid != _laid:
+		_laid = laid
+		W = vp / U
+		_root.scale = Vector2(U, U)
+		_root.size = W
+		_draw_c.size = W
+		_pad = Vector4(14, 10, 14, 12)
+		if OS.has_feature("mobile"):
+			_pad.x = maxf(_pad.x, _safe.position.x / U)
+			_pad.y = maxf(_pad.y, _safe.position.y / U)
+			_pad.z = maxf(_pad.z, (_full.x - _safe.end.x) / U)
+			_pad.w = maxf(_pad.w, (_full.y - _safe.end.y) / U)
+		for p: Page in [_still_c, _btn_c]:
+			p.fit(Vector2i(vp), U)
+		for c: Control in [_radar_me, _radar_n, _radar_c, _over_c, _fps_c]:
+			c.queue_redraw()
 	_t += dt
 	_pulse += dt
 	_mark_t = maxf(0.0, _mark_t - dt)
@@ -289,6 +342,7 @@ func _process(dt: float) -> void:
 		_fps = _fps_n / _fps_t
 		_fps_n = 0
 		_fps_t = 0.0
+		_say_speed()
 	var hp := game.hp / game.full_hp
 	var hurt := minf(1.0, _vig * 0.9 + ((0.3 - hp) * 1.8 if hp < 0.3 else 0.0))
 	if hurt != _hurt_was:
@@ -297,8 +351,10 @@ func _process(dt: float) -> void:
 	if _sup != _sup_was:
 		_sup_was = _sup
 		post.set_shader_parameter("suppress", _sup)
+	_hot = move_toward(_hot, float(hot), 0.15)
 	_place_radar()
-	_draw_c.queue_redraw()
+	_time()
+	_lay()
 
 ## What the telephone says of its screen: asked four times a second and when the picture's size is another (each of
 ## these goes out of the game to ask, and they change only when he turns the phone over).
@@ -360,28 +416,41 @@ func text(c: Control, f: Font, s: String, p: Vector2, size: float, col: Color, a
 	c.draw_set_transform(Vector2.ZERO)
 	return w
 
-func _draw() -> void:
-	var on := game != null and (not menu.open or editing)
+## Which sheets are to be drawn again.
+func _lay() -> void:
+	var on := not menu.open or editing
 	_still_c.visible = on and not editing
+	_draw_c.visible = on and not editing
 	_btn_c.visible = on
 	_over_c.visible = on
+	_fps_c.visible = on and _timed
 	if not on:
 		return
-	# (asked here, once everything else of this frame is settled: what is told to draw again now still does in it)
 	if not editing:
-		_draw_state(_draw_c, W * 0.5)
+		var now := _state_now()
+		if now.is_empty() or now != _draw_was:
+			_draw_was = now
+			_draw_c.queue_redraw()
 		var still := _still_now()
 		if still != _still_was:
 			_still_was = still
-			_still_c.queue_redraw()
+			_still_c.again()
 	var btn := _buttons_now()
 	if editing or btn != _btn_was:
 		_btn_was = btn
-		_btn_c.queue_redraw()
-	var over: bool = editing or Settings.v["fps"] or touch and not _move.is_empty()
-	if over or _over_was:
+		_btn_c.again()
+	var over := [editing, touch, _move.get("o"), _move.get("p")]
+	if editing or over != _over_was:
+		_over_was = over
 		_over_c.queue_redraw()
-	_over_was = over
+
+## All that the crosshair and what comes and goes are drawn by; nothing, while something of it is moving.
+func _state_now() -> Array:
+	if _mark_t > 0.0 or _tag_t > 0.0 or not _arcs.is_empty() or _hot > 0.0 and _hot < 1.0:
+		return []
+	return [W, touch, game.dead, Settings.v["crosshair"], Settings.v["reticle"], snappedf(_aim_amt, 0.01) if _aim_amt < 0.65 else 1.0, snappedf(_gap, 0.1), _dot, _hot, _use,
+		_banner[0] if _banner_t > -0.3 else "", _banner[1], minf(_banner_t, 0.0), _toast if _toast_t > -0.3 else "", minf(_toast_t, 0.0),
+		touch or Input.mouse_mode == Input.MOUSE_MODE_CAPTURED or not Input.get_connected_joypads().is_empty()]
 
 func _draw_buttons(c: Control) -> void:
 	if game == null:
@@ -409,27 +478,32 @@ func _draw_over(c: Control) -> void:
 		_draw_stick(c)
 	if editing:
 		_draw_editor(c)
-	if Settings.v["fps"]:
-		var vr: Array[RID] = Eye.I.all() if Eye.I else [get_viewport().get_viewport_rid()]
-		var s := "%d FPS" % roundi(_fps)
-		if not _timed:
-			_timed = true
-			for v in vr:
-				RenderingServer.viewport_set_measure_render_time(v, true)
-		else: # (which of the two holds the other back)
-			var mine := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
-			var g := 0.0
-			for v in vr:
-				mine += RenderingServer.viewport_get_measured_render_time_cpu(v)
-				g += RenderingServer.viewport_get_measured_render_time_gpu(v)
-			_cpu = lerpf(_cpu, mine, 0.05)
-			_gpu = lerpf(_gpu, g, 0.05)
-			s += "  ·  procesador %.1f ms  ·  gráficos %.1f ms" % [_cpu, _gpu]
-		text(c, FB, s, Vector2(_pad.x, W.y - _pad.w), 11, GREEN)
-	elif _timed:
-		_timed = false
-		for v: RID in (Eye.I.all() if Eye.I else []):
-			RenderingServer.viewport_set_measure_render_time(v, false)
+
+## Which of the two holds the other back: weighed at every frame, and said twice a second.
+var _speed := ""
+func _time() -> void:
+	var on: bool = Settings.v["fps"]
+	if not on and not _timed:
+		return
+	var vr: Array[RID] = Eye.I.all() if Eye.I else [get_viewport().get_viewport_rid()]
+	if on != _timed:
+		_timed = on
+		for v in vr:
+			RenderingServer.viewport_set_measure_render_time(v, on)
+		_say_speed()
+		return
+	var mine := Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var g := 0.0
+	for v in vr:
+		mine += RenderingServer.viewport_get_measured_render_time_cpu(v)
+		g += RenderingServer.viewport_get_measured_render_time_gpu(v)
+	_cpu = lerpf(_cpu, mine, 0.05)
+	_gpu = lerpf(_gpu, g, 0.05)
+
+func _say_speed() -> void:
+	if _timed:
+		_speed = "%d FPS  ·  procesador %.1f ms  ·  gráficos %.1f ms" % [roundi(_fps), _cpu, _gpu]
+		_fps_c.queue_redraw()
 
 ## All that the still part of it is drawn by.
 func _still_now() -> Array:
@@ -612,7 +686,6 @@ func _reticle(c: Control, m: Vector2) -> void:
 	var a := clampf(1.0 - _aim_amt * 1.6, 0.0, 1.0) * 0.9
 	if a <= 0.01:
 		return
-	_hot = move_toward(_hot, float(hot), 0.15)
 	var col := Color(0.96, 0.95, 0.92, 0.95 * a).lerp(Color(1.0, 0.29, 0.2, a), _hot)
 	var z := 1.3 if touch else 1.0 # (a phone's units are smaller)
 	var g := _gap
@@ -651,70 +724,104 @@ func _place_radar() -> void:
 	if not on:
 		return
 	var s := _radar_size()
-	_radar.size = Vector2(s, s)
+	if _radar.size.x != s:
+		_radar.size = Vector2(s, s)
+		_radar_m.set_shader_parameter("px", s * U)
+		for c: Control in [_radar_me, _radar_n, _radar_c]:
+			c.queue_redraw()
 	_radar.position = Vector2(W.x - _pad.z - s, _pad.y if touch else _pad.y + 48)
-	if game.site: # (the floor he is on)
+	if _t - _marks_at > 1.0 / 15.0 or _t < _marks_at:
+		_marks_at = _t
+		_look_about()
+	if game.site and Engine.get_process_frames() % 8 == 0: # (the floor he is on)
 		var plan: Array = game.site.plan(player.global_position.y)
 		if plan.size() > 0 and _plan != plan[0]:
 			_plan = plan[0]
 			_radar_m.set_shader_parameter("walls", plan[0])
 			_radar_m.set_shader_parameter("area", plan[1])
 	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
-	_radar_m.set_shader_parameter("at", Vector2(player.global_position.x, player.global_position.z))
+	var at := Vector2(player.global_position.x, player.global_position.z)
+	var now := Vector4(at.x, at.y, turn, player.yaw)
+	if now == _radar_was:
+		return
+	_radar_was = now
+	_radar_m.set_shader_parameter("at", at)
 	_radar_m.set_shader_parameter("turn", turn)
 	_radar_m.set_shader_parameter("look", turn - player.yaw)
-	_radar_m.set_shader_parameter("px", s * U)
-	_radar_c.queue_redraw()
+	var o := Vector2(s, s) * 0.5
+	_radar_c.position = o + ((_marks_from - at) * _ppm()).rotated(turn)
+	_radar_c.rotation = turn
+	_radar_me.position = o
+	_radar_me.rotation = turn - player.yaw
+	_radar_n.position = o + Vector2.from_angle(-PI / 2 + turn) * (o.x - 9.0) + Vector2(0, 3.5)
 
-func _draw_radar() -> void:
-	var c := _radar_c
-	var s := _radar.size.x
-	var r := s * 0.5
-	var o := Vector2(r, r)
-	var ppm := r / (20.0 if game.site else 42.0)
-	var turn: float = player.yaw if Settings.v["minimapRotate"] else 0.0
-	var cs := cos(turn)
-	var sn := sin(turn)
+func _ppm() -> float:
+	return _radar.size.x * 0.5 / (20.0 if game.site else 42.0)
+
+## Who is about, as it is drawn: where from him, and 0 fallen, 1 there, 2 there and sees him; what is left of it, or
+## of the flash of his shot.
+func _look_about() -> void:
+	var now := PackedFloat32Array()
+	var me := player.global_position
+	var floors := game.site != null
 	for e in game.enemies:
 		if not e.alive and not e.dying:
 			continue
 		var w: Vector3 = e.global_position if e.alive else e.body.body_pos()
-		if game.site and absf(w.y - player.global_position.y) > 2.2: # (on another floor)
+		if floors and absf(w.y - me.y) > 2.2: # (on another floor)
 			continue
-		var dx := w.x - player.global_position.x
-		var dz := w.z - player.global_position.z
-		var p := Vector2(dx * cs - dz * sn, dx * sn + dz * cs) * ppm
+		if e.alive:
+			now.append_array([w.x - me.x, w.z - me.z, 2.0 if e.sees else 1.0, maxf(e.flash_t, 0.0)])
+		elif e.dead_t < 3.0:
+			now.append_array([w.x - me.x, w.z - me.z, 0.0, 1.0 - e.dead_t / 3.0])
+	var pulses := false
+	for i in range(2, now.size(), 4):
+		pulses = pulses or now[i] == 2.0
+	if now != _marks or pulses:
+		_marks = now
+		_marks_from = Vector2(me.x, me.z)
+		_radar_was = Vector4.INF
+		_radar_c.queue_redraw()
+
+func _draw_radar() -> void:
+	var c := _radar_c
+	var r := _radar.size.x * 0.5
+	var ppm := _ppm()
+	var up := -c.rotation # (a cross stands straight, however the ground is turned)
+	for i in range(0, _marks.size(), 4):
+		var p := Vector2(_marks[i], _marks[i + 1]) * ppm
+		var kind := _marks[i + 2]
+		var k := _marks[i + 3]
 		var out := p.length() > r - 7.0
 		if out:
 			p = p.normalized() * (r - 7.0)
-		if not e.alive:
-			var a := maxf(0.0, 1.0 - e.dead_t / 3.0) * 0.7
-			if a > 0.0:
-				c.draw_line(o + p + Vector2(-3.2, -3.2), o + p + Vector2(3.2, 3.2), Color("9a9a92", a), 1.6, true)
-				c.draw_line(o + p + Vector2(3.2, -3.2), o + p + Vector2(-3.2, 3.2), Color("9a9a92", a), 1.6, true)
+		if kind == 0.0:
+			var x := Vector2(3.2, 3.2).rotated(up)
+			c.draw_line(p - x, p + x, Color("9a9a92", k * 0.7), 1.6, true)
+			x = Vector2(-x.y, x.x)
+			c.draw_line(p - x, p + x, Color("9a9a92", k * 0.7), 1.6, true)
 			continue
-		if e.flash_t > 0.0:
-			c.draw_arc(o + p, 5.0 + (1.0 - e.flash_t) * 10.0, 0, TAU, 24, Color("dfe8ff", e.flash_t * 0.9), 1.5, true)
-		var col := Color("ff4b33") if e.sees else AMBER
+		if k > 0.0:
+			c.draw_arc(p, 5.0 + (1.0 - k) * 10.0, 0, TAU, 24, Color("dfe8ff", k * 0.9), 1.5, true)
+		var col := Color("ff4b33") if kind == 2.0 else AMBER
 		if out:
 			var d := p.normalized()
 			var n := Vector2(-d.y, d.x)
-			c.draw_colored_polygon(PackedVector2Array([o + p + d * 5.0, o + p - d * 3.0 - n * 4.0, o + p - d * 3.0 + n * 4.0]), Color(col, 0.85))
+			c.draw_colored_polygon(PackedVector2Array([p + d * 5.0, p - d * 3.0 - n * 4.0, p - d * 3.0 + n * 4.0]), Color(col, 0.85))
 			continue
-		if e.sees:
-			c.draw_circle(o + p, 7.0, Color(col, 0.35 + 0.3 * sin(_pulse * 9.0)), true, -1, true)
-		c.draw_circle(o + p, 4.4, Color(0, 0, 0, 0.7), true, -1, true)
-		c.draw_circle(o + p, 3.6, col, true, -1, true)
-	# the player
-	var t := turn - player.yaw
-	var arrow := PackedVector2Array()
-	for v in [Vector2(0, -6.5), Vector2(4.7, 5.2), Vector2(0, 2.5), Vector2(-4.7, 5.2)]:
-		arrow.append(o + (v as Vector2).rotated(t))
-	c.draw_colored_polygon(arrow, Color("e9f2dc"))
+		if kind == 2.0:
+			c.draw_circle(p, 7.0, Color(col, 0.35 + 0.3 * sin(_pulse * 9.0)), true, -1, true)
+		c.draw_circle(p, 4.4, Color(0, 0, 0, 0.7), true, -1, true)
+		c.draw_circle(p, 3.6, col, true, -1, true)
+
+func _draw_me() -> void:
+	var arrow := PackedVector2Array([Vector2(0, -6.5), Vector2(4.7, 5.2), Vector2(0, 2.5), Vector2(-4.7, 5.2)])
+	_radar_me.draw_colored_polygon(arrow, Color("e9f2dc"))
 	arrow.append(arrow[0])
-	c.draw_polyline(arrow, Color(0, 0, 0, 0.75), 1.2, true)
-	var na := -PI / 2 + turn
-	text(c, FT, "N", o + Vector2.from_angle(na) * (r - 9.0) + Vector2(0, 3.5), 10, AMBER, 1)
+	_radar_me.draw_polyline(arrow, Color(0, 0, 0, 0.75), 1.2, true)
+
+func _draw_north() -> void:
+	text(_radar_n, FT, "N", Vector2.ZERO, 10, AMBER, 1)
 
 # ------------------------------------------------------------------- the touch controls
 func _button(c: Control, name: String) -> void:
