@@ -83,6 +83,7 @@ static func casts(n: Node) -> void:
 			s.material_override = Meld.shade_material(true)
 			s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		s.name = "Shade"
+		s.set_meta("made", true) # (it is none of the pieces that the map was kept with: seen.gd)
 		s.layers = g.layers
 		s.custom_aabb = g.custom_aabb
 		g.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF

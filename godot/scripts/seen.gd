@@ -28,7 +28,8 @@ var off := false
 static func pieces(w: Node) -> Array[GeometryInstance3D]:
 	var out: Array[GeometryInstance3D] = []
 	for g in w.get_node("Still").find_children("*", "GeometryInstance3D", true, false):
-		out.append(g)
+		if not g.has_meta("made"):
+			out.append(g)
 	return out
 
 static func box(g: GeometryInstance3D) -> AABB:
