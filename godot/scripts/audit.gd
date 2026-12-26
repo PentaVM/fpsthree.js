@@ -222,6 +222,10 @@ func _enter_tree() -> void:
 	var f := FileAccess.open("res://data/audit.json", FileAccess.READ)
 	if f == null: # (not a build made for it)
 		return
+	Trail.begin()
+	if not Trail.has("auditoria"):
+		return
+	Trail.at("auditoria")
 	on = true
 	_t0 = Time.get_ticks_msec()
 	names = PackedStringArray(JSON.parse_string(f.get_as_text()))
@@ -1276,6 +1280,8 @@ func _head(l: PackedStringArray) -> void:
 	l.append("AUDITORÍA · Operación Tifón %s · %s · %s · %s" % [ProjectSettings.get_setting("application/config/version", ""), load("res://scripts/site.gd").called(load("res://scripts/settings.gd").place()), set_v["mode"], set_v["hour"]])
 	var mem := text("/proc/meminfo")
 	l.append("Equipo: %s %s · %s × %d · RAM %d MB (libres %d)" % [OS.get_name(), OS.get_model_name(), OS.get_processor_name(), OS.get_processor_count(), int(_field(mem, "MemTotal") / 1024.0), int(_field(mem, "MemAvailable") / 1024.0)])
+	if not Trail.out.is_empty():
+		l.append("Apartado en este equipo: %s · %s" % [", ".join(Trail.out), Trail.why])
 	l.append("Gráfica: %s · %s · %s" % [RenderingServer.get_video_adapter_name(), RenderingServer.get_video_adapter_api_version(), RenderingServer.get_current_rendering_method()])
 	var eye: Vector2i = _main.eye.size if is_instance_valid(_main) else Vector2i.ZERO
 	l.append("Pantalla %s a %.0f Hz · ventana %s · escena %s" % [DisplayServer.screen_get_size(), DisplayServer.screen_get_refresh_rate(), get_window().size, eye])

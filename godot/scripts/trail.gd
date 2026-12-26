@@ -2,17 +2,18 @@ class_name Trail
 extends RefCounted
 ## A start that does not come to its end puts itself right. Three pieces ask of the card's driver what the engine by itself
 ## does not, and a phone's may not stand one of them: the maps' own light (own_light.gd), pictures sent up in pieces
-## (strips.gd) and those of guns and people read apart (skins.gd). How far a start has come is written down as it goes, and
+## (strips.gd) and those of guns and people read apart (skins.gd). The audit (audit.gd) is watched as they are. How far a start has come is written down as it goes, and
 ## Android (11 on) keeps an account of what took a game down: by both, the next start knows which it was and does without
 ## that one alone. Nothing of it is shown.
 
 const PATH := "user://camino.json"
-const BUILD := 8 # (one more with each one given out: what went before is judged anew)
-const PIECES := ["luz", "tiras", "armas"] # (the likeliest first)
+const BUILD := 9 # (one more with each one given out: what went before is judged anew)
+const PIECES := ["luz", "tiras", "armas", "auditoria"] # (the likeliest first)
 
 static var out := [] # those put aside
 static var why := ""
 static var _seen := 0
+static var _late := "" # what was put into this one alone, over one that opened: the first to be suspected
 static var _going := false
 static var _step := ""
 
@@ -24,7 +25,9 @@ static func begin() -> void:
 	var was: Dictionary = d if d is Dictionary else {}
 	var same := int(was.get("build", 0)) == BUILD
 	_seen = int(was.get("seen", 0))
-	if same:
+	var after: bool = int(was.get("build", 0)) == 8 and was.get("done", false) # (0.7.1 opened here: what it does without stays so)
+	_late = "auditoria" if after else (was.get("late", "") if same else "")
+	if same or after:
 		out = was.get("out", [])
 		why = was.get("why", "")
 	var falls := _falls()
@@ -36,7 +39,7 @@ static func begin() -> void:
 		if bad.is_empty() and not late.is_empty(): # (it was closed, not taken down)
 			return
 		_blame(String(was.get("at", "")), bad)
-	elif not same and (not bad.is_empty() or falls.is_empty()): # (one before this, that did not write down how far it came)
+	elif not same and not after and (not bad.is_empty() or falls.is_empty()): # (one before this, that did not write down how far it came)
 		_blame("", bad)
 
 static func has(piece: String) -> bool:
@@ -63,19 +66,21 @@ static func done() -> void:
 		_write("listo", true)
 
 static func _write(step: String, whole: bool) -> void:
-	Settings.write_json(PATH, {"build": BUILD, "out": out, "why": why, "seen": _seen, "at": step, "done": whole})
+	Settings.write_json(PATH, {"build": BUILD, "out": out, "why": why, "seen": _seen, "late": _late, "at": step, "done": whole})
 
 static func _blame(step: String, bad: Array) -> void:
 	var calls := calls_of(bad[0]["trace"]) if not bad.is_empty() else ""
 	var who := step if step in PIECES else ""
-	if calls.contains("llvm"): # (while it made a program)
+	if _late != "" and not _late in out:
+		who = _late
+	elif calls.contains("llvm"): # (while it made a program)
 		who = "luz"
 	elif who == "" and calls.contains("adreno"): # (while it was told what to do)
 		who = "tiras"
 	if who == "" or who in out:
 		var left := PIECES.filter(func(p: String) -> bool: return not p in out)
 		who = left[0] if not left.is_empty() else ""
-	if step == "" and not calls.contains("llvm"): # (of one that wrote nothing down there is no being sure: the two likeliest)
+	if step == "" and _late == "" and not calls.contains("llvm"): # (of one that wrote nothing down there is no being sure: the two likeliest)
 		out = ["luz", "tiras"]
 	elif who != "":
 		out.append(who)
